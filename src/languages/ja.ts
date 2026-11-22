@@ -508,5 +508,26 @@ export default {
     'Estimated wait: ~{{min}} min': '推定待ち時間: ~{{min}} 分',
     'Estimated wait: < 1 min': '推定待ち時間: 1 分未満',
     'No queue': '待ち時間なし',
+    '{{hours}}h {{min}}m left': '残り {{hours}}時間{{min}}分',
+    'Cloud Playtime': 'クラウドプレイ時間',
+    'Monthly Limit': '月間上限',
+    Remaining: '残り時間',
+    'Resets on {{date}}': '{{date}} にリセット',
+    '30 min / session': '30分 / セッション',
+    'Add-on Playtime Packs': '追加プレイ時間パック',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      '今月のクラウド時間を使い切りました。リセットまで広告付き30分セッションまたは追加パックが適用されます。',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      '無料クラウドストリーミングは1セッション30分に制限されています。',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}}時間 {{min}}分',
+    '{{hours}} Hours': '{{hours}}時間',
+    '{{min}} Minutes': '{{min}}分',
+    Unlimited: '無制限',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'お使いの Xbox アカウントは現在、広告なしの無制限クラウドプレイ時間を利用できます。',
+    '*Game Pass cloud playtime will be used first.':
+      '*Game Pass のクラウドプレイ時間が優先して消費されます。',
+    'Unable to load live cloud playtime from Xbox.':
+      'Xbox からリアルタイムのクラウドプレイ時間を取得できませんでした。',
   },
 };

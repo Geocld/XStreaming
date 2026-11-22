@@ -562,11 +562,199 @@ export const resolveXboxGamertag = (
   return 'Xbox Gamer';
 };
 
+export type NormalizedCloudTier = 'Free' | 'Essential' | 'Premium' | 'Ultimate';
+
+export type TimerResetFrequency =
+  | 'unknown'
+  | 'never'
+  | 'daily'
+  | 'weekly'
+  | 'monthly';
+
+export type ServerCloudPlaytimeStatus =
+  | 'unknown'
+  | 'unlimited'
+  | 'remaining'
+  | 'exhausted'
+  | 'ad_supported';
+
+export type ServerCloudPlaytimeSnapshot = {
+  source: 'server';
+  status: ServerCloudPlaytimeStatus;
+  tier: NormalizedCloudTier;
+  totalRemainingSeconds: number;
+  periodicRemainingSeconds: number;
+  periodicMaxSeconds: number;
+  purchasedRemainingSeconds: number;
+  purchasedMaxSeconds: number;
+  adSupportedRemainingSeconds: number;
+  adSupportedMaxSeconds: number;
+  resetFrequency: TimerResetFrequency;
+  nextResetAtMs: number;
+  lastUpdatedMs: number;
+  fetchedAtMs: number;
+};
+
+export const CLOUD_FREE_SESSION_LIMIT_SECONDS = 30 * 60;
+
+const CLOUD_PLAYTIME_SNAPSHOT_PREFIX = 'cloud.playtime.server_snapshot.';
+
+export const normalizeCloudTier = (tier?: string): NormalizedCloudTier => {
+  const normalized = String(tier || '').trim().toLowerCase();
+  if (
+    normalized === 'ultimate' ||
+    normalized === 'xgpu' ||
+    normalized === 'gpultimate' ||
+    normalized === 'xgpultimate'
+  ) {
+    return 'Ultimate';
+  }
+  if (
+    normalized === 'premium' ||
+    normalized === 'standard' ||
+    normalized === 'gppremium' ||
+    normalized === 'xgppremium' ||
+    normalized === 'gpstandard' ||
+    normalized === 'xgpstandard'
+  ) {
+    return 'Premium';
+  }
+  if (
+    normalized === 'essential' ||
+    normalized === 'core' ||
+    normalized === 'gpessential' ||
+    normalized === 'xgpessential' ||
+    normalized === 'gpcore' ||
+    normalized === 'xgpcore'
+  ) {
+    return 'Essential';
+  }
+  return 'Free';
+};
+
+export const resolveCloudQuotaUserKey = (userKey?: string): string => {
+  const raw =
+    userKey ||
+    storage.getString('user.account_tier_owner') ||
+    storage.getString('user.gamertag') ||
+    'default';
+  return String(raw).trim() || 'default';
+};
+
+export const resolveEffectiveAccountTier = (
+  accountTier?: string,
+  userKey?: string,
+): NormalizedCloudTier => {
+  const owner =
+    userKey ||
+    storage.getString('user.account_tier_owner') ||
+    storage.getString('user.gamertag') ||
+    '';
+  const rawTier = (
+    accountTier ||
+    (owner ? getCachedAccountTier(owner) : '') ||
+    storage.getString('user.account_tier') ||
+    'Free'
+  ).trim();
+  return normalizeCloudTier(rawTier);
+};
+
+export const saveServerCloudPlaytimeSnapshot = (
+  snapshot: ServerCloudPlaytimeSnapshot,
+  userKey?: string,
+): void => {
+  const safeKey = resolveCloudQuotaUserKey(userKey);
+  storage.set(
+    `${CLOUD_PLAYTIME_SNAPSHOT_PREFIX}${safeKey}`,
+    JSON.stringify(snapshot),
+  );
+};
+
+export const getServerCloudPlaytimeSnapshot = (
+  userKey?: string,
+): ServerCloudPlaytimeSnapshot | null => {
+  const safeKey = resolveCloudQuotaUserKey(userKey);
+  try {
+    const raw = storage.getString(
+      `${CLOUD_PLAYTIME_SNAPSHOT_PREFIX}${safeKey}`,
+    );
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as ServerCloudPlaytimeSnapshot;
+    if (parsed && parsed.source === 'server' && typeof parsed.status === 'string') {
+      return parsed;
+    }
+  } catch {}
+  return null;
+};
+
+export const commitCloudPlaytimeDelta = (params: {
+  streamType?: string;
+  userKey?: string;
+  tier?: string;
+  deltaSeconds: number;
+}): ServerCloudPlaytimeSnapshot | null => {
+  if (params.streamType !== 'cloud') {
+    return null;
+  }
+  const delta = Math.floor(params.deltaSeconds);
+  if (!Number.isFinite(delta) || delta <= 0) {
+    return getServerCloudPlaytimeSnapshot(params.userKey);
+  }
+
+  const snapshot = getServerCloudPlaytimeSnapshot(params.userKey);
+  if (!snapshot || snapshot.status !== 'remaining') {
+    return snapshot;
+  }
+
+  const usedFromPeriodic = Math.min(
+    Math.max(0, snapshot.periodicRemainingSeconds),
+    delta,
+  );
+  const overflowToPurchased = Math.max(0, delta - usedFromPeriodic);
+  const nextPeriodic = Math.max(
+    0,
+    snapshot.periodicRemainingSeconds - usedFromPeriodic,
+  );
+  const nextPurchased = Math.max(
+    0,
+    snapshot.purchasedRemainingSeconds - overflowToPurchased,
+  );
+  const nextTotal = nextPeriodic + nextPurchased;
+
+  const updated: ServerCloudPlaytimeSnapshot = {
+    ...snapshot,
+    periodicRemainingSeconds: nextPeriodic,
+    purchasedRemainingSeconds: nextPurchased,
+    totalRemainingSeconds: nextTotal,
+    status: nextTotal > 0 ? 'remaining' : 'exhausted',
+  };
+  saveServerCloudPlaytimeSnapshot(updated, params.userKey);
+  return updated;
+};
+
+export const formatRemainingPlaytimeShort = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  if (safe <= 0) {
+    return '0m';
+  }
+  const totalMinutes = Math.ceil(safe / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+};
+
 export const getCloudSessionTimeLimitSeconds = (params: {
   streamType?: string;
   accountTier?: string;
+  userKey?: string;
   titleItem?: any;
   serverLimitSeconds?: number;
+  elapsedSeconds?: number;
 }): number => {
   if (params.streamType !== 'cloud') {
     return 0;
@@ -578,38 +766,38 @@ export const getCloudSessionTimeLimitSeconds = (params: {
     return params.serverLimitSeconds;
   }
 
-  const owner =
-    storage.getString('user.account_tier_owner') ||
-    storage.getString('user.gamertag') ||
-    '';
-  const effectiveTier = (
-    params.accountTier ||
-    (owner ? getCachedAccountTier(owner) : '') ||
-    storage.getString('user.account_tier') ||
-    'Free'
-  ).trim();
+  const alreadyElapsed =
+    typeof params.elapsedSeconds === 'number' && params.elapsedSeconds > 0
+      ? Math.floor(params.elapsedSeconds)
+      : 0;
 
-  const isSubscriber = /^(ultimate|premium|essential|core|standard)$/i.test(
-    effectiveTier,
+  const snapshot = getServerCloudPlaytimeSnapshot(params.userKey);
+  if (snapshot) {
+    if (snapshot.status === 'unlimited') {
+      return 0;
+    }
+    if (snapshot.status === 'remaining' && snapshot.totalRemainingSeconds > 0) {
+      return alreadyElapsed + snapshot.totalRemainingSeconds;
+    }
+    if (
+      snapshot.status === 'exhausted' ||
+      snapshot.status === 'ad_supported'
+    ) {
+      return snapshot.adSupportedRemainingSeconds > 0
+        ? snapshot.adSupportedRemainingSeconds
+        : CLOUD_FREE_SESSION_LIMIT_SECONDS;
+    }
+  }
+
+  const effectiveTier = resolveEffectiveAccountTier(
+    params.accountTier,
+    params.userKey,
   );
-
-  if (isSubscriber) {
-    return 0;
+  if (effectiveTier === 'Free') {
+    return CLOUD_FREE_SESSION_LIMIT_SECONDS;
   }
 
-  const title = String(
-    params.titleItem?.ProductTitle ||
-      params.titleItem?.title ||
-      params.titleItem?.titleName ||
-      params.titleItem?.titleId ||
-      '',
-  ).toLowerCase();
-
-  if (title.includes('fortnite')) {
-    return 60 * 60;
-  }
-
-  return 30 * 60;
+  return 0;
 };
 
 const ACTIVE_STREAM_SESSION_PREFIX = 'stream.active_session.';

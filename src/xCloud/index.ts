@@ -490,7 +490,11 @@ export default class XcloudApi {
       if (_state.transferUri) {
         this.sessionHost = _state.transferUri;
       }
-      if (typeof _state.maxSessionDurationInSeconds === 'number') {
+      if (typeof _state.remainingPlaytimeInSeconds === 'number') {
+        this.sessionLimitInSeconds = _state.remainingPlaytimeInSeconds;
+      } else if (typeof _state.remainingSessionDurationInSeconds === 'number') {
+        this.sessionLimitInSeconds = _state.remainingSessionDurationInSeconds;
+      } else if (typeof _state.maxSessionDurationInSeconds === 'number') {
         this.sessionLimitInSeconds = _state.maxSessionDurationInSeconds;
       } else if (typeof _state.sessionTimeoutInSeconds === 'number') {
         this.sessionLimitInSeconds = _state.sessionTimeoutInSeconds;

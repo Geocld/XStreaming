@@ -40,7 +40,12 @@ import { useIsFocused } from '@react-navigation/native';
 import { useGamepadNavigation } from '../utils/useGamepadNavigation';
 import { debugFactory } from '../utils/debug';
 import { storage } from '../store/mmkv';
-import { isFreeWithAdsTitle, getCachedAccountTier } from '../utils/xcloud';
+import {
+  isFreeWithAdsTitle,
+  getCachedAccountTier,
+  normalizeCloudTier,
+  getServerCloudPlaytimeSnapshot,
+} from '../utils/xcloud';
 
 let cachedGames: Record<string, any> | null = null;
 const getGames = () => {
@@ -676,21 +681,29 @@ function TitleDetail({ navigation, route }) {
 
   const accountTier = React.useMemo(() => {
     if (route.params?.accountTier) {
-      return route.params.accountTier;
+      return normalizeCloudTier(route.params.accountTier);
     }
     const userKey =
       authentication?._tokenStore?.getUserToken?.()?.data?.gamertag ||
       authentication?._tokenStore?.getUserToken?.()?.data?.gamerpic ||
       storage.getString('user.account_tier_owner') ||
       '';
-    return (
+    return normalizeCloudTier(
       (userKey ? getCachedAccountTier(userKey) : '') ||
-      storage.getString('user.account_tier') ||
-      'Free'
+        storage.getString('user.account_tier') ||
+        'Free',
     );
   }, [route.params?.accountTier, authentication]);
 
   const isFreeTier = !accountTier || accountTier === 'Free';
+
+  const isPaidQuotaExhausted = React.useMemo(() => {
+    if (isFreeTier) {
+      return false;
+    }
+    const snapshot = getServerCloudPlaytimeSnapshot();
+    return snapshot?.status === 'exhausted';
+  }, [isFreeTier]);
 
   const isFreeWithAds = React.useMemo(() => {
     return isFreeTier && isFreeWithAdsTitle(titleItem);
@@ -987,6 +1000,16 @@ function TitleDetail({ navigation, route }) {
                 <View style={styles.tagsWrap}>
                   <HelperText type="error" visible={true}>
                     {t('byorg')}
+                  </HelperText>
+                </View>
+              )}
+
+              {isPaidQuotaExhausted && (
+                <View style={styles.tagsWrap}>
+                  <HelperText type="error" visible={true}>
+                    {t(
+                      'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.',
+                    )}
                   </HelperText>
                 </View>
               )}

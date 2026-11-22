@@ -606,5 +606,26 @@ export default {
     Done: '完成',
     'Direct Play': '游玩',
     Sort: '排序',
+    '{{hours}}h {{min}}m left': '还剩 {{hours}}小时{{min}}分钟',
+    'Cloud Playtime': '云游戏时长',
+    'Monthly Limit': '每月额度',
+    Remaining: '剩余时长',
+    'Resets on {{date}}': '{{date}} 重置',
+    '30 min / session': '30 分钟/次',
+    'Add-on Playtime Packs': '额外云游戏时长包',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      '本月云游戏额度已用尽。重置前可使用含广告的 30 分钟免费会话或额外时长包。',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      '免费云游戏单次限时 30 分钟。',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} 小时 {{min}} 分钟',
+    '{{hours}} Hours': '{{hours}} 小时',
+    '{{min}} Minutes': '{{min}} 分钟',
+    Unlimited: '无限制',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      '您的 Xbox 账号当前享有无限制无广告云游戏时长。',
+    '*Game Pass cloud playtime will be used first.':
+      '*将优先消耗 Game Pass 包含的云游戏时长。',
+    'Unable to load live cloud playtime from Xbox.':
+      '无法从 Xbox 获取实时云游戏时长数据。',
   },
 };

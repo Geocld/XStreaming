@@ -69,6 +69,8 @@ import {
   getActiveStreamStartTime,
   saveActiveStreamStartTime,
   clearActiveStreamStartTime,
+  commitCloudPlaytimeDelta,
+  formatRemainingPlaytimeShort,
 } from '../utils/xcloud';
 import {
   suspendGamepadNavigation,
@@ -407,6 +409,31 @@ export function NativeStreamScreenBase({
 
   const sessionStartTimeRef = React.useRef(initialSessionStartTime);
   const sessionLimitSecondsRef = React.useRef(0);
+  const lastCloudMeterCommitRef = React.useRef(0);
+
+  const flushCloudPlaytime = React.useCallback(
+    (force = false) => {
+      if (
+        route.params?.streamType !== 'cloud' ||
+        lastCloudMeterCommitRef.current <= 0
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const deltaSeconds = Math.floor(
+        (now - lastCloudMeterCommitRef.current) / 1000,
+      );
+      if ((force && deltaSeconds >= 1) || deltaSeconds >= 30) {
+        lastCloudMeterCommitRef.current += deltaSeconds * 1000;
+        commitCloudPlaytimeDelta({
+          streamType: route.params?.streamType,
+          tier: route.params?.accountTier,
+          deltaSeconds,
+        });
+      }
+    },
+    [route.params?.accountTier, route.params?.streamType],
+  );
 
   const ensureSessionStartTime = React.useCallback(() => {
     if (!sessionStartTimeRef.current) {
@@ -424,6 +451,7 @@ export function NativeStreamScreenBase({
     }
     return sessionStartTimeRef.current;
   }, [route.params?.sessionId, route.params?.streamType]);
+  const hasReminded60MinRef = React.useRef(false);
   const hasReminded15MinRef = React.useRef(false);
   const hasReminded5MinRef = React.useRef(false);
   const playtimeReminderTimerRef = React.useRef<any>(null);
@@ -462,13 +490,19 @@ export function NativeStreamScreenBase({
   );
 
   const sessionLimitSeconds = React.useMemo(() => {
+    const initialElapsed =
+      initialSessionStartTime > 0
+        ? Math.max(0, Math.floor((Date.now() - initialSessionStartTime) / 1000))
+        : 0;
     return getCloudSessionTimeLimitSeconds({
       streamType: route.params?.streamType,
       accountTier: route.params?.accountTier,
       titleItem: route.params?.titleItem,
       serverLimitSeconds: xCloudApiRef.current?.getSessionLimitInSeconds?.(),
+      elapsedSeconds: initialElapsed,
     });
   }, [
+    initialSessionStartTime,
     route.params?.streamType,
     route.params?.accountTier,
     route.params?.titleItem,
@@ -893,6 +927,8 @@ export function NativeStreamScreenBase({
 
   const finishStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    flushCloudPlaytime(true);
+    lastCloudMeterCommitRef.current = 0;
     setIsExiting(false);
     setLoading(false);
     markOrientationForRestore();
@@ -908,6 +944,7 @@ export function NativeStreamScreenBase({
       params: {needRefresh: true, sessionReport},
     });
   }, [
+    flushCloudPlaytime,
     getStreamDestination,
     markOrientationForRestore,
     navigation,
@@ -917,6 +954,8 @@ export function NativeStreamScreenBase({
 
   const pureStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    flushCloudPlaytime(true);
+    lastCloudMeterCommitRef.current = 0;
     markOrientationForRestore();
     restorePreviousOrientation();
     navigation.navigate({
@@ -924,6 +963,7 @@ export function NativeStreamScreenBase({
       params: {needRefresh: false, sessionReport: false},
     });
   }, [
+    flushCloudPlaytime,
     getStreamDestination,
     markOrientationForRestore,
     navigation,
@@ -1759,15 +1799,26 @@ export function NativeStreamScreenBase({
           isConnected.current = true;
           ensureSessionStartTime();
           if (route.params?.streamType === 'cloud') {
+            if (!lastCloudMeterCommitRef.current) {
+              lastCloudMeterCommitRef.current = Date.now();
+            }
             const serverLimit =
               streamApi?.getSessionLimitInSeconds?.() ||
               xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
               0;
+            const currentElapsed =
+              sessionStartTimeRef.current > 0
+                ? Math.max(
+                    0,
+                    Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+                  )
+                : 0;
             const limit = getCloudSessionTimeLimitSeconds({
               streamType: route.params?.streamType,
               accountTier: route.params?.accountTier,
               titleItem: route.params?.titleItem,
               serverLimitSeconds: serverLimit,
+              elapsedSeconds: currentElapsed,
             });
             if (limit > 0) {
               sessionLimitSecondsRef.current = limit;
@@ -2420,6 +2471,7 @@ export function NativeStreamScreenBase({
         gamePoster,
         sessionId: route.params?.sessionId,
         streamType: route.params?.streamType,
+        accountTier: route.params?.accountTier,
         sessionStartTime: sessionStartTimeRef.current,
         codec: activeSettings?.codec,
         resolution:
@@ -2539,31 +2591,58 @@ export function NativeStreamScreenBase({
 
       let playtimeFormatted = '';
       if (sessionStartTimeRef.current > 0) {
+        if (
+          route.params?.streamType === 'cloud' &&
+          isConnected.current &&
+          !lastCloudMeterCommitRef.current
+        ) {
+          lastCloudMeterCommitRef.current = now;
+        }
+        flushCloudPlaytime(false);
         const elapsed = Math.max(
           0,
           Math.floor((now - sessionStartTimeRef.current) / 1000),
         );
         const playtimeStr = formatDuration(elapsed);
         const limit = sessionLimitSecondsRef.current;
-        playtimeFormatted =
-          limit > 0 ? `${playtimeStr} / ${formatDuration(limit)}` : playtimeStr;
+        if (limit > 3600) {
+          const remaining = Math.max(0, limit - elapsed);
+          playtimeFormatted = `${playtimeStr} · ${formatRemainingPlaytimeShort(
+            remaining,
+          )}`;
+        } else if (limit > 0) {
+          playtimeFormatted = `${playtimeStr} / ${formatDuration(limit)}`;
+        } else {
+          playtimeFormatted = playtimeStr;
+        }
 
         if (limit > 0 && elapsed >= 30) {
           const remaining = limit - elapsed;
           if (
-            remaining <= 15 * 60 &&
-            remaining > 0 &&
-            !hasReminded15MinRef.current
-          ) {
-            hasReminded15MinRef.current = true;
-            triggerPlaytimeReminder(15);
-          } else if (
             remaining <= 5 * 60 &&
             remaining > 0 &&
             !hasReminded5MinRef.current
           ) {
             hasReminded5MinRef.current = true;
+            hasReminded15MinRef.current = true;
+            hasReminded60MinRef.current = true;
             triggerPlaytimeReminder(5);
+          } else if (
+            remaining <= 15 * 60 &&
+            remaining > 0 &&
+            !hasReminded15MinRef.current
+          ) {
+            hasReminded15MinRef.current = true;
+            hasReminded60MinRef.current = true;
+            triggerPlaytimeReminder(15);
+          } else if (
+            limit > 60 * 60 &&
+            remaining <= 60 * 60 &&
+            remaining > 0 &&
+            !hasReminded60MinRef.current
+          ) {
+            hasReminded60MinRef.current = true;
+            triggerPlaytimeReminder(60);
           }
         }
       }
@@ -2598,6 +2677,7 @@ export function NativeStreamScreenBase({
     performanceInterval.current = setInterval(updatePerformance, 1000);
 
     return () => {
+      flushCloudPlaytime(true);
       if (performanceInterval.current) {
         clearInterval(performanceInterval.current);
         performanceInterval.current = null;
@@ -2609,6 +2689,7 @@ export function NativeStreamScreenBase({
     };
   }, [
     connectState,
+    flushCloudPlaytime,
     showPerformance,
     settings.smart_frame_generation,
     settings.show_session_report,
@@ -3111,11 +3192,19 @@ export function NativeStreamScreenBase({
           streamApi?.getSessionLimitInSeconds?.() ||
           xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
           0;
+        const currentElapsed =
+          sessionStartTimeRef.current > 0
+            ? Math.max(
+                0,
+                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+              )
+            : 0;
         const limit = getCloudSessionTimeLimitSeconds({
           streamType: route.params?.streamType,
           accountTier: route.params?.accountTier,
           titleItem: route.params?.titleItem,
           serverLimitSeconds: serverLimit,
+          elapsedSeconds: currentElapsed,
         });
         if (limit > 0) {
           sessionLimitSecondsRef.current = limit;
@@ -3138,9 +3227,17 @@ export function NativeStreamScreenBase({
             0,
             sessionLimitSecondsRef.current - elapsed,
           );
-          title += ` (${t('{{min}} min left', {
-            min: Math.max(1, Math.ceil(remaining / 60)),
-          })})`;
+          const remMin = Math.max(0, Math.ceil(remaining / 60));
+          if (remMin >= 60) {
+            title += ` (${t('{{hours}}h {{min}}m left', {
+              hours: Math.floor(remMin / 60),
+              min: remMin % 60,
+            })})`;
+          } else {
+            title += ` (${t('{{min}} min left', {
+              min: Math.max(1, remMin),
+            })})`;
+          }
         }
         items.push({
           id: 'playtimeInfo',
@@ -3218,6 +3315,12 @@ export function NativeStreamScreenBase({
       sessionLimitSeconds: sessionLimitSecondsRef.current,
       sessionPlaytimeLabel: t('Session Playtime'),
       minLeftLabel: t('{{min}} min left', {min: 999}).replace('999', '%d'),
+      hoursMinLeftLabel: t('{{hours}}h {{min}}m left', {
+        hours: 888,
+        min: 999,
+      })
+        .replace('888', '%d')
+        .replace('999', '%d'),
     });
     optionsDialogOpenRef.current = false;
 

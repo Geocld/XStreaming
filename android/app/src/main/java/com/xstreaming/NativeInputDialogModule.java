@@ -235,6 +235,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             final int sessionLimitSeconds = getInt(options, "sessionLimitSeconds", 0);
             String playtimeLabel = getString(options, "sessionPlaytimeLabel", "");
             final String minLeftLabel = getString(options, "minLeftLabel", "%d min left");
+            final String hoursMinLeftLabel = getString(options, "hoursMinLeftLabel", "%dh %dm left");
 
             if (sessionStartTime <= 0 && headerPlaytime != null) {
                 long parsedSec = parseElapsedSeconds(headerPlaytime);
@@ -363,10 +364,30 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                         if (sessionLimitSeconds > 0) {
                             long remaining = Math.max(0, sessionLimitSeconds - elapsed);
                             int remainingMinutes = (int) Math.max(0, Math.ceil(remaining / 60.0));
-                            String minStr = minLeftLabel.contains("%d")
-                                    ? String.format(java.util.Locale.US, minLeftLabel, remainingMinutes)
-                                    : (remainingMinutes + " min left");
-                            text += " (" + minStr + ")";
+                            String leftStr;
+                            if (remainingMinutes >= 60) {
+                                int hours = remainingMinutes / 60;
+                                int mins = remainingMinutes % 60;
+                                try {
+                                    if (hoursMinLeftLabel.indexOf("%d") != -1
+                                            && hoursMinLeftLabel.indexOf("%d") != hoursMinLeftLabel.lastIndexOf("%d")) {
+                                        leftStr = String.format(java.util.Locale.US, hoursMinLeftLabel, hours, mins);
+                                    } else {
+                                        leftStr = hours + "h " + mins + "m left";
+                                    }
+                                } catch (Exception e) {
+                                    leftStr = hours + "h " + mins + "m left";
+                                }
+                            } else {
+                                try {
+                                    leftStr = minLeftLabel.contains("%d")
+                                            ? String.format(java.util.Locale.US, minLeftLabel, remainingMinutes)
+                                            : (remainingMinutes + " min left");
+                                } catch (Exception e) {
+                                    leftStr = remainingMinutes + " min left";
+                                }
+                            }
+                            text += " (" + leftStr + ")";
                         }
                         playtimeText.setText(text);
                         if (playtimeTimerHandler != null) {

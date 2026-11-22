@@ -554,5 +554,26 @@ export default {
     'Estimated wait: ~{{min}} min': 'Geschätzte Wartezeit: ~{{min}} Min.',
     'Estimated wait: < 1 min': 'Geschätzte Wartezeit: < 1 Min.',
     'No queue': 'Keine Warteschlange',
+    '{{hours}}h {{min}}m left': 'Noch {{hours}} Std. {{min}} Min.',
+    'Cloud Playtime': 'Cloud-Spielzeit',
+    'Monthly Limit': 'Monatslimit',
+    Remaining: 'Verbleibend',
+    'Resets on {{date}}': 'Zurücksetzung am {{date}}',
+    '30 min / session': '30 Min. / Sitzung',
+    'Add-on Playtime Packs': 'Zusätzliche Spielzeitpakete',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      'Monatliche Cloud-Stunden aufgebraucht. Bis zur Zurücksetzung gelten werbefinanzierte 30-Min.-Sitzungen oder Spielzeitpakete.',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      'Kostenloses Cloud-Streaming ist auf 30 Minuten pro Sitzung begrenzt.',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} Stunden {{min}} Minuten',
+    '{{hours}} Hours': '{{hours}} Stunden',
+    '{{min}} Minutes': '{{min}} Minuten',
+    Unlimited: 'Unbegrenzt',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'Dein Xbox-Konto hat derzeit unbegrenzte werbefreie Cloud-Spielzeit.',
+    '*Game Pass cloud playtime will be used first.':
+      '*Game Pass Cloud-Spielzeit wird zuerst verbraucht.',
+    'Unable to load live cloud playtime from Xbox.':
+      'Live-Cloud-Spielzeit konnte nicht von Xbox geladen werden.',
   },
 };

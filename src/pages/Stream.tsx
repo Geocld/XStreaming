@@ -58,6 +58,8 @@ import {
   getActiveStreamStartTime,
   saveActiveStreamStartTime,
   clearActiveStreamStartTime,
+  commitCloudPlaytimeDelta,
+  formatRemainingPlaytimeShort,
 } from '../utils/xcloud';
 import {
   suspendGamepadNavigation,
@@ -188,6 +190,31 @@ function StreamScreen({navigation, route}: any) {
 
   const sessionStartTimeRef = React.useRef(initialSessionStartTime);
   const sessionLimitSecondsRef = React.useRef(0);
+  const lastCloudMeterCommitRef = React.useRef(0);
+
+  const flushCloudPlaytime = React.useCallback(
+    (force = false) => {
+      if (
+        route.params?.streamType !== 'cloud' ||
+        lastCloudMeterCommitRef.current <= 0
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const deltaSeconds = Math.floor(
+        (now - lastCloudMeterCommitRef.current) / 1000,
+      );
+      if ((force && deltaSeconds >= 1) || deltaSeconds >= 30) {
+        lastCloudMeterCommitRef.current += deltaSeconds * 1000;
+        commitCloudPlaytimeDelta({
+          streamType: route.params?.streamType,
+          tier: route.params?.accountTier,
+          deltaSeconds,
+        });
+      }
+    },
+    [route.params?.accountTier, route.params?.streamType],
+  );
 
   const ensureSessionStartTime = React.useCallback(() => {
     if (!sessionStartTimeRef.current) {
@@ -205,6 +232,7 @@ function StreamScreen({navigation, route}: any) {
     }
     return sessionStartTimeRef.current;
   }, [route.params?.sessionId, route.params?.streamType]);
+  const hasReminded60MinRef = React.useRef(false);
   const hasReminded15MinRef = React.useRef(false);
   const hasReminded5MinRef = React.useRef(false);
   const playtimeReminderTimerRef = React.useRef<any>(null);
@@ -243,13 +271,19 @@ function StreamScreen({navigation, route}: any) {
   );
 
   const sessionLimitSeconds = React.useMemo(() => {
+    const initialElapsed =
+      initialSessionStartTime > 0
+        ? Math.max(0, Math.floor((Date.now() - initialSessionStartTime) / 1000))
+        : 0;
     return getCloudSessionTimeLimitSeconds({
       streamType: route.params?.streamType,
       accountTier: route.params?.accountTier,
       titleItem: route.params?.titleItem,
       serverLimitSeconds: xCloudApiRef.current?.getSessionLimitInSeconds?.(),
+      elapsedSeconds: initialElapsed,
     });
   }, [
+    initialSessionStartTime,
     route.params?.streamType,
     route.params?.accountTier,
     route.params?.titleItem,
@@ -264,6 +298,12 @@ function StreamScreen({navigation, route}: any) {
     if (connectState === CONNECTED) {
       ensureSessionStartTime();
       if (
+        route.params?.streamType === 'cloud' &&
+        !lastCloudMeterCommitRef.current
+      ) {
+        lastCloudMeterCommitRef.current = Date.now();
+      }
+      if (
         sessionLimitSecondsRef.current <= 0 &&
         route.params?.streamType === 'cloud'
       ) {
@@ -271,11 +311,19 @@ function StreamScreen({navigation, route}: any) {
           streamApi?.getSessionLimitInSeconds?.() ||
           xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
           0;
+        const currentElapsed =
+          sessionStartTimeRef.current > 0
+            ? Math.max(
+                0,
+                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+              )
+            : 0;
         const limit = getCloudSessionTimeLimitSeconds({
           streamType: route.params?.streamType,
           accountTier: route.params?.accountTier,
           titleItem: route.params?.titleItem,
           serverLimitSeconds: serverLimit,
+          elapsedSeconds: currentElapsed,
         });
         if (limit > 0) {
           sessionLimitSecondsRef.current = limit;
@@ -290,14 +338,22 @@ function StreamScreen({navigation, route}: any) {
       interval = setInterval(() => {
         const now = Date.now();
         if (sessionStartTimeRef.current > 0) {
+          flushCloudPlaytime(false);
           const elapsed = Math.max(
             0,
             Math.floor((now - sessionStartTimeRef.current) / 1000),
           );
           const limit = sessionLimitSecondsRef.current;
           const playtimeStr = formatDuration(elapsed);
-          const playtimeFormatted =
-            limit > 0 ? `${playtimeStr} / ${formatDuration(limit)}` : playtimeStr;
+          let playtimeFormatted = playtimeStr;
+          if (limit > 3600) {
+            const remaining = Math.max(0, limit - elapsed);
+            playtimeFormatted = `${playtimeStr} · ${formatRemainingPlaytimeShort(
+              remaining,
+            )}`;
+          } else if (limit > 0) {
+            playtimeFormatted = `${playtimeStr} / ${formatDuration(limit)}`;
+          }
 
           setPerformance(prev => {
             if (!prev) {
@@ -309,19 +365,30 @@ function StreamScreen({navigation, route}: any) {
           if (limit > 0 && elapsed >= 30) {
             const remaining = limit - elapsed;
             if (
-              remaining <= 15 * 60 &&
-              remaining > 0 &&
-              !hasReminded15MinRef.current
-            ) {
-              hasReminded15MinRef.current = true;
-              triggerPlaytimeReminder(15);
-            } else if (
               remaining <= 5 * 60 &&
               remaining > 0 &&
               !hasReminded5MinRef.current
             ) {
               hasReminded5MinRef.current = true;
+              hasReminded15MinRef.current = true;
+              hasReminded60MinRef.current = true;
               triggerPlaytimeReminder(5);
+            } else if (
+              remaining <= 15 * 60 &&
+              remaining > 0 &&
+              !hasReminded15MinRef.current
+            ) {
+              hasReminded15MinRef.current = true;
+              hasReminded60MinRef.current = true;
+              triggerPlaytimeReminder(15);
+            } else if (
+              limit > 60 * 60 &&
+              remaining <= 60 * 60 &&
+              remaining > 0 &&
+              !hasReminded60MinRef.current
+            ) {
+              hasReminded60MinRef.current = true;
+              triggerPlaytimeReminder(60);
             }
           }
         }
@@ -329,11 +396,12 @@ function StreamScreen({navigation, route}: any) {
     }
 
     return () => {
+      flushCloudPlaytime(true);
       if (interval) {
         clearInterval(interval);
       }
     };
-  }, [connectState, triggerPlaytimeReminder]);
+  }, [connectState, flushCloudPlaytime, triggerPlaytimeReminder]);
 
   React.useEffect(() => {
     let layoutTimer: any = null;
@@ -1010,6 +1078,8 @@ function StreamScreen({navigation, route}: any) {
     if (isExiting) {
       return;
     }
+    flushCloudPlaytime(true);
+    lastCloudMeterCommitRef.current = 0;
     if (playtimeReminderTimerRef.current) {
       clearTimeout(playtimeReminderTimerRef.current);
     }
@@ -1419,8 +1489,16 @@ function StreamScreen({navigation, route}: any) {
         );
         const limit = sessionLimitSecondsRef.current;
         const playtimeStr = formatDuration(elapsed);
-        perf.playtimeFormatted =
-          limit > 0 ? `${playtimeStr} / ${formatDuration(limit)}` : playtimeStr;
+        if (limit > 3600) {
+          const remaining = Math.max(0, limit - elapsed);
+          perf.playtimeFormatted = `${playtimeStr} · ${formatRemainingPlaytimeShort(
+            remaining,
+          )}`;
+        } else if (limit > 0) {
+          perf.playtimeFormatted = `${playtimeStr} / ${formatDuration(limit)}`;
+        } else {
+          perf.playtimeFormatted = playtimeStr;
+        }
       }
       if (showPerformance) {
         setPerformance(perf);
@@ -1485,6 +1563,7 @@ function StreamScreen({navigation, route}: any) {
             gamePoster,
             sessionId: route.params?.sessionId,
             streamType: route.params?.streamType,
+            accountTier: route.params?.accountTier,
             codec: settings?.codec,
             resolution:
               settings?.resolution === 1081
@@ -1915,9 +1994,18 @@ function StreamScreen({navigation, route}: any) {
     const limit = sessionLimitSecondsRef.current;
     if (limit > 0) {
       const remaining = Math.max(0, limit - elapsed);
-      playtimeDescription = `${playtimeStr} / ${formatDuration(
-        limit,
-      )} (${t('{{min}} min left', {min: Math.ceil(remaining / 60)})})`;
+      const remMin = Math.max(0, Math.ceil(remaining / 60));
+      const leftLabel =
+        remMin >= 60
+          ? t('{{hours}}h {{min}}m left', {
+              hours: Math.floor(remMin / 60),
+              min: remMin % 60,
+            })
+          : t('{{min}} min left', {min: Math.max(1, remMin)});
+      playtimeDescription =
+        limit > 3600
+          ? `${playtimeStr} (${leftLabel})`
+          : `${playtimeStr} / ${formatDuration(limit)} (${leftLabel})`;
     } else {
       playtimeDescription = playtimeStr;
     }
