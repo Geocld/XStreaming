@@ -526,5 +526,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       'Xbox에서 실시간 클라우드 플레이 시간을 불러오지 못했습니다.',
     'Ad in progress': '광고 재생 중',
+    'Session ended': '세션 종료',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      '플레이 시간 제한에 도달하여 클라우드 게이밍 세션이 종료되었습니다.',
+    'Your session was disconnected because another session was started.':
+      '다른 세션이 시작되어 연결이 해제되었습니다.',
+    'Your session was disconnected due to inactivity.':
+      '비활성 상태로 인해 연결이 해제되었습니다.',
+    'You will be disconnected soon due to inactivity':
+      '비활성 상태로 인해 곧 연결이 해제됩니다',
   },
 };

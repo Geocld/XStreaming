@@ -15,8 +15,8 @@ import {
   StatusBar,
   useWindowDimensions,
 } from 'react-native';
-import {IconButton} from 'react-native-paper';
-import {RTCView, MediaStream, RTCRtpReceiver} from 'react-native-webrtc';
+import { IconButton } from 'react-native-paper';
+import { RTCView, MediaStream, RTCRtpReceiver } from 'react-native-webrtc';
 import Orientation from 'react-native-orientation-locker';
 import Spinner from '../components/Spinner';
 import {
@@ -24,7 +24,7 @@ import {
   getCurrentScreenOrientation,
   type ScreenOrientation,
 } from '../utils/orientation';
-import {useSelector} from 'react-redux';
+import { useSelector } from 'react-redux';
 import XcloudApi from '../xCloud';
 import WebApi from '../web';
 import {
@@ -35,9 +35,9 @@ import {
 import {saveSettings as saveGamepadLayout} from '../store/gamepadStore';
 import {useTranslation} from 'react-i18next';
 import webRTCClient from '../webrtc';
-import {debugFactory} from '../utils/debug';
-import {GAMEPAD_MAPING} from '../common';
-import {XBOX_360_GAMEPAD_MAPING} from '../common/usbGamepadMaping';
+import { debugFactory } from '../utils/debug';
+import { GAMEPAD_MAPING } from '../common';
+import { XBOX_360_GAMEPAD_MAPING } from '../common/usbGamepadMaping';
 import VirtualGamepad from '../components/VirtualGamepad';
 import CustomVirtualGamepad from '../components/CustomVirtualGamepad';
 import VirtualGamepadEditor, {
@@ -53,7 +53,7 @@ import NativeTouchOverlay from '../components/NativeTouchOverlay';
 import PortraitVirtualGamepad, {
   PortraitGamepadControl,
 } from '../components/PortraitVirtualGamepad';
-import type {PointerWireData} from '../webrtc/Channel/Input';
+import type { PointerWireData } from '../webrtc/Channel/Input';
 import {
   normalizeMacroLoopIntervalMs,
   normalizeMacroSteps,
@@ -133,6 +133,8 @@ const SYSTEM_UI_TARGET_SHOW_GAME_TIME_NOTIFICATION =
 const SYSTEM_UI_TARGET_SHOW_ADDITIONAL_CONTEXT =
   '/streaming/systemUi/messages/ShowAdditionalContextForGame';
 const STREAMING_TITLE_INFO_TARGET = '/streaming/properties/titleinfo';
+const STREAMING_SERVER_DISCONNECT_TARGET =
+  '/streaming/sessionLifetimeManagement/serverInitiatedDisconnect';
 const STREAMING_TOUCHCONTROLS_SCOPE = '/streaming/touchcontrols';
 const STOP_STREAM_TIMEOUT_MS = 5000;
 const PROCESSED_FRAME_FEEDBACK_DECODE_MS = 10;
@@ -263,8 +265,8 @@ export function NativeStreamScreenBase({
       },
     };
   }
-  const {t} = useTranslation();
-  const {width: screenWidth} = useWindowDimensions();
+  const { t } = useTranslation();
+  const { width: screenWidth } = useWindowDimensions();
   const authentication = useSelector((state: any) => state.authentication);
   const streamingTokens = useSelector((state: any) => state.streamingTokens);
   const webToken = useSelector((state: any) => state.webToken);
@@ -297,7 +299,7 @@ export function NativeStreamScreenBase({
     return () => {
       gameRecorder.isRecording().then(recording => {
         if (recording) {
-          gameRecorder.stopRecording().catch(() => {});
+          gameRecorder.stopRecording().catch(() => { });
         }
       });
     };
@@ -315,10 +317,10 @@ export function NativeStreamScreenBase({
   const xCloudApiRef = React.useRef<any>(undefined);
   const isRumbling = React.useRef(false);
   const lastRumbleTime = React.useRef(0);
-  const lastRumbleValues = React.useRef({weak: 0, strong: 0, lt: 0, rt: 0});
+  const lastRumbleValues = React.useRef({ weak: 0, strong: 0, lt: 0, rt: 0 });
   const systemKeyboardTransactionRef = React.useRef<any>(null);
   const handleExitRef = React.useRef<(off?: boolean) => void | Promise<void>>(
-    () => {},
+    () => { },
   );
 
   // webrtc
@@ -334,6 +336,8 @@ export function NativeStreamScreenBase({
   const reconnectPendingRef = React.useRef(false);
   const reconnectAttemptsRef = React.useRef(0);
   const reconnectExhaustedRef = React.useRef(false);
+  const serverDisconnectHandledRef = React.useRef(false);
+  const lastServerSecondsLeftRef = React.useRef<number | null>(null);
   const activeWebrtcClientRef = React.useRef<any>(null);
   const audioHapticsGenerationRef = React.useRef(0);
 
@@ -419,9 +423,7 @@ export function NativeStreamScreenBase({
     if (route.params?.streamType !== 'cloud') {
       return false;
     }
-    const resolvedTier = resolveEffectiveAccountTier(
-      route.params?.accountTier,
-    );
+    const resolvedTier = resolveEffectiveAccountTier(route.params?.accountTier);
     if (resolvedTier === 'Free') {
       return true;
     }
@@ -437,10 +439,7 @@ export function NativeStreamScreenBase({
       return true;
     }
     return false;
-  }, [
-    route.params?.accountTier,
-    route.params?.streamType,
-  ]);
+  }, [route.params?.accountTier, route.params?.streamType]);
 
   const sessionStartTimeRef = React.useRef(
     isFreeTierWithAds ? 0 : initialSessionStartTime,
@@ -487,9 +486,9 @@ export function NativeStreamScreenBase({
         const currentElapsed =
           sessionStartTimeRef.current > 0
             ? Math.max(
-                0,
-                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
-              )
+              0,
+              Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+            )
             : 0;
         const limit = getCloudSessionTimeLimitSeconds({
           streamType: route.params?.streamType,
@@ -569,7 +568,7 @@ export function NativeStreamScreenBase({
   const [playtimeReminder, setPlaytimeReminder] = React.useState<{
     visible: boolean;
     minutes: number;
-  }>({visible: false, minutes: 0});
+  }>({ visible: false, minutes: 0 });
 
   const triggerPlaytimeReminder = React.useCallback(
     (minutes: number) => {
@@ -579,7 +578,7 @@ export function NativeStreamScreenBase({
       });
       try {
         Vibration.vibrate([0, 250, 150, 250]);
-      } catch {}
+      } catch { }
       try {
         GamepadManager.vibrate(
           400,
@@ -589,12 +588,12 @@ export function NativeStreamScreenBase({
           0.2,
           settings?.rumble_intensity || 3,
         );
-      } catch {}
+      } catch { }
       if (playtimeReminderTimerRef.current) {
         clearTimeout(playtimeReminderTimerRef.current);
       }
       playtimeReminderTimerRef.current = setTimeout(() => {
-        setPlaytimeReminder(prev => ({...prev, visible: false}));
+        setPlaytimeReminder(prev => ({ ...prev, visible: false }));
       }, 8500);
     },
     [settings?.rumble_intensity],
@@ -630,8 +629,8 @@ export function NativeStreamScreenBase({
   const stickEventListener = React.useRef<any>(undefined);
   const triggerEventListener = React.useRef<any>(undefined);
   const isRightstickMoving = React.useRef(false);
-  const physicalRightStick = React.useRef({x: 0, y: 0});
-  const gyroStick = React.useRef({x: 0, y: 0});
+  const physicalRightStick = React.useRef({ x: 0, y: 0 });
+  const gyroStick = React.useRef({ x: 0, y: 0 });
   const timer = React.useRef<any>(undefined);
   const menuLongPressTimer = React.useRef<any>(undefined);
   const menuLongPressTriggered = React.useRef(false);
@@ -734,7 +733,7 @@ export function NativeStreamScreenBase({
         Orientation.lockToLandscape();
       }
 
-      orientationLayoutTimer.current = setTimeout(() => {}, 100);
+      orientationLayoutTimer.current = setTimeout(() => { }, 100);
     }, 500);
 
     return () => {
@@ -924,7 +923,7 @@ export function NativeStreamScreenBase({
         };
 
         const buttons: Array<any> = [];
-        commandButtons.forEach(({label, result}) => {
+        commandButtons.forEach(({ label, result }) => {
           if (!label) {
             return;
           }
@@ -966,8 +965,8 @@ export function NativeStreamScreenBase({
               typeof payload.CancelIndex === 'number'
                 ? payload.CancelIndex
                 : typeof payload.DefaultIndex === 'number'
-                ? payload.DefaultIndex
-                : 0;
+                  ? payload.DefaultIndex
+                  : 0;
 
             // Message dialog should always complete with a Result value.
             // Defer to avoid racing with button onPress callback order on Android.
@@ -1002,12 +1001,17 @@ export function NativeStreamScreenBase({
         );
 
         serverTimeLimitKnownRef.current = true;
+        if (isTimerActive && Number.isFinite(secondsLeft)) {
+          lastServerSecondsLeftRef.current = secondsLeft;
+        }
         log.info(
           `ShowGameTimeNotification: isTimerActive=${isTimerActive}, secondsLeft=${secondsLeft}, notificationType=${notificationType}, totalStreamed=${totalStreamed}`,
         );
 
         if (isTimerActive) {
-          log.info('Server confirmed game timer is active. Starting playtime tracking.');
+          log.info(
+            'Server confirmed game timer is active. Starting playtime tracking.',
+          );
           const totalLimitSeconds =
             secondsLeft > 0
               ? secondsLeft + (totalStreamed > 0 ? totalStreamed : 0)
@@ -1046,14 +1050,15 @@ export function NativeStreamScreenBase({
         ) {
           try {
             event.completion.complete('');
-          } catch {}
+          } catch { }
         }
         return true;
       }
 
       if (event.target === SYSTEM_UI_TARGET_SHOW_ADDITIONAL_CONTEXT) {
         const payload = event.payload || {};
-        const additionalProps = payload.AdditionalProperties ?? payload.additionalProperties;
+        const additionalProps =
+          payload.AdditionalProperties ?? payload.additionalProperties;
         const hasAdditionalProps =
           additionalProps !== null &&
           additionalProps !== undefined &&
@@ -1061,7 +1066,8 @@ export function NativeStreamScreenBase({
           Object.keys(additionalProps).length > 0;
 
         log.info(
-          `ShowAdditionalContextForGame: hasProps=${hasAdditionalProps}, titleId=${payload.TitleId ?? payload.titleId}, payload=${JSON.stringify(payload)}`,
+          `ShowAdditionalContextForGame: hasProps=${hasAdditionalProps}, titleId=${payload.TitleId ?? payload.titleId
+          }, payload=${JSON.stringify(payload)}`,
         );
 
         if (hasAdditionalProps) {
@@ -1096,7 +1102,7 @@ export function NativeStreamScreenBase({
         ) {
           try {
             event.completion.complete('');
-          } catch {}
+          } catch { }
         }
         return true;
       }
@@ -1106,10 +1112,126 @@ export function NativeStreamScreenBase({
     [openSystemKeyboardDialog, startSessionPlaytimeTracking, t],
   );
 
+  const handleServerInitiatedDisconnect = React.useCallback(
+    (reason: string) => {
+      if (reason === 'WarningForBeingIdle') {
+        ToastAndroid.show(
+          t('You will be disconnected soon due to inactivity'),
+          ToastAndroid.LONG,
+        );
+        return;
+      }
+      if (serverDisconnectHandledRef.current || isRequestExit.current) {
+        return;
+      }
+      serverDisconnectHandledRef.current = true;
+      reconnectExhaustedRef.current = true;
+      reconnectPendingRef.current = false;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (keepaliveInterval.current) {
+        clearInterval(keepaliveInterval.current);
+        keepaliveInterval.current = null;
+      }
+      flushCloudPlaytime(true);
+
+      let title = t('Warning');
+      let message = t('Streaming is closed');
+      if (reason === 'KickForOutOfStreamingTime') {
+        title = t('Session ended');
+        message = t(
+          'Your cloud gaming session has ended because your playtime limit was reached.',
+        );
+      } else if (reason === 'KickByNewSession') {
+        title = t('Session ended');
+        message = t(
+          'Your session was disconnected because another session was started.',
+        );
+      } else if (reason === 'KickForBeingIdle') {
+        title = t('Session ended');
+        message = t('Your session was disconnected due to inactivity.');
+      }
+
+      setLoading(false);
+      Alert.alert(
+        title,
+        message,
+        [
+          {
+            text: t('Confirm'),
+            style: 'default',
+            onPress: () => {
+              handleExitRef.current();
+            },
+          },
+        ],
+        {cancelable: false},
+      );
+    },
+    [flushCloudPlaytime, t],
+  );
+
+  const isOutOfPlaytimeLikely = React.useCallback(() => {
+    if (route.params?.streamType !== 'cloud' || isAdPlayingRef.current) {
+      return false;
+    }
+    if (
+      lastServerSecondsLeftRef.current !== null &&
+      lastServerSecondsLeftRef.current <= 15
+    ) {
+      return true;
+    }
+    if (sessionLimitSecondsRef.current > 0 && sessionStartTimeRef.current > 0) {
+      const elapsed = Math.floor(
+        (Date.now() - sessionStartTimeRef.current) / 1000,
+      );
+      if (elapsed >= sessionLimitSecondsRef.current - 15) {
+        return true;
+      }
+    }
+    return false;
+  }, [route.params?.streamType]);
+
   const handleStreamingMessage = React.useCallback(
     (event: any) => {
       if (!event || typeof event.target !== 'string') {
         return false;
+      }
+
+      if (event.target === STREAMING_SERVER_DISCONNECT_TARGET) {
+        if (
+          event.isTransaction &&
+          event.completion &&
+          typeof event.completion.complete === 'function'
+        ) {
+          try {
+            event.completion.complete('');
+          } catch { }
+        }
+        const payload = event.payload || {};
+        const reason = String(payload.reason ?? payload.Reason ?? '');
+        log.info(`ServerInitiatedDisconnect received: reason=${reason}`);
+        handleServerInitiatedDisconnect(reason);
+        return true;
+      }
+
+      if (event.target === STREAMING_SERVER_DISCONNECT_TARGET) {
+        if (
+          event.isTransaction &&
+          event.completion &&
+          typeof event.completion.complete === 'function'
+        ) {
+          try {
+            event.completion.complete('');
+          } catch {}
+        }
+        const payload = event.payload || {};
+        const reason = String(payload.reason ?? payload.Reason ?? '');
+        log.info(`ServerInitiatedDisconnect received: reason=${reason}`);
+        handleServerInitiatedDisconnect(reason);
+        return true;
       }
 
       if (event.target === STREAMING_TITLE_INFO_TARGET) {
@@ -1119,7 +1241,11 @@ export function NativeStreamScreenBase({
         log.info(
           `TitleInfo: titleid=${rawTitleId} (${titleIdNum}), state=${payload.state}, focused=${payload.focused}, adContextActive=${adContextActiveRef.current}`,
         );
-        if (titleIdNum !== 0 && adContextActiveRef.current && isAdPlayingRef.current) {
+        if (
+          titleIdNum !== 0 &&
+          adContextActiveRef.current &&
+          isAdPlayingRef.current
+        ) {
           log.info(
             'TitleInfo switched to game title after ad context. Starting playtime tracking.',
           );
@@ -1143,7 +1269,7 @@ export function NativeStreamScreenBase({
 
       return true;
     },
-    [startSessionPlaytimeTracking],
+    [handleServerInitiatedDisconnect, startSessionPlaytimeTracking],
   );
 
   const applyRemoteAudioGain = React.useCallback((gain?: number) => {
@@ -1194,7 +1320,7 @@ export function NativeStreamScreenBase({
       : undefined;
     navigation.navigate({
       name: getStreamDestination(),
-      params: {needRefresh: true, sessionReport},
+      params: { needRefresh: true, sessionReport },
     });
   }, [
     flushCloudPlaytime,
@@ -1221,7 +1347,7 @@ export function NativeStreamScreenBase({
     restorePreviousOrientation();
     navigation.navigate({
       name: getStreamDestination(),
-      params: {needRefresh: false, sessionReport: false},
+      params: { needRefresh: false, sessionReport: false },
     });
   }, [
     flushCloudPlaytime,
@@ -1246,9 +1372,15 @@ export function NativeStreamScreenBase({
     if (
       route.params?.streamType !== 'cloud' ||
       isRequestExit.current ||
+      serverDisconnectHandledRef.current ||
       !isConnected.current
     ) {
       return false;
+    }
+
+    if (isOutOfPlaytimeLikely()) {
+      handleServerInitiatedDisconnect('KickForOutOfStreamingTime');
+      return true;
     }
 
     if (reconnectExhaustedRef.current) {
@@ -1277,8 +1409,7 @@ export function NativeStreamScreenBase({
     reconnectAttemptsRef.current += 1;
     setLoading(true);
     setLoadingText(
-      `${t('Connecting...')} (${
-        reconnectAttemptsRef.current
+      `${t('Connecting...')} (${reconnectAttemptsRef.current
       }/${MAX_RECONNECT_ATTEMPTS})`,
     );
 
@@ -1291,7 +1422,13 @@ export function NativeStreamScreenBase({
     }, RECONNECT_INTERVAL_MS);
 
     return true;
-  }, [route.params?.streamType, stopAudioHaptics, t]);
+  }, [
+    handleServerInitiatedDisconnect,
+    isOutOfPlaytimeLikely,
+    route.params?.streamType,
+    stopAudioHaptics,
+    t,
+  ]);
 
   // event
   const usbGpEventListener = React.useRef<any>(undefined);
@@ -1447,7 +1584,7 @@ export function NativeStreamScreenBase({
             if (enteredPip) {
               return;
             }
-          } catch (error) {}
+          } catch (error) { }
         }
       },
     );
@@ -1548,7 +1685,7 @@ export function NativeStreamScreenBase({
             !!_settings.short_trigger,
             false,
           ),
-        ).catch(() => {});
+        ).catch(() => { });
       }
       gpDownEventListener.current = eventEmitter.addListener(
         'onGamepadKeyDown',
@@ -1679,8 +1816,8 @@ export function NativeStreamScreenBase({
           const pressedKeys = Array.isArray(event.dpadIdxList)
             ? event.dpadIdxList
             : event.dpadIdx >= 0
-            ? [event.dpadIdx]
-            : [];
+              ? [event.dpadIdx]
+              : [];
           syncDpadState(pressedKeys, event.gamepadIndex);
           if (webrtcClient) {
             const targetState = resolveGamepadState(event.gamepadIndex);
@@ -1724,7 +1861,7 @@ export function NativeStreamScreenBase({
 
           const normRx = normaliseAxis(event.rightStickX);
           const normRy = normaliseAxis(event.rightStickY);
-          physicalRightStick.current = {x: normRx, y: normRy};
+          physicalRightStick.current = { x: normRx, y: normRy };
 
           if (Math.abs(normRx) > 0.05 || Math.abs(normRy) > 0.05) {
             isRightstickMoving.current = true;
@@ -1811,7 +1948,7 @@ export function NativeStreamScreenBase({
       sensorEventListener.current = eventEmitter.addListener(
         'SensorData',
         params => {
-          const {x, y} = params;
+          const { x, y } = params;
 
           let stickX = x / 32767;
           let stickY = y / 32767;
@@ -1865,7 +2002,7 @@ export function NativeStreamScreenBase({
               y: Number((stickY * scaleY).toFixed(3)),
             };
           } else {
-            gyroStick.current = {x: 0, y: 0};
+            gyroStick.current = { x: 0, y: 0 };
           }
 
           const baseStickX = physicalRightStick.current.x;
@@ -2065,7 +2202,10 @@ export function NativeStreamScreenBase({
             log.info(
               'Connected on Free tier with ads. Waiting for ShowGameTimeNotification...',
             );
-            if (!serverTimeLimitKnownRef.current && !adContextActiveRef.current) {
+            if (
+              !serverTimeLimitKnownRef.current &&
+              !adContextActiveRef.current
+            ) {
               if (adSafetyTimerRef.current) {
                 clearTimeout(adSafetyTimerRef.current);
               }
@@ -2120,6 +2260,14 @@ export function NativeStreamScreenBase({
                 .then(result => {
                   log.info('StartStream keepalive:', JSON.stringify(result));
                   if (
+                    result?.reason &&
+                    typeof result.reason === 'string' &&
+                    result.reason !== 'None'
+                  ) {
+                    handleServerInitiatedDisconnect(result.reason);
+                    return;
+                  }
+                  if (
                     isAdPlayingRef.current &&
                     typeof result?.totalGameplayTimeInSeconds === 'number' &&
                     result.totalGameplayTimeInSeconds > 0
@@ -2142,9 +2290,12 @@ export function NativeStreamScreenBase({
             }, keepaliveIntervalMs);
           }
         } else if (state === DISCONNECTED) {
+          if (serverDisconnectHandledRef.current) {
+            return;
+          }
           scheduleReconnect();
         } else if (state === CLOSED) {
-          if (isRequestExit.current) {
+          if (isRequestExit.current || serverDisconnectHandledRef.current) {
             return;
           }
           if (isConnected.current && scheduleReconnect()) {
@@ -2191,7 +2342,9 @@ export function NativeStreamScreenBase({
             (typeof rumbleData?.weakMagnitude === 'number' &&
               rumbleData.weakMagnitude > 0)
           ) {
-            log.info('Game rumble received during ad wait. Starting playtime tracking.');
+            log.info(
+              'Game rumble received during ad wait. Starting playtime tracking.',
+            );
             startSessionPlaytimeTracking();
           }
         }
@@ -2292,7 +2445,7 @@ export function NativeStreamScreenBase({
               return;
             }
             isRumbling.current = false;
-            lastRumbleValues.current = {weak: 0, strong: 0, lt: 0, rt: 0};
+            lastRumbleValues.current = { weak: 0, strong: 0, lt: 0, rt: 0 };
             GamepadManager.vibrate(
               0,
               0,
@@ -2462,17 +2615,17 @@ export function NativeStreamScreenBase({
           ) {
             if (info.estimatedWaitInSeconds > 60) {
               const minutes = Math.ceil(info.estimatedWaitInSeconds / 60);
-              let msg = t('In queue: ~{{min}} min wait', {min: minutes});
+              let msg = t('In queue: ~{{min}} min wait', { min: minutes });
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
               }
               setLoadingText(msg);
             } else {
               let msg = t('In queue: less than a minute...');
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
               }
               setLoadingText(msg);
             }
@@ -2480,7 +2633,7 @@ export function NativeStreamScreenBase({
             let msg = t('In queue, waiting for available server...');
             if (info.position) {
               msg +=
-                '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                '\n' + t('Position in queue: {{pos}}', { pos: info.position });
             }
             setLoadingText(msg);
           }
@@ -2592,13 +2745,11 @@ export function NativeStreamScreenBase({
                     ? t('noAllow')
                     : t('homeNoAllow');
                 msg =
-                  `[StartSession](${
-                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + error;
               } else {
                 msg =
-                  `[StartSession](${
-                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + e;
               }
             }
@@ -2739,8 +2890,8 @@ export function NativeStreamScreenBase({
         gamePoster = rawPoster.startsWith('http')
           ? rawPoster
           : rawPoster.startsWith('//')
-          ? `https:${rawPoster}`
-          : `https://${rawPoster}`;
+            ? `https:${rawPoster}`
+            : `https://${rawPoster}`;
       }
 
       sessionStatsTracker.startSession({
@@ -2755,8 +2906,8 @@ export function NativeStreamScreenBase({
           activeSettings?.resolution === 1081
             ? '1440p'
             : activeSettings?.resolution
-            ? `${activeSettings.resolution}p`
-            : undefined,
+              ? `${activeSettings.resolution}p`
+              : undefined,
       });
     } else if (connectState !== CONNECTED) {
       isSessionTrackerStartedRef.current = false;
@@ -2823,7 +2974,7 @@ export function NativeStreamScreenBase({
           previousSample &&
           currentSample.timestampMs > previousSample.timestampMs &&
           currentSample.generatedFrameCount >=
-            previousSample.generatedFrameCount &&
+          previousSample.generatedFrameCount &&
           currentSample.postedFrameCount >= previousSample.postedFrameCount &&
           currentSample.uniqueCaptureCount >= previousSample.uniqueCaptureCount
         ) {
@@ -2852,7 +3003,7 @@ export function NativeStreamScreenBase({
         frameGenStatsSampleRef.current = currentSample;
         return {
           ...streamPerformance,
-          framegen: {rawFps, generatedFps, totalFps},
+          framegen: { rawFps, generatedFps, totalFps },
         };
       } catch (e) {
         frameGenStatsSampleRef.current = null;
@@ -2953,7 +3104,7 @@ export function NativeStreamScreenBase({
             });
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
 
     updatePerformance();
@@ -2996,7 +3147,7 @@ export function NativeStreamScreenBase({
       try {
         await webApi.sendText(route.params?.sessionId, text);
         ToastAndroid.show(t('Sended'), ToastAndroid.SHORT);
-      } catch (e) {}
+      } catch (e) { }
       setMessageSending(false);
     },
     [route.params?.sessionId, t, webToken],
@@ -3229,7 +3380,7 @@ export function NativeStreamScreenBase({
     }
   };
 
-  const handleMacroPressOut = () => {};
+  const handleMacroPressOut = () => { };
 
   // Virtual gamepad press start
   const handleButtonPressIn = name => {
@@ -3310,7 +3461,7 @@ export function NativeStreamScreenBase({
     if (id === 'right') {
       const vx = Number(leveledX);
       const vy = Number(leveledY);
-      physicalRightStick.current = {x: vx, y: vy};
+      physicalRightStick.current = { x: vx, y: vy };
       if (Math.abs(vx) > 0.05 || Math.abs(vy) > 0.05) {
         isRightstickMoving.current = true;
       } else {
@@ -3389,7 +3540,7 @@ export function NativeStreamScreenBase({
       settings.custom_virtual_gamepad = profileName;
     }
     saveSettings(settings);
-    setSettings({...settings});
+    setSettings({ ...settings });
     setGamepadLayoutVersion(prev => prev + 1);
     setShowVirtualGamepad(true);
     setShowGamepadEditor(false);
@@ -3479,9 +3630,9 @@ export function NativeStreamScreenBase({
         const currentElapsed =
           sessionStartTimeRef.current > 0
             ? Math.max(
-                0,
-                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
-              )
+              0,
+              Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+            )
             : 0;
         const limit = getCloudSessionTimeLimitSeconds({
           streamType: route.params?.streamType,
@@ -3603,7 +3754,7 @@ export function NativeStreamScreenBase({
       sessionStartTime: sessionStartTimeRef.current,
       sessionLimitSeconds: sessionLimitSecondsRef.current,
       sessionPlaytimeLabel: t('Session Playtime'),
-      minLeftLabel: t('{{min}} min left', {min: 999}).replace('999', '%d'),
+      minLeftLabel: t('{{min}} min left', { min: 999 }).replace('999', '%d'),
       hoursMinLeftLabel: t('{{hours}}h {{min}}m left', {
         hours: 888,
         min: 999,
@@ -3935,13 +4086,13 @@ export function NativeStreamScreenBase({
         {showLoadingPoster && (
           <View style={styles.loadingPosterContainer} pointerEvents="none">
             <Image
-              source={{uri: loadingPosterUrl}}
+              source={{ uri: loadingPosterUrl }}
               style={styles.loadingPosterBackdrop}
               resizeMode="cover"
               blurRadius={8}
             />
             <Image
-              source={{uri: loadingPosterUrl}}
+              source={{ uri: loadingPosterUrl }}
               style={styles.loadingPoster}
               resizeMode="contain"
             />
@@ -3993,7 +4144,7 @@ export function NativeStreamScreenBase({
                 <Text style={styles.playtimeReminderMessage}>
                   {t(
                     '{{min}} minutes remaining in this session. Save your progress soon!',
-                    {min: playtimeReminder.minutes},
+                    { min: playtimeReminder.minutes },
                   )}
                 </Text>
               </View>
@@ -4002,7 +4153,7 @@ export function NativeStreamScreenBase({
                 size={18}
                 iconColor="#fff"
                 onPress={() =>
-                  setPlaytimeReminder(prev => ({...prev, visible: false}))
+                  setPlaytimeReminder(prev => ({ ...prev, visible: false }))
                 }
               />
             </View>
@@ -4017,13 +4168,13 @@ export function NativeStreamScreenBase({
       {showLoadingPoster && !isInPictureInPicture && (
         <View style={styles.loadingPosterContainer} pointerEvents="none">
           <Image
-            source={{uri: loadingPosterUrl}}
+            source={{ uri: loadingPosterUrl }}
             style={styles.loadingPosterBackdrop}
             resizeMode="cover"
             blurRadius={8}
           />
           <Image
-            source={{uri: loadingPosterUrl}}
+            source={{ uri: loadingPosterUrl }}
             style={styles.loadingPoster}
             resizeMode="contain"
           />
@@ -4070,7 +4221,7 @@ export function NativeStreamScreenBase({
               <Text style={styles.playtimeReminderMessage}>
                 {t(
                   '{{min}} minutes remaining in this session. Save your progress soon!',
-                  {min: playtimeReminder.minutes},
+                  { min: playtimeReminder.minutes },
                 )}
               </Text>
             </View>
@@ -4079,7 +4230,7 @@ export function NativeStreamScreenBase({
               size={18}
               iconColor="#fff"
               onPress={() =>
-                setPlaytimeReminder(prev => ({...prev, visible: false}))
+                setPlaytimeReminder(prev => ({ ...prev, visible: false }))
               }
             />
           </View>
@@ -4114,7 +4265,7 @@ const styles = StyleSheet.create({
   loadingSpinnerText: {
     fontWeight: '600',
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: {width: 0, height: 2},
+    textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 6,
   },
   playerContainer: {
@@ -4174,7 +4325,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     maxWidth: '90%',
     shadowColor: '#000',
-    shadowOffset: {width: 0, height: 4},
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.5,
     shadowRadius: 8,
     elevation: 8,

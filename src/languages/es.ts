@@ -488,5 +488,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       'No se pudo cargar el tiempo en la nube en vivo desde Xbox.',
     'Ad in progress': 'Anuncio en curso',
+    'Session ended': 'Sesión finalizada',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'Tu sesión de juego en la nube ha finalizado porque alcanzaste tu límite de tiempo.',
+    'Your session was disconnected because another session was started.':
+      'Tu sesión se desconectó porque se inició otra sesión.',
+    'Your session was disconnected due to inactivity.':
+      'Tu sesión se desconectó por inactividad.',
+    'You will be disconnected soon due to inactivity':
+      'Se desconectará pronto por inactividad',
   },
 };

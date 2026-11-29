@@ -628,5 +628,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       '无法从 Xbox 获取实时云游戏时长数据。',
     'Ad in progress': '广告播放中',
+    'Session ended': '会话已结束',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      '您的云游戏游玩时间已达上限，会话已结束。',
+    'Your session was disconnected because another session was started.':
+      '由于另一设备开始了新会话，当前会话已断开。',
+    'Your session was disconnected due to inactivity.':
+      '由于长时间无操作，当前会话已断开。',
+    'You will be disconnected soon due to inactivity':
+      '由于长时间无操作，您即将断开连接',
   },
 };

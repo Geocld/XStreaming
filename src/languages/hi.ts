@@ -545,5 +545,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       'Xbox से लाइव क्लाउड प्लेटाइम लोड नहीं हो सका।',
     'Ad in progress': 'विज्ञापन प्रगति पर है',
+    'Session ended': 'सत्र समाप्त हो गया',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'आपका क्लाउड गेमिंग सत्र समाप्त हो गया है क्योंकि आपकी प्लेटाइम सीमा पूरी हो गई है।',
+    'Your session was disconnected because another session was started.':
+      'आपका सत्र डिस्कनेक्ट हो गया क्योंकि एक अन्य सत्र शुरू किया गया था।',
+    'Your session was disconnected due to inactivity.':
+      'निष्क्रियता के कारण आपका सत्र डिस्कनेक्ट हो गया।',
+    'You will be disconnected soon due to inactivity':
+      'निष्क्रियता के कारण आप जल्द ही डिस्कनेक्ट हो जाएंगे',
   },
 };

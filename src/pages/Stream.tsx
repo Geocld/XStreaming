@@ -1392,6 +1392,24 @@ function StreamScreen({ navigation, route }: any) {
         .sendKeepalive()
         .then(result => {
           log.info('StartStream keepalive:', JSON.stringify(result));
+          if (result?.reason === 'KickForOutOfStreamingTime') {
+            Alert.alert(
+              t('Session ended'),
+              t(
+                'Your cloud gaming session has ended because your playtime limit was reached.',
+              ),
+              [
+                {
+                  text: t('Confirm'),
+                  style: 'default',
+                  onPress: () => {
+                    handleExit();
+                  },
+                },
+              ],
+              { cancelable: false },
+            );
+          }
         })
         .catch(error => {
           log.error(
@@ -1401,15 +1419,33 @@ function StreamScreen({ navigation, route }: any) {
         });
     }
     if (type === 'streamingClosed') {
-      Alert.alert(t('Warning'), 'Streaming is closed.', [
-        {
-          text: t('Confirm'),
-          style: 'default',
-          onPress: () => {
-            handleExit();
+      const elapsed =
+        sessionStartTimeRef.current > 0
+          ? Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)
+          : 0;
+      const isOutOfPlaytime =
+        route.params?.streamType === 'cloud' &&
+        !isAdPlayingRef.current &&
+        sessionLimitSecondsRef.current > 0 &&
+        elapsed >= sessionLimitSecondsRef.current - 15;
+      Alert.alert(
+        isOutOfPlaytime ? t('Session ended') : t('Warning'),
+        isOutOfPlaytime
+          ? t(
+              'Your cloud gaming session has ended because your playtime limit was reached.',
+            )
+          : t('Streaming is closed'),
+        [
+          {
+            text: t('Confirm'),
+            style: 'default',
+            onPress: () => {
+              handleExit();
+            },
           },
-        },
-      ]);
+        ],
+        { cancelable: false },
+      );
     }
     if (type === 'deviceVibration') {
       if (isAdPlayingRef.current) {

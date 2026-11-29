@@ -530,5 +530,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       'Xbox からリアルタイムのクラウドプレイ時間を取得できませんでした。',
     'Ad in progress': '広告再生中',
+    'Session ended': 'セッション終了',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'プレイ時間の上限に達したため、クラウドゲーミングセッションが終了しました。',
+    'Your session was disconnected because another session was started.':
+      '別のセッションが開始されたため、切断されました。',
+    'Your session was disconnected due to inactivity.':
+      '操作がない状態が続いたため、切断されました。',
+    'You will be disconnected soon due to inactivity':
+      '操作がないため、まもなく切断されます',
   },
 };

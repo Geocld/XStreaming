@@ -691,5 +691,14 @@ export default {
     'Unable to load live cloud playtime from Xbox.':
       'Tidak dapat memuat sisa waktu bermain cloud langsung dari Xbox.',
     'Ad in progress': 'Iklan sedang berlangsung',
+    'Session ended': 'Sesi berakhir',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'Sesi cloud gaming Anda berakhir karena batas waktu bermain telah tercapai.',
+    'Your session was disconnected because another session was started.':
+      'Sesi Anda terputus karena sesi lain telah dimulai.',
+    'Your session was disconnected due to inactivity.':
+      'Sesi Anda terputus karena tidak ada aktivitas.',
+    'You will be disconnected soon due to inactivity':
+      'Anda akan segera terputus karena tidak ada aktivitas',
   },
 };
