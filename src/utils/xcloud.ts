@@ -1,9 +1,9 @@
 import axios from 'axios';
 
 import TokenStore from '../xal/tokenstore';
-import {getWebToken} from '../store/webTokenStore';
-import {storage} from '../store/mmkv';
-import {debugFactory} from './debug';
+import { getWebToken } from '../store/webTokenStore';
+import { storage } from '../store/mmkv';
+import { debugFactory } from './debug';
 
 const log = debugFactory('XCloudUtils');
 
@@ -224,7 +224,7 @@ export const fetchSiglTitles = async (
   try {
     const res = await axios.get(
       `https://catalog.gamepass.com/sigls/v2?id=${siglId}&market=US&language=en-US`,
-      {timeout: 10000},
+      { timeout: 10000 },
     );
     if (Array.isArray(res.data)) {
       const list: any[] = [];
@@ -261,53 +261,53 @@ export const fetchSiglTitles = async (
 // Region metadata display helper
 export const getRegionDisplayInfo = (regionName: string) => {
   if (!regionName) {
-    return {flag: '🌐', code: 'AUTO', name: 'Auto'};
+    return { flag: '🌐', code: 'AUTO', name: 'Auto' };
   }
   const lower = regionName.toLowerCase();
   if (lower.includes('koreacentral') || lower.includes('korea')) {
-    return {flag: '🇰🇷', code: 'KOR', name: 'Korea Central'};
+    return { flag: '🇰🇷', code: 'KOR', name: 'Korea Central' };
   }
   if (lower.includes('japaneast') || lower.includes('japan')) {
-    return {flag: '🇯🇵', code: 'JPN', name: 'Japan East'};
+    return { flag: '🇯🇵', code: 'JPN', name: 'Japan East' };
   }
   if (lower.includes('australiaeast') || lower.includes('australia')) {
-    return {flag: '🇦🇺', code: 'AUS', name: 'Australia East'};
+    return { flag: '🇦🇺', code: 'AUS', name: 'Australia East' };
   }
   if (lower.includes('southeastasia') || lower.includes('singapore')) {
-    return {flag: '🇸🇬', code: 'SGP', name: 'Southeast Asia'};
+    return { flag: '🇸🇬', code: 'SGP', name: 'Southeast Asia' };
   }
   if (lower.includes('westus2') || lower.includes('westus')) {
-    return {flag: '🇺🇸', code: 'USW', name: 'West US'};
+    return { flag: '🇺🇸', code: 'USW', name: 'West US' };
   }
   if (lower.includes('eastus2') || lower.includes('eastus')) {
-    return {flag: '🇺🇸', code: 'USE', name: 'East US'};
+    return { flag: '🇺🇸', code: 'USE', name: 'East US' };
   }
   if (lower.includes('southcentralus')) {
-    return {flag: '🇺🇸', code: 'USSC', name: 'South Central US'};
+    return { flag: '🇺🇸', code: 'USSC', name: 'South Central US' };
   }
   if (lower.includes('northcentralus')) {
-    return {flag: '🇺🇸', code: 'USNC', name: 'North Central US'};
+    return { flag: '🇺🇸', code: 'USNC', name: 'North Central US' };
   }
   if (lower.includes('westeurope')) {
-    return {flag: '🇪🇺', code: 'EUW', name: 'West Europe'};
+    return { flag: '🇪🇺', code: 'EUW', name: 'West Europe' };
   }
   if (lower.includes('northeurope')) {
-    return {flag: '🇪🇺', code: 'EUN', name: 'North Europe'};
+    return { flag: '🇪🇺', code: 'EUN', name: 'North Europe' };
   }
   if (lower.includes('brazilsouth') || lower.includes('brazil')) {
-    return {flag: '🇧🇷', code: 'BRA', name: 'Brazil South'};
+    return { flag: '🇧🇷', code: 'BRA', name: 'Brazil South' };
   }
   if (lower.includes('india') || lower.includes('centralindia')) {
-    return {flag: '🇮🇳', code: 'IND', name: 'India'};
+    return { flag: '🇮🇳', code: 'IND', name: 'India' };
   }
   if (lower.includes('chile')) {
-    return {flag: '🇨🇱', code: 'CHL', name: 'Chile Central'};
+    return { flag: '🇨🇱', code: 'CHL', name: 'Chile Central' };
   }
   if (lower.includes('mexico')) {
-    return {flag: '🇲🇽', code: 'MEX', name: 'Mexico Central'};
+    return { flag: '🇲🇽', code: 'MEX', name: 'Mexico Central' };
   }
   if (lower.includes('uk') || lower.includes('unitedkingdom')) {
-    return {flag: '🇬🇧', code: 'UK', name: 'United Kingdom'};
+    return { flag: '🇬🇧', code: 'UK', name: 'United Kingdom' };
   }
   return {
     flag: '🌐',
@@ -544,7 +544,7 @@ export const resolveXboxGamertag = (
     if (sisuGtg) {
       return sisuGtg;
     }
-  } catch {}
+  } catch { }
 
   if (streamingTokens?.xHomeToken?.getGamertag) {
     const gt = streamingTokens.xHomeToken.getGamertag();
@@ -685,7 +685,7 @@ export const getServerCloudPlaytimeSnapshot = (
     if (parsed && parsed.source === 'server' && typeof parsed.status === 'string') {
       return parsed;
     }
-  } catch {}
+  } catch { }
   return null;
 };
 
@@ -818,25 +818,6 @@ export const getActiveStreamStartTime = (
     return 0;
   }
 
-  if (streamType === 'cloud') {
-    try {
-      const raw = storage.getString('xcloud.activeSession');
-      if (raw) {
-        const data = JSON.parse(raw);
-        if (
-          data &&
-          (data.titleId === sessionId || !sessionId) &&
-          typeof data.createdAt === 'number' &&
-          data.createdAt > 0
-        ) {
-          if (Date.now() - data.createdAt < 6 * 3600 * 1000) {
-            return data.createdAt;
-          }
-        }
-      }
-    } catch {}
-  }
-
   try {
     const raw = storage.getString(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
     if (raw) {
@@ -846,12 +827,14 @@ export const getActiveStreamStartTime = (
         typeof data.createdAt === 'number' &&
         data.createdAt > 0
       ) {
-        if (Date.now() - data.createdAt < 6 * 3600 * 1000) {
+        const lastActive = data.lastActiveAt || data.createdAt;
+        if (Date.now() - lastActive < 15 * 60 * 1000) {
           return data.createdAt;
         }
+        storage.delete(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
       }
     }
-  } catch {}
+  } catch { }
 
   return 0;
 };

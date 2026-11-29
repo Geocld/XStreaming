@@ -592,5 +592,6 @@ export default {
       '*O tempo na nuvem do Game Pass será usado primeiro.',
     'Unable to load live cloud playtime from Xbox.':
       'Não foi possível carregar o tempo na nuvem ao vivo do Xbox.',
+    'Ad in progress': 'Anúncio em andamento',
   },
 };

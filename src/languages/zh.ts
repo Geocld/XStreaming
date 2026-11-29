@@ -627,5 +627,6 @@ export default {
       '*将优先消耗 Game Pass 包含的云游戏时长。',
     'Unable to load live cloud playtime from Xbox.':
       '无法从 Xbox 获取实时云游戏时长数据。',
+    'Ad in progress': '广告播放中',
   },
 };

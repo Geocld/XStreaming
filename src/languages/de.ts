@@ -575,5 +575,6 @@ export default {
       '*Game Pass Cloud-Spielzeit wird zuerst verbraucht.',
     'Unable to load live cloud playtime from Xbox.':
       'Live-Cloud-Spielzeit konnte nicht von Xbox geladen werden.',
+    'Ad in progress': 'Werbung läuft',
   },
 };

@@ -572,5 +572,6 @@ export default {
       '*將優先消耗 Game Pass 包含的雲端遊戲時長。',
     'Unable to load live cloud playtime from Xbox.':
       '無法從 Xbox 載入即時雲端遊戲時長資料。',
+    'Ad in progress': '廣告播放中',
   },
 };

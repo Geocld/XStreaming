@@ -684,5 +684,6 @@ export default {
       '*Game Pass cloud playtime will be used first.',
     'Unable to load live cloud playtime from Xbox.':
       'Unable to load live cloud playtime from Xbox.',
+    'Ad in progress': 'Ad in progress',
   },
 };

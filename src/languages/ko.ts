@@ -525,5 +525,6 @@ export default {
       '*Game Pass 클라우드 플레이 시간이 먼저 차감됩니다.',
     'Unable to load live cloud playtime from Xbox.':
       'Xbox에서 실시간 클라우드 플레이 시간을 불러오지 못했습니다.',
+    'Ad in progress': '광고 재생 중',
   },
 };

@@ -209,8 +209,8 @@ function TitleDetail({ navigation, route }) {
               0;
             setQueueWaitSeconds(waitTime);
           })
-          .catch(() => {});
-      } catch (e) {}
+          .catch(() => { });
+      } catch (e) { }
     } else {
       setQueueWaitSeconds(null);
     }
@@ -246,8 +246,8 @@ function TitleDetail({ navigation, route }) {
   );
   const isNotOwned = Boolean(
     titleItem &&
-      titleItem.details &&
-      !isGameOwned,
+    titleItem.details &&
+    !isGameOwned,
   );
 
   const lastStoreBackRef = React.useRef(0);
@@ -484,7 +484,7 @@ function TitleDetail({ navigation, route }) {
         usbController,
         gameTitle,
         titleItem,
-        accountTier,
+        accountTier: accountTier || 'Free',
       },
     });
   };
@@ -690,8 +690,8 @@ function TitleDetail({ navigation, route }) {
       '';
     return normalizeCloudTier(
       (userKey ? getCachedAccountTier(userKey) : '') ||
-        storage.getString('user.account_tier') ||
-        'Free',
+      storage.getString('user.account_tier') ||
+      'Free',
     );
   }, [route.params?.accountTier, authentication]);
 
@@ -840,17 +840,17 @@ function TitleDetail({ navigation, route }) {
                     queueWaitSeconds > 0
                       ? primary
                       : isLight
-                      ? '#059669'
-                      : '#10B981',
+                        ? '#059669'
+                        : '#10B981',
                 },
               ]}>
               {queueWaitSeconds > 60
                 ? `⏱ ${t('Estimated wait: ~{{min}} min', {
-                    min: Math.ceil(queueWaitSeconds / 60),
-                  })}`
+                  min: Math.ceil(queueWaitSeconds / 60),
+                })}`
                 : queueWaitSeconds > 0
-                ? `⏱ ${t('Estimated wait: < 1 min')}`
-                : `⚡ ${t('No queue')}`}
+                  ? `⏱ ${t('Estimated wait: < 1 min')}`
+                  : `⚡ ${t('No queue')}`}
             </Text>
           </View>
         )}

@@ -71,6 +71,9 @@ import {
   clearActiveStreamStartTime,
   commitCloudPlaytimeDelta,
   formatRemainingPlaytimeShort,
+  isFreeWithAdsTitle,
+  resolveEffectiveAccountTier,
+  getServerCloudPlaytimeSnapshot,
 } from '../utils/xcloud';
 import {
   suspendGamepadNavigation,
@@ -125,6 +128,11 @@ const SYSTEM_UI_TARGET_SHOW_MESSAGE_DIALOG =
   '/streaming/systemUi/messages/ShowMessageDialog';
 const SYSTEM_UI_TARGET_SHOW_VIRTUAL_KEYBOARD =
   '/streaming/systemUi/messages/ShowVirtualKeyboard';
+const SYSTEM_UI_TARGET_SHOW_GAME_TIME_NOTIFICATION =
+  '/streaming/systemUi/messages/ShowGameTimeNotification';
+const SYSTEM_UI_TARGET_SHOW_ADDITIONAL_CONTEXT =
+  '/streaming/systemUi/messages/ShowAdditionalContextForGame';
+const STREAMING_TITLE_INFO_TARGET = '/streaming/properties/titleinfo';
 const STREAMING_TOUCHCONTROLS_SCOPE = '/streaming/touchcontrols';
 const STOP_STREAM_TIMEOUT_MS = 5000;
 const PROCESSED_FRAME_FEEDBACK_DECODE_MS = 10;
@@ -407,14 +415,114 @@ export function NativeStreamScreenBase({
     );
   }, [route.params?.sessionId, route.params?.streamType]);
 
-  const sessionStartTimeRef = React.useRef(initialSessionStartTime);
+  const isFreeTierWithAds = React.useMemo(() => {
+    if (route.params?.streamType !== 'cloud') {
+      return false;
+    }
+    const resolvedTier = resolveEffectiveAccountTier(
+      route.params?.accountTier,
+    );
+    if (resolvedTier === 'Free') {
+      return true;
+    }
+    const rawTier = String(route.params?.accountTier || '').toLowerCase();
+    if (rawTier === 'free' || rawTier === 'essential') {
+      return true;
+    }
+    const snapshot = getServerCloudPlaytimeSnapshot();
+    if (
+      snapshot?.status === 'ad_supported' ||
+      snapshot?.status === 'exhausted'
+    ) {
+      return true;
+    }
+    return false;
+  }, [
+    route.params?.accountTier,
+    route.params?.streamType,
+  ]);
+
+  const sessionStartTimeRef = React.useRef(
+    isFreeTierWithAds ? 0 : initialSessionStartTime,
+  );
   const sessionLimitSecondsRef = React.useRef(0);
   const lastCloudMeterCommitRef = React.useRef(0);
+
+  const isAdPlayingRef = React.useRef(isFreeTierWithAds);
+  const [isAdPlaying, setIsAdPlaying] = React.useState(isFreeTierWithAds);
+  const adSafetyTimerRef = React.useRef<any>(null);
+  const serverTimeLimitKnownRef = React.useRef(false);
+  const adContextActiveRef = React.useRef(false);
+
+  const startSessionPlaytimeTracking = React.useCallback(
+    (serverLimitSeconds?: number, totalStreamedSeconds?: number) => {
+      if (adSafetyTimerRef.current) {
+        clearTimeout(adSafetyTimerRef.current);
+        adSafetyTimerRef.current = null;
+      }
+      adContextActiveRef.current = false;
+      isAdPlayingRef.current = false;
+      setIsAdPlaying(false);
+
+      if (
+        typeof totalStreamedSeconds === 'number' &&
+        Number.isFinite(totalStreamedSeconds) &&
+        totalStreamedSeconds >= 0
+      ) {
+        sessionStartTimeRef.current =
+          Date.now() - Math.floor(totalStreamedSeconds) * 1000;
+      } else if (!sessionStartTimeRef.current) {
+        sessionStartTimeRef.current = Date.now();
+      }
+
+      if (route.params?.streamType === 'cloud') {
+        if (!lastCloudMeterCommitRef.current) {
+          lastCloudMeterCommitRef.current = Date.now();
+        }
+        const serverLimit =
+          serverLimitSeconds ||
+          streamApi?.getSessionLimitInSeconds?.() ||
+          xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
+          0;
+        const currentElapsed =
+          sessionStartTimeRef.current > 0
+            ? Math.max(
+                0,
+                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+              )
+            : 0;
+        const limit = getCloudSessionTimeLimitSeconds({
+          streamType: route.params?.streamType,
+          accountTier: route.params?.accountTier,
+          titleItem: route.params?.titleItem,
+          serverLimitSeconds: serverLimit,
+          elapsedSeconds: currentElapsed,
+        });
+        if (limit > 0) {
+          sessionLimitSecondsRef.current = limit;
+          saveActiveStreamStartTime(
+            route.params?.streamType,
+            route.params?.sessionId,
+            sessionStartTimeRef.current,
+            limit,
+          );
+        }
+      }
+    },
+    [
+      route.params?.accountTier,
+      route.params?.sessionId,
+      route.params?.streamType,
+      route.params?.titleItem,
+      streamApi,
+    ],
+  );
 
   const flushCloudPlaytime = React.useCallback(
     (force = false) => {
       if (
         route.params?.streamType !== 'cloud' ||
+        isAdPlayingRef.current ||
         lastCloudMeterCommitRef.current <= 0
       ) {
         return;
@@ -436,6 +544,9 @@ export function NativeStreamScreenBase({
   );
 
   const ensureSessionStartTime = React.useCallback(() => {
+    if (isAdPlayingRef.current) {
+      return 0;
+    }
     if (!sessionStartTimeRef.current) {
       const active = getActiveStreamStartTime(
         route.params?.streamType,
@@ -537,7 +648,7 @@ export function NativeStreamScreenBase({
   const isMacroLoopRunningRef = React.useRef(false);
   const manualLeftThumbPressedRef = React.useRef(false);
   const autoSprintLeftThumbPressedRef = React.useRef(false);
-  const supportedSystemUis = React.useMemo(() => [10, 19], []);
+  const supportedSystemUis = React.useMemo(() => [10, 19, 42], []);
   const orientationLockTimer = React.useRef<any>(null);
   const orientationLayoutTimer = React.useRef<any>(null);
   const returnOrientationRef = React.useRef<ScreenOrientation | null>(null);
@@ -875,30 +986,165 @@ export function NativeStreamScreenBase({
         return true;
       }
 
+      if (event.target === SYSTEM_UI_TARGET_SHOW_GAME_TIME_NOTIFICATION) {
+        const payload = event.payload || {};
+        const isTimerActive = Boolean(
+          payload.IsTimerActive ?? payload.isTimerActive,
+        );
+        const secondsLeft = Number(
+          payload.SecondsLeft ?? payload.secondsLeft ?? 0,
+        );
+        const notificationType = Number(
+          payload.NotificationType ?? payload.notificationType ?? 0,
+        );
+        const totalStreamed = Number(
+          payload.TotalTimeStreamed ?? payload.totalTimeStreamed ?? 0,
+        );
+
+        serverTimeLimitKnownRef.current = true;
+        log.info(
+          `ShowGameTimeNotification: isTimerActive=${isTimerActive}, secondsLeft=${secondsLeft}, notificationType=${notificationType}, totalStreamed=${totalStreamed}`,
+        );
+
+        if (isTimerActive) {
+          log.info('Server confirmed game timer is active. Starting playtime tracking.');
+          const totalLimitSeconds =
+            secondsLeft > 0
+              ? secondsLeft + (totalStreamed > 0 ? totalStreamed : 0)
+              : undefined;
+          startSessionPlaytimeTracking(
+            totalLimitSeconds,
+            Number.isFinite(totalStreamed) && totalStreamed >= 0
+              ? totalStreamed
+              : undefined,
+          );
+        } else {
+          log.info(
+            'ShowGameTimeNotification reports game timer inactive (ad in progress).',
+          );
+          isAdPlayingRef.current = true;
+          setIsAdPlaying(true);
+          sessionStartTimeRef.current = 0;
+          lastCloudMeterCommitRef.current = 0;
+          if (adSafetyTimerRef.current) {
+            clearTimeout(adSafetyTimerRef.current);
+          }
+          adSafetyTimerRef.current = setTimeout(() => {
+            if (isAdPlayingRef.current) {
+              log.info(
+                'Ad emergency timeout reached (180s). Starting playtime tracking fallback.',
+              );
+              startSessionPlaytimeTracking();
+            }
+          }, 180 * 1000);
+        }
+
+        if (
+          event.isTransaction &&
+          event.completion &&
+          typeof event.completion.complete === 'function'
+        ) {
+          try {
+            event.completion.complete('');
+          } catch {}
+        }
+        return true;
+      }
+
+      if (event.target === SYSTEM_UI_TARGET_SHOW_ADDITIONAL_CONTEXT) {
+        const payload = event.payload || {};
+        const additionalProps = payload.AdditionalProperties ?? payload.additionalProperties;
+        const hasAdditionalProps =
+          additionalProps !== null &&
+          additionalProps !== undefined &&
+          typeof additionalProps === 'object' &&
+          Object.keys(additionalProps).length > 0;
+
+        log.info(
+          `ShowAdditionalContextForGame: hasProps=${hasAdditionalProps}, titleId=${payload.TitleId ?? payload.titleId}, payload=${JSON.stringify(payload)}`,
+        );
+
+        if (hasAdditionalProps) {
+          adContextActiveRef.current = true;
+          isAdPlayingRef.current = true;
+          setIsAdPlaying(true);
+          sessionStartTimeRef.current = 0;
+          lastCloudMeterCommitRef.current = 0;
+          if (adSafetyTimerRef.current) {
+            clearTimeout(adSafetyTimerRef.current);
+          }
+          adSafetyTimerRef.current = setTimeout(() => {
+            if (isAdPlayingRef.current) {
+              log.info(
+                'Ad context safety timeout reached (180s). Starting playtime tracking fallback.',
+              );
+              startSessionPlaytimeTracking();
+            }
+          }, 180 * 1000);
+        } else if (isAdPlayingRef.current && adContextActiveRef.current) {
+          log.info(
+            'ShowAdditionalContextForGame cleared. Ad finished, starting playtime tracking.',
+          );
+          adContextActiveRef.current = false;
+          startSessionPlaytimeTracking();
+        }
+
+        if (
+          event.isTransaction &&
+          event.completion &&
+          typeof event.completion.complete === 'function'
+        ) {
+          try {
+            event.completion.complete('');
+          } catch {}
+        }
+        return true;
+      }
+
       return false;
     },
-    [openSystemKeyboardDialog, t],
+    [openSystemKeyboardDialog, startSessionPlaytimeTracking, t],
   );
 
-  const handleStreamingMessage = React.useCallback((event: any) => {
-    if (!event || typeof event.target !== 'string') {
-      return false;
-    }
+  const handleStreamingMessage = React.useCallback(
+    (event: any) => {
+      if (!event || typeof event.target !== 'string') {
+        return false;
+      }
 
-    if (!event.target.startsWith(STREAMING_TOUCHCONTROLS_SCOPE)) {
-      return false;
-    }
+      if (event.target === STREAMING_TITLE_INFO_TARGET) {
+        const payload = event.payload || {};
+        const rawTitleId = String(payload.titleid ?? payload.TitleId ?? '0');
+        const titleIdNum = parseInt(rawTitleId, 16) || 0;
+        log.info(
+          `TitleInfo: titleid=${rawTitleId} (${titleIdNum}), state=${payload.state}, focused=${payload.focused}, adContextActive=${adContextActiveRef.current}`,
+        );
+        if (titleIdNum !== 0 && adContextActiveRef.current && isAdPlayingRef.current) {
+          log.info(
+            'TitleInfo switched to game title after ad context. Starting playtime tracking.',
+          );
+          adContextActiveRef.current = false;
+          startSessionPlaytimeTracking();
+        }
+        return true;
+      }
 
-    if (
-      event.isTransaction &&
-      event.completion &&
-      typeof event.completion.cancel === 'function'
-    ) {
-      event.completion.cancel();
-    }
+      if (!event.target.startsWith(STREAMING_TOUCHCONTROLS_SCOPE)) {
+        return false;
+      }
 
-    return true;
-  }, []);
+      if (
+        event.isTransaction &&
+        event.completion &&
+        typeof event.completion.cancel === 'function'
+      ) {
+        event.completion.cancel();
+      }
+
+      return true;
+    },
+    [startSessionPlaytimeTracking],
+  );
 
   const applyRemoteAudioGain = React.useCallback((gain?: number) => {
     const nextGain =
@@ -927,6 +1173,13 @@ export function NativeStreamScreenBase({
 
   const finishStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    serverTimeLimitKnownRef.current = false;
+    adContextActiveRef.current = false;
+    if (adSafetyTimerRef.current) {
+      clearTimeout(adSafetyTimerRef.current);
+      adSafetyTimerRef.current = null;
+    }
+    clearActiveStreamStartTime(route.params?.sessionId);
     flushCloudPlaytime(true);
     lastCloudMeterCommitRef.current = 0;
     setIsExiting(false);
@@ -949,11 +1202,19 @@ export function NativeStreamScreenBase({
     markOrientationForRestore,
     navigation,
     restorePreviousOrientation,
+    route.params?.sessionId,
     stopAudioHaptics,
   ]);
 
   const pureStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    serverTimeLimitKnownRef.current = false;
+    adContextActiveRef.current = false;
+    if (adSafetyTimerRef.current) {
+      clearTimeout(adSafetyTimerRef.current);
+      adSafetyTimerRef.current = null;
+    }
+    clearActiveStreamStartTime(route.params?.sessionId);
     flushCloudPlaytime(true);
     lastCloudMeterCommitRef.current = 0;
     markOrientationForRestore();
@@ -968,6 +1229,7 @@ export function NativeStreamScreenBase({
     markOrientationForRestore,
     navigation,
     restorePreviousOrientation,
+    route.params?.sessionId,
     stopAudioHaptics,
   ]);
 
@@ -1797,37 +2059,28 @@ export function NativeStreamScreenBase({
           setLoadingText(`${t(CONNECTED)}`);
           setLoading(false);
           isConnected.current = true;
-          ensureSessionStartTime();
-          if (route.params?.streamType === 'cloud') {
-            if (!lastCloudMeterCommitRef.current) {
-              lastCloudMeterCommitRef.current = Date.now();
-            }
-            const serverLimit =
-              streamApi?.getSessionLimitInSeconds?.() ||
-              xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
-              0;
-            const currentElapsed =
-              sessionStartTimeRef.current > 0
-                ? Math.max(
-                    0,
-                    Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
-                  )
-                : 0;
-            const limit = getCloudSessionTimeLimitSeconds({
-              streamType: route.params?.streamType,
-              accountTier: route.params?.accountTier,
-              titleItem: route.params?.titleItem,
-              serverLimitSeconds: serverLimit,
-              elapsedSeconds: currentElapsed,
-            });
-            if (limit > 0) {
-              sessionLimitSecondsRef.current = limit;
-              saveActiveStreamStartTime(
-                route.params?.streamType,
-                route.params?.sessionId,
-                sessionStartTimeRef.current,
-                limit,
-              );
+          if (!isAdPlayingRef.current) {
+            startSessionPlaytimeTracking();
+          } else {
+            log.info(
+              'Connected on Free tier with ads. Waiting for ShowGameTimeNotification...',
+            );
+            if (!serverTimeLimitKnownRef.current && !adContextActiveRef.current) {
+              if (adSafetyTimerRef.current) {
+                clearTimeout(adSafetyTimerRef.current);
+              }
+              adSafetyTimerRef.current = setTimeout(() => {
+                if (
+                  isAdPlayingRef.current &&
+                  !serverTimeLimitKnownRef.current &&
+                  !adContextActiveRef.current
+                ) {
+                  log.info(
+                    'No ad/timer signal received within 20s. Starting playtime tracking fallback.',
+                  );
+                  startSessionPlaytimeTracking();
+                }
+              }, 20 * 1000);
             }
           }
           PipManager?.setAutoPipEnabled?.(
@@ -1866,6 +2119,19 @@ export function NativeStreamScreenBase({
                 .sendKeepalive()
                 .then(result => {
                   log.info('StartStream keepalive:', JSON.stringify(result));
+                  if (
+                    isAdPlayingRef.current &&
+                    typeof result?.totalGameplayTimeInSeconds === 'number' &&
+                    result.totalGameplayTimeInSeconds > 0
+                  ) {
+                    log.info(
+                      `Keepalive confirmed gameplay active (${result.totalGameplayTimeInSeconds}s). Starting playtime tracking.`,
+                    );
+                    startSessionPlaytimeTracking(
+                      undefined,
+                      result.totalGameplayTimeInSeconds,
+                    );
+                  }
                 })
                 .catch(error => {
                   log.error(
@@ -1918,6 +2184,17 @@ export function NativeStreamScreenBase({
       });
 
       webrtcClient.setRumbleHandler(rumbleData => {
+        if (isAdPlayingRef.current) {
+          if (
+            (typeof rumbleData?.strongMagnitude === 'number' &&
+              rumbleData.strongMagnitude > 0) ||
+            (typeof rumbleData?.weakMagnitude === 'number' &&
+              rumbleData.weakMagnitude > 0)
+          ) {
+            log.info('Game rumble received during ad wait. Starting playtime tracking.');
+            startSessionPlaytimeTracking();
+          }
+        }
         if (!_settings.vibration) {
           return;
         }
@@ -2585,12 +2862,18 @@ export function NativeStreamScreenBase({
 
     const updatePerformance = () => {
       const now = Date.now();
-      if (!sessionStartTimeRef.current && isConnected.current) {
+      if (
+        !isAdPlayingRef.current &&
+        !sessionStartTimeRef.current &&
+        isConnected.current
+      ) {
         sessionStartTimeRef.current = now;
       }
 
       let playtimeFormatted = '';
-      if (sessionStartTimeRef.current > 0) {
+      if (isAdPlayingRef.current) {
+        playtimeFormatted = t('Ad in progress');
+      } else if (sessionStartTimeRef.current > 0) {
         if (
           route.params?.streamType === 'cloud' &&
           isConnected.current &&
@@ -3185,6 +3468,7 @@ export function NativeStreamScreenBase({
     if (connectState === CONNECTED) {
       ensureSessionStartTime();
       if (
+        !isAdPlayingRef.current &&
         sessionLimitSecondsRef.current <= 0 &&
         route.params?.streamType === 'cloud'
       ) {
@@ -3216,7 +3500,12 @@ export function NativeStreamScreenBase({
           );
         }
       }
-      if (sessionStartTimeRef.current > 0) {
+      if (isAdPlayingRef.current) {
+        items.push({
+          id: 'playtimeInfo',
+          title: `⏱️ ${t('Session Playtime')}: ${t('Ad in progress')}`,
+        });
+      } else if (sessionStartTimeRef.current > 0) {
         const elapsed = Math.floor(
           (Date.now() - sessionStartTimeRef.current) / 1000,
         );

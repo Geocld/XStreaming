@@ -690,5 +690,6 @@ export default {
       '*Kuota jam cloud Game Pass akan digunakan terlebih dahulu.',
     'Unable to load live cloud playtime from Xbox.':
       'Tidak dapat memuat sisa waktu bermain cloud langsung dari Xbox.',
+    'Ad in progress': 'Iklan sedang berlangsung',
   },
 };

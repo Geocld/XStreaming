@@ -1763,7 +1763,7 @@ function CloudScreen({ navigation, route }: any) {
         usbController,
         gameTitle,
         titleItem,
-        accountTier,
+        accountTier: displayTier || accountTier || 'Free',
       });
     },
     [navigation, effectiveXCloudToken, streamingTokens.xCloudToken, accountTier],
@@ -3272,11 +3272,11 @@ function CloudScreen({ navigation, route }: any) {
                       setShowPlaytimeModal(true);
                       refreshLiveCloudPlaytime();
                     }}
-                    hitSlop={{top: 4, bottom: 4, left: 4, right: 4}}
-                    style={({pressed}) => [
+                    hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+                    style={({ pressed }) => [
                       styles.profileMetaWrap,
                       isLandscape && styles.profileMetaWrapLandscape,
-                      pressed && {opacity: 0.75},
+                      pressed && { opacity: 0.75 },
                     ]}>
                     <View
                       style={[
@@ -3284,21 +3284,21 @@ function CloudScreen({ navigation, route }: any) {
                         isLandscape && styles.subscriptionBadgeWrapLandscape,
                         displayTier !== 'Free'
                           ? {
-                              backgroundColor: tierBadgeMeta.tint + '1A',
-                              borderColor: tierBadgeMeta.tint + '40',
-                            }
+                            backgroundColor: tierBadgeMeta.tint + '1A',
+                            borderColor: tierBadgeMeta.tint + '40',
+                          }
                           : isLight
-                          ? styles.subscriptionBadgeWrapFreeLight
-                          : styles.subscriptionBadgeWrapFree,
+                            ? styles.subscriptionBadgeWrapFreeLight
+                            : styles.subscriptionBadgeWrapFree,
                       ]}>
                       <View
                         style={[
                           styles.subscriptionDot,
                           displayTier !== 'Free'
-                            ? {backgroundColor: tierBadgeMeta.tint}
+                            ? { backgroundColor: tierBadgeMeta.tint }
                             : isLight
-                            ? styles.subscriptionDotFreeLight
-                            : styles.subscriptionDotFree,
+                              ? styles.subscriptionDotFreeLight
+                              : styles.subscriptionDotFree,
                         ]}
                       />
                       <Text
@@ -3306,10 +3306,10 @@ function CloudScreen({ navigation, route }: any) {
                           styles.subscriptionBadge,
                           isLandscape && styles.subscriptionBadgeLandscape,
                           displayTier !== 'Free'
-                            ? {color: tierBadgeMeta.tint}
+                            ? { color: tierBadgeMeta.tint }
                             : isLight
-                            ? styles.subscriptionBadgeFreeLight
-                            : styles.subscriptionBadgeFree,
+                              ? styles.subscriptionBadgeFreeLight
+                              : styles.subscriptionBadgeFree,
                         ]}
                         numberOfLines={1}>
                         {tierBadgeMeta.tierLabel}
@@ -3329,8 +3329,8 @@ function CloudScreen({ navigation, route }: any) {
                             displayTier !== 'Free'
                               ? tierBadgeMeta.tint
                               : isLight
-                              ? '#6B7280'
-                              : '#8b949e'
+                                ? '#6B7280'
+                                : '#8b949e'
                           }
                         />
                         <Text
@@ -3338,10 +3338,10 @@ function CloudScreen({ navigation, route }: any) {
                             styles.playtimeMetaText,
                             isLandscape && styles.playtimeMetaTextLandscape,
                             displayTier !== 'Free'
-                              ? {color: tierBadgeMeta.tint}
+                              ? { color: tierBadgeMeta.tint }
                               : isLight
-                              ? styles.subscriptionBadgeFreeLight
-                              : styles.subscriptionBadgeFree,
+                                ? styles.subscriptionBadgeFreeLight
+                                : styles.subscriptionBadgeFree,
                           ]}
                           numberOfLines={1}>
                           {tierBadgeMeta.playtimeLabel}

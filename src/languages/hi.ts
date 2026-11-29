@@ -544,5 +544,6 @@ export default {
       '*Game Pass क्लाउड प्लेटाइम का उपयोग पहले किया जाएगा।',
     'Unable to load live cloud playtime from Xbox.':
       'Xbox से लाइव क्लाउड प्लेटाइम लोड नहीं हो सका।',
+    'Ad in progress': 'विज्ञापन प्रगति पर है',
   },
 };

@@ -529,5 +529,6 @@ export default {
       '*Game Pass のクラウドプレイ時間が優先して消費されます。',
     'Unable to load live cloud playtime from Xbox.':
       'Xbox からリアルタイムのクラウドプレイ時間を取得できませんでした。',
+    'Ad in progress': '広告再生中',
   },
 };
