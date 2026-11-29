@@ -439,7 +439,7 @@ function TitleDetail({ navigation, route }) {
         ? 'NativePortraitStream'
         : 'NativeStream';
     } else if (settings.render_engine === 'nano') {
-      routeName = 'NativeStream';
+      routeName = 'NanoStream';
     }
 
     // Lagecy user force to native stream
