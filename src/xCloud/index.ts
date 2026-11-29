@@ -2,6 +2,7 @@ import axios, {AxiosRequestConfig, AxiosResponse} from 'axios';
 import {getSettings} from '../store/settingStore';
 import {storage} from '../store/mmkv';
 import {debugFactory} from '../utils/debug';
+import {compareTitleStrings} from '../utils/xcloud';
 import {expandTeredoCandidates} from './teredoCandidates';
 import TokenStore from '../xal/tokenstore';
 import Msal from '../xal/msal';
@@ -946,17 +947,17 @@ export default class XcloudApi {
           this.getCatalogGames(officialTitles, v2TitleMap).then(titles2 => {
             let mergedTitles = [...titles1, ...titles2];
             mergedTitles.sort((a, b) =>
-              a.ProductTitle.localeCompare(b.ProductTitle),
+              compareTitleStrings(a.ProductTitle || '', b.ProductTitle || ''),
             );
-            mergedTitles = mergedTitles.reduce((acc, current) => {
-              const exists = acc.find(
-                (item: any) => item.ProductTitle === current.ProductTitle,
-              );
-              if (!exists) {
-                acc.push(current);
+            const seenTitles = new Set<string>();
+            mergedTitles = mergedTitles.filter(item => {
+              const title = item.ProductTitle;
+              if (seenTitles.has(title)) {
+                return false;
               }
-              return acc;
-            }, []);
+              seenTitles.add(title);
+              return true;
+            });
             resolve(mergedTitles);
           });
         });
@@ -1007,12 +1008,12 @@ export default class XcloudApi {
                 });
               }
             }
-            mergedTitles.sort((a, b) =>
-              a.ProductTitle.localeCompare(b.ProductTitle),
-            );
             mergedTitles = mergedTitles.filter(item => {
               return item.titleId || item.XCloudTitleId;
             });
+            mergedTitles.sort((a, b) =>
+              compareTitleStrings(a.ProductTitle || '', b.ProductTitle || ''),
+            );
             resolve(mergedTitles);
           } else {
             resolve([]);

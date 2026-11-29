@@ -68,6 +68,7 @@ import {
   getServerCloudPlaytimeSnapshot,
   formatRemainingPlaytimeShort,
   normalizeCloudTier,
+  compareTitleStrings,
   ServerCloudPlaytimeSnapshot,
 } from '../utils/xcloud';
 import { fetchRealCloudPlaytime } from '../xCloud/cloudPlaytime';
@@ -1813,18 +1814,19 @@ function CloudScreen({ navigation, route }: any) {
     }
 
     if (keyword.length > 0) {
+      const upperKeyword = keyword.toUpperCase();
       list = list.filter(item =>
-        item.ProductTitle?.toUpperCase().includes(keyword.toUpperCase()),
+        item.ProductTitle?.toUpperCase().includes(upperKeyword),
       );
     }
 
     if (sortBy === 'az') {
       list = [...list].sort((a, b) =>
-        (a.ProductTitle || '').localeCompare(b.ProductTitle || ''),
+        compareTitleStrings(a.ProductTitle || '', b.ProductTitle || ''),
       );
     } else if (sortBy === 'za') {
       list = [...list].sort((a, b) =>
-        (b.ProductTitle || '').localeCompare(a.ProductTitle || ''),
+        compareTitleStrings(b.ProductTitle || '', a.ProductTitle || ''),
       );
     } else if (sortBy === 'newest') {
       list = [...list].reverse();

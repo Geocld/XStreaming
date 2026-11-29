@@ -868,3 +868,22 @@ export const clearActiveStreamStartTime = (sessionId?: string): void => {
   storage.delete(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
 };
 
+let sharedTitleCollator: Intl.Collator | null | undefined;
+
+export const compareTitleStrings = (a: string, b: string): number => {
+  if (sharedTitleCollator === undefined) {
+    try {
+      sharedTitleCollator =
+        typeof Intl !== 'undefined' && typeof Intl.Collator === 'function'
+          ? new Intl.Collator()
+          : null;
+    } catch {
+      sharedTitleCollator = null;
+    }
+  }
+  if (sharedTitleCollator) {
+    return sharedTitleCollator.compare(a, b);
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+};
+
