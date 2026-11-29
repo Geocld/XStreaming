@@ -440,18 +440,20 @@ function TitleDetail({ navigation, route }) {
 
     let routeName = 'Stream';
     if (settings.render_engine === 'native') {
-      routeName = settings.native_portrait_mode
-        ? 'NativePortraitStream'
-        : 'NativeStream';
+      routeName =
+        !Platform.isTV && settings.native_portrait_mode
+          ? 'NativePortraitStream'
+          : 'NativeStream';
     } else if (settings.render_engine === 'nano') {
       routeName = 'NanoStream';
     }
 
     // Lagecy user force to native stream
     if (isLagecy && routeName === 'Stream') {
-      routeName = settings.native_portrait_mode
-        ? 'NativePortraitStream'
-        : 'NativeStream';
+      routeName =
+        !Platform.isTV && settings.native_portrait_mode
+          ? 'NativePortraitStream'
+          : 'NativeStream';
     }
 
     // Below titles use webview stream
