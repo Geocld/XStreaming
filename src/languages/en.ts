@@ -400,10 +400,10 @@ export default {
     Audio_stereo_desc: 'If your device has audio latency, turn this off.',
     Audio_rumble_title: 'Audio rumble (experimental)',
     Audio_rumble_desc:
-      'When enabled, the controller vibrates when audio exceeds a threshold.',
-    Audio_rumble_threshold_title: 'Audio rumble threshold',
+      'Analyzes PCM audio, filters background music, and converts sound effects into controller vibration.',
+    Audio_rumble_threshold_title: 'Sound-effect mask threshold',
     Audio_rumble_threshold_desc:
-      'Used with audio rumble. The controller vibrates when audio exceeds this threshold.',
+      'PCM masking threshold for sound-effect detection. Higher values require stronger effects to trigger vibration.',
     'Polling rate': 'Polling rate',
     'Modify controller response rate': 'Modify controller response rate',
     'Connecting...': 'Connecting...',

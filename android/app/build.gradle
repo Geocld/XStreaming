@@ -90,7 +90,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
 //        applicationId "com.gamepass"
 //        versionCode 1999999999
-        versionName "2.12.1"
+        versionName "2.13.0"
         ndk {
             abiFilters(*xstreamingTargetAbis)
         }
@@ -252,6 +252,8 @@ preBuild.dependsOn("syncSdl2JniLibs")
 preBuild.dependsOn("syncNanoRustJniLibs")
 
 dependencies {
+    testImplementation "junit:junit:4.13.2"
+
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
     implementation("com.google.code.gson:gson:2.10.1")

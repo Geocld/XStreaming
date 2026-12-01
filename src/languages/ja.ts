@@ -354,9 +354,11 @@ export default {
     Audio_stereo_title: 'ステレオ出力',
     Audio_stereo_desc: '遅延時はオフに設定',
     Audio_rumble_title: 'オーディオ振動',
-    Audio_rumble_desc: '音に合わせて振動',
-    Audio_rumble_threshold_title: '振動しきい値',
-    Audio_rumble_threshold_desc: '振動を開始する音量',
+    Audio_rumble_desc:
+      'PCM音声を解析してBGMを除外し、効果音をコントローラーの振動に変換します',
+    Audio_rumble_threshold_title: '効果音マスクしきい値',
+    Audio_rumble_threshold_desc:
+      'PCM効果音検出のマスクしきい値です。値が高いほど、強い効果音だけが振動を発生させます',
     'Polling rate': 'ポーリングレート',
     'Modify controller response rate': '応答速度の変更',
     'Connecting...': '接続中...',

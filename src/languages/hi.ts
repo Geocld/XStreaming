@@ -363,9 +363,11 @@ export default {
     Audio_stereo_title: 'स्टीरियो आउटपुट',
     Audio_stereo_desc: 'देरी होने पर इसे बंद करें।',
     Audio_rumble_title: 'ऑडियो कंपन',
-    Audio_rumble_desc: 'आवाज़ के साथ कंट्रोलर कंपन करेगा।',
-    Audio_rumble_threshold_title: 'कंपन सीमा',
-    Audio_rumble_threshold_desc: 'किस आवाज़ पर कंपन हो, यह सेट करें।',
+    Audio_rumble_desc:
+      'PCM ऑडियो का विश्लेषण करके बैकग्राउंड संगीत हटाता है और ध्वनि प्रभावों को कंट्रोलर कंपन में बदलता है।',
+    Audio_rumble_threshold_title: 'ध्वनि प्रभाव मास्क सीमा',
+    Audio_rumble_threshold_desc:
+      'PCM ध्वनि प्रभाव पहचान की मास्क सीमा। अधिक मान पर केवल अधिक शक्तिशाली प्रभाव कंपन शुरू करते हैं।',
     'Polling rate': 'पोलिंग रेट',
     'Modify controller response rate': 'प्रतिक्रिया की गति बदलें।',
     'Connecting...': 'कनेक्ट हो रहा है...',

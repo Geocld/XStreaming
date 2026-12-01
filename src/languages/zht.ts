@@ -366,9 +366,10 @@ export default {
     Audio_stereo_title: '立體聲輸出',
     Audio_stereo_desc: '如你的設備出現聲音延遲，請關閉此選項',
     Audio_rumble_title: '音訊振動(實驗性)',
-    Audio_rumble_desc: '開啟後控制器會在音訊超過某個閾值時振動',
-    Audio_rumble_threshold_title: '音訊振動閾值',
-    Audio_rumble_threshold_desc: '配合音訊振動使用，超過該閾值時控制器會振動',
+    Audio_rumble_desc: '分析PCM音訊、過濾背景音樂，並將音效轉換為控制器振動',
+    Audio_rumble_threshold_title: '音效遮罩閾值',
+    Audio_rumble_threshold_desc:
+      '用於PCM音效識別的遮罩門檻；數值越高，只有更強的音效才會觸發振動',
     'Polling rate': '手柄回报率',
     'Modify controller response rate': '修改手柄回报率',
     'Connecting...': '正在連接...',

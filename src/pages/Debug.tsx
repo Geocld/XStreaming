@@ -21,7 +21,8 @@ import GamepadFooterHints from '../components/GamepadFooterHints';
 import AnalogStick from '../components/AnalogStick';
 import ButtonView from '../components/ButtonView';
 
-const {GamepadManager, UsbRumbleManager} = NativeModules;
+const {GamepadManager, UsbRumbleManager, AudioHapticsModule} = NativeModules;
+const AUDIO_HAPTICS_DEMO_DURATION_MS = 7200;
 
 function DebugScreen({navigation, route}) {
   let authentication = useSelector((state: any) => state.authentication);
@@ -31,6 +32,51 @@ function DebugScreen({navigation, route}) {
   const [focusedIndex, setFocusedIndex] = React.useState<number>(0);
   const [isGamepadActive, setIsGamepadActive] = useGamepadActiveState(false);
   const scrollViewRef = React.useRef<ScrollView>(null);
+  const audioHapticsDemoGenerationRef = React.useRef(0);
+  const audioHapticsDemoTimerRef = React.useRef<any>(undefined);
+
+  const stopAudioHapticsDemo = React.useCallback(() => {
+    const generation = audioHapticsDemoGenerationRef.current;
+    audioHapticsDemoGenerationRef.current = 0;
+    if (audioHapticsDemoTimerRef.current) {
+      clearTimeout(audioHapticsDemoTimerRef.current);
+      audioHapticsDemoTimerRef.current = undefined;
+    }
+    if (generation > 0) {
+      AudioHapticsModule?.stopNativeSession?.(generation);
+    }
+  }, []);
+
+  const startAudioHapticsDemo = React.useCallback(() => {
+    stopAudioHapticsDemo();
+    if (!AudioHapticsModule?.startDemo) {
+      Alert.alert('Audio haptics', 'Native audio haptics demo is unavailable.');
+      return;
+    }
+    const currentSettings = getSettings();
+    const threshold = Math.max(
+      10,
+      Math.min(
+        100,
+        Math.round(Number(currentSettings.audio_rumble_threshold) || 20),
+      ),
+    );
+    const intensity = Math.max(
+      1,
+      Math.min(5, Math.round(Number(currentSettings.rumble_intensity) || 3)),
+    );
+    const generation = Date.now();
+    try {
+      AudioHapticsModule.startDemo(threshold, intensity, generation);
+      audioHapticsDemoGenerationRef.current = generation;
+      audioHapticsDemoTimerRef.current = setTimeout(() => {
+        audioHapticsDemoGenerationRef.current = 0;
+        audioHapticsDemoTimerRef.current = undefined;
+      }, AUDIO_HAPTICS_DEMO_DURATION_MS);
+    } catch (error) {
+      Alert.alert('Audio haptics', String(error));
+    }
+  }, [stopAudioHapticsDemo]);
 
   React.useEffect(() => {
     const _settings = getSettings();
@@ -51,6 +97,8 @@ function DebugScreen({navigation, route}) {
       // e.preventDefault();
     });
   }, [navigation]);
+
+  React.useEffect(() => stopAudioHapticsDemo, [stopAudioHapticsDemo]);
 
   const handleToggleDebug = value => {
     setDebug(value);
@@ -84,6 +132,7 @@ function DebugScreen({navigation, route}) {
         GamepadManager.vibrate(0, 0, 0, 0, 0, 4);
       }, 500);
     },
+    startAudioHapticsDemo,
     async () => {
       const hasValidUsbDevice = await UsbRumbleManager.getHasValidUsbDevice();
       const usbController = await UsbRumbleManager.getUsbController();
@@ -235,9 +284,18 @@ function DebugScreen({navigation, route}) {
         />
 
         <SettingItem
+          title={'Audio haptics(DFO demo)'}
+          description={
+            'Analyze synthetic BGM, bass, treble and impact PCM without starting a stream'
+          }
+          isFocused={(isGamepadActive || Platform.isTV) && focusedIndex === 3}
+          onPress={startAudioHapticsDemo}
+        />
+
+        <SettingItem
           title={'Vibration(usb)'}
           description={'Test gamepad rumble in override mode'}
-          isFocused={(isGamepadActive || Platform.isTV) && focusedIndex === 3}
+          isFocused={(isGamepadActive || Platform.isTV) && focusedIndex === 4}
           onPress={async () => {
             const hasValidUsbDevice =
               await UsbRumbleManager.getHasValidUsbDevice();
@@ -289,7 +347,7 @@ function DebugScreen({navigation, route}) {
         <SettingItem
           title={'Trigger Rumble(xbox one controller)'}
           description={'Test gamepad trigger rumble with override mode'}
-          isFocused={(isGamepadActive || Platform.isTV) && focusedIndex === 4}
+          isFocused={(isGamepadActive || Platform.isTV) && focusedIndex === 5}
           onPress={() => {
             UsbRumbleManager.rumbleTriggers(32767, 32767);
 

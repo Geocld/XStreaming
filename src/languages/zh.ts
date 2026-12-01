@@ -384,9 +384,10 @@ export default {
     Audio_stereo_title: '立体声输出',
     Audio_stereo_desc: '如你的设备出现声音延迟，请关闭此选项',
     Audio_rumble_title: '音频振动(实验性)',
-    Audio_rumble_desc: '开启后控制器会在音频超过某个阈值时振动',
-    Audio_rumble_threshold_title: '音频振动阈值',
-    Audio_rumble_threshold_desc: '配合音频振动使用，超过该阈值时控制器会振动',
+    Audio_rumble_desc: '分析PCM音频、过滤背景音乐，并将音效转换为控制器振动',
+    Audio_rumble_threshold_title: '音效屏蔽阈值',
+    Audio_rumble_threshold_desc:
+      '用于PCM音效识别的屏蔽门槛；数值越高，只有更强的音效才会触发振动',
     'Polling rate': '手柄回报率',
     'Modify controller response rate': '修改手柄回报率',
     'Connecting...': '正在连接...',

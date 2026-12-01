@@ -317,9 +317,11 @@ export default {
     Audio_stereo_title: 'Salida estéreo',
     Audio_stereo_desc: 'Desactiva si hay retraso.',
     Audio_rumble_title: 'Vibración por audio',
-    Audio_rumble_desc: 'El mando vibra con el sonido.',
-    Audio_rumble_threshold_title: 'Umbral de vibración',
-    Audio_rumble_threshold_desc: 'Nivel de sonido para vibrar.',
+    Audio_rumble_desc:
+      'Analiza el audio PCM, filtra la música de fondo y convierte los efectos de sonido en vibración del mando.',
+    Audio_rumble_threshold_title: 'Umbral de filtrado de efectos',
+    Audio_rumble_threshold_desc:
+      'Umbral PCM para detectar efectos de sonido. Los valores altos requieren efectos más fuertes para activar la vibración.',
     'Polling rate': 'Tasa de sondeo',
     'Modify controller response rate': 'Ajusta la velocidad de respuesta.',
     'Connecting...': 'Conectando...',

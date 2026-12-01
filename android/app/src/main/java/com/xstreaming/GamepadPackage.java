@@ -4,6 +4,7 @@ import com.facebook.react.ReactPackage;
 import com.facebook.react.bridge.NativeModule;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.uimanager.ViewManager;
+import com.xstreaming.audiohaptics.AudioHapticsModule;
 import com.xstreaming.gamepadtest.GamepadTestViewManager;
 
 import java.util.ArrayList;
@@ -22,7 +23,9 @@ public class GamepadPackage implements ReactPackage {
             ReactApplicationContext reactContext) {
         List<NativeModule> modules = new ArrayList<>();
 
-        modules.add(new GamepadManager(reactContext));
+        GamepadManager gamepadManager = new GamepadManager(reactContext);
+        modules.add(gamepadManager);
+        modules.add(new AudioHapticsModule(reactContext, gamepadManager));
         modules.add(new SdlGamepadManager(reactContext));
 
         return modules;

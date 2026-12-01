@@ -403,10 +403,10 @@ export default {
       'Aktifkan keluaran audio stereo. Jika perangkat Anda mengalami kendala latensi suara, coba matikan opsi ini.',
     Audio_rumble_title: 'Getaran berbasis audio (eksperimental)',
     Audio_rumble_desc:
-      'Saat diaktifkan, motor getar kontroler akan bergetar saat desibel audio melampaui batas tertentu.',
-    Audio_rumble_threshold_title: 'Ambang batas getaran audio',
+      'Menganalisis audio PCM, menyaring musik latar, dan mengubah efek suara menjadi getaran kontroler.',
+    Audio_rumble_threshold_title: 'Ambang penyaringan efek suara',
     Audio_rumble_threshold_desc:
-      'Digunakan bersama fitur getaran audio. Kontroler akan bergetar saat volume suara melampaui nilai ambang batas ini.',
+      'Ambang penyaringan PCM untuk mendeteksi efek suara. Nilai lebih tinggi membutuhkan efek yang lebih kuat untuk memicu getaran.',
     'Polling rate': 'Polling rate kontroler',
     'Modify controller response rate':
       'Sesuaikan frekuensi pembaruan input kontroler untuk respons lebih cepat',

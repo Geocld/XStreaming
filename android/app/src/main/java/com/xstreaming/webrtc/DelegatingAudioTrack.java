@@ -5,17 +5,25 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import com.xstreaming.audiohaptics.AudioHapticsBridge;
 import com.xstreaming.recording.GameRecorder;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class DelegatingAudioTrack extends AudioTrack {
     private static final String TAG = "DelegatingAudioTrack";
+    private static final long WARNING_INTERVAL_MS = 5_000L;
+    private static final int HAPTICS_STALE_GENERATION = -2;
+    private static final int HAPTICS_BUSY = -6;
+    private static final AtomicLong NEXT_WARNING_MS = new AtomicLong(0L);
     private final AudioTrack mDelegate;
+    private final int mEncoding;
     private final int mSampleRate;
     private final int mChannelCount;
 
@@ -28,6 +36,7 @@ public class DelegatingAudioTrack extends AudioTrack {
                 AudioManager.AUDIO_SESSION_ID_GENERATE
         );
         this.mDelegate = delegate;
+        this.mEncoding = getSafeEncoding(delegate);
         this.mSampleRate = delegate.getSampleRate() > 0 ? delegate.getSampleRate() : 48000;
         this.mChannelCount = delegate.getChannelCount() > 0 ? delegate.getChannelCount() : 2;
         try {
@@ -78,45 +87,106 @@ public class DelegatingAudioTrack extends AudioTrack {
         return 8192;
     }
 
+    private static int getSafeEncoding(AudioTrack delegate) {
+        try {
+            AudioFormat format = delegate.getFormat();
+            if (format != null && format.getEncoding() != AudioFormat.ENCODING_INVALID) {
+                return format.getEncoding();
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            int encoding = delegate.getAudioFormat();
+            if (encoding != AudioFormat.ENCODING_INVALID) {
+                return encoding;
+            }
+        } catch (Throwable ignored) {
+        }
+        return AudioFormat.ENCODING_PCM_16BIT;
+    }
+
+    private void interceptPcm(ByteBuffer source, int offsetInBytes, int sizeInBytes) {
+        if (sizeInBytes <= 0) {
+            return;
+        }
+        if (GameRecorder.getInstance().isRecording()) {
+            try {
+                ByteBuffer recordingBuffer = source.duplicate();
+                recordingBuffer.position(offsetInBytes);
+                recordingBuffer.limit(offsetInBytes + sizeInBytes);
+                GameRecorder.getInstance().feedPcmAudio(
+                        recordingBuffer,
+                        System.nanoTime() / 1000L,
+                        mSampleRate,
+                        mChannelCount);
+            } catch (Throwable error) {
+                logInterceptFailure("Error intercepting PCM for recording", error);
+            }
+        }
+
+        if (!AudioHapticsBridge.isAcceptingPcm()) {
+            return;
+        }
+        try {
+            ByteBuffer hapticsBuffer = source.duplicate();
+            hapticsBuffer.position(offsetInBytes);
+            hapticsBuffer.limit(offsetInBytes + sizeInBytes);
+            int result = AudioHapticsBridge.offerPcm(
+                    hapticsBuffer,
+                    offsetInBytes,
+                    sizeInBytes,
+                    mSampleRate,
+                    mChannelCount,
+                    mEncoding);
+            if (result < 0
+                    && result != HAPTICS_STALE_GENERATION
+                    && result != HAPTICS_BUSY) {
+                logInterceptFailure("Audio haptics rejected PCM with code " + result, null);
+            }
+        } catch (Throwable error) {
+            logInterceptFailure("Error intercepting PCM for audio haptics", error);
+        }
+    }
+
+    private static void logInterceptFailure(String message, Throwable error) {
+        long now = SystemClock.elapsedRealtime();
+        long next = NEXT_WARNING_MS.get();
+        if (now < next || !NEXT_WARNING_MS.compareAndSet(next, now + WARNING_INTERVAL_MS)) {
+            return;
+        }
+        if (error == null) {
+            Log.w(TAG, message);
+        } else {
+            Log.w(TAG, message, error);
+        }
+    }
+
     @Override
     public int write(@NonNull ByteBuffer audioData, int sizeInBytes, int writeMode) {
-        if (GameRecorder.getInstance().isRecording() && sizeInBytes > 0) {
-            try {
-                int pos = audioData.position();
-                int limit = audioData.limit();
-                ByteBuffer copy = audioData.duplicate();
-                copy.position(pos);
-                copy.limit(Math.min(limit, pos + sizeInBytes));
-                GameRecorder.getInstance().feedPcmAudio(copy, System.nanoTime() / 1000L, mSampleRate, mChannelCount);
-            } catch (Throwable t) {
-                Log.w(TAG, "Error intercepting audio buffer", t);
-            }
+        int position = audioData.position();
+        int capturedBytes = Math.min(Math.max(sizeInBytes, 0), audioData.remaining());
+        if (capturedBytes > 0) {
+            interceptPcm(audioData, position, capturedBytes);
         }
         return mDelegate.write(audioData, sizeInBytes, writeMode);
     }
 
     @Override
     public int write(@NonNull byte[] audioData, int offsetInBytes, int sizeInBytes) {
-        if (GameRecorder.getInstance().isRecording() && sizeInBytes > 0) {
-            try {
-                ByteBuffer wrap = ByteBuffer.wrap(audioData, offsetInBytes, sizeInBytes);
-                GameRecorder.getInstance().feedPcmAudio(wrap, System.nanoTime() / 1000L, mSampleRate, mChannelCount);
-            } catch (Throwable t) {
-                Log.w(TAG, "Error intercepting audio byte array", t);
-            }
+        try {
+            interceptPcm(ByteBuffer.wrap(audioData), offsetInBytes, sizeInBytes);
+        } catch (Throwable error) {
+            logInterceptFailure("Error intercepting PCM byte array", error);
         }
         return mDelegate.write(audioData, offsetInBytes, sizeInBytes);
     }
 
     @Override
     public int write(@NonNull byte[] audioData, int offsetInBytes, int sizeInBytes, int writeMode) {
-        if (GameRecorder.getInstance().isRecording() && sizeInBytes > 0) {
-            try {
-                ByteBuffer wrap = ByteBuffer.wrap(audioData, offsetInBytes, sizeInBytes);
-                GameRecorder.getInstance().feedPcmAudio(wrap, System.nanoTime() / 1000L, mSampleRate, mChannelCount);
-            } catch (Throwable t) {
-                Log.w(TAG, "Error intercepting audio byte array", t);
-            }
+        try {
+            interceptPcm(ByteBuffer.wrap(audioData), offsetInBytes, sizeInBytes);
+        } catch (Throwable error) {
+            logInterceptFailure("Error intercepting PCM byte array", error);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             return mDelegate.write(audioData, offsetInBytes, sizeInBytes, writeMode);

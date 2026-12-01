@@ -393,10 +393,10 @@ export default {
       'Se houver atraso no áudio do dispositivo, desative esta opção.',
     Audio_rumble_title: 'Vibração por áudio (experimental)',
     Audio_rumble_desc:
-      'Quando ativada, o controle vibrará quando o volume do áudio ultrapassar determinado nível.',
-    Audio_rumble_threshold_title: 'Nível para ativar a vibração por áudio',
+      'Analisa o áudio PCM, filtra a música de fundo e converte efeitos sonoros em vibração do controle.',
+    Audio_rumble_threshold_title: 'Limite de filtragem de efeitos sonoros',
     Audio_rumble_threshold_desc:
-      'Define o nível de áudio necessário para ativar a vibração do controle.',
+      'Limite de filtragem PCM para detectar efeitos sonoros. Valores maiores exigem efeitos mais fortes para gerar vibração.',
     'Polling rate': 'Frequência de atualização do controle',
     'Modify controller response rate':
       'Ajustar a velocidade de resposta do controle',

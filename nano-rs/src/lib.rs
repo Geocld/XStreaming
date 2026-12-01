@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 pub mod android;
+pub mod audio_haptics;
 pub mod audio_sink;
 pub mod auth;
 pub mod backend;

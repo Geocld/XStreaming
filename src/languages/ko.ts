@@ -352,9 +352,11 @@ export default {
     Audio_stereo_title: '스테레오 출력',
     Audio_stereo_desc: '지연 발생 시 끄기',
     Audio_rumble_title: '오디오 진동',
-    Audio_rumble_desc: '소리에 맞춰 진동',
-    Audio_rumble_threshold_title: '진동 임계값',
-    Audio_rumble_threshold_desc: '진동이 시작될 소리 크기',
+    Audio_rumble_desc:
+      'PCM 오디오를 분석해 배경 음악을 걸러내고 효과음을 컨트롤러 진동으로 변환합니다',
+    Audio_rumble_threshold_title: '효과음 마스킹 임계값',
+    Audio_rumble_threshold_desc:
+      'PCM 효과음 감지용 마스킹 임계값입니다. 값이 높을수록 더 강한 효과음만 진동을 발생시킵니다',
     'Polling rate': '폴링 레이트',
     'Modify controller response rate': '응답 속도 수정',
     'Connecting...': '연결 중...',
