@@ -36,6 +36,16 @@ const display = [
     ],
   },
   {
+    name: 'stream_fps',
+    type: 'radio',
+    title: t('StreamInputFpsTitle'),
+    description: t('StreamInputFpsDesc'),
+    data: [
+      {value: 60, text: '60 FPS'},
+      {value: 30, text: '30 FPS'},
+    ],
+  },
+  {
     name: 'smart_frame_generation_dll',
     type: 'action',
     title: t('LosslessDllImportTitle'),

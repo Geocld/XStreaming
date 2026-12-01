@@ -492,6 +492,9 @@ export default {
     SmartFrameGenerationTitle: 'Smart frame generation',
     SmartFrameGenerationDesc:
       'After importing Lossless.dll, generates intermediate frames for native streaming to improve smoothness. This increases GPU load and may be incompatible or unstable on some devices. Recommended for Snapdragon 8 Gen or newer devices; use with discretion on Dimensity or other devices.',
+    StreamInputFpsTitle: 'Frame generation input FPS',
+    StreamInputFpsDesc:
+      'For games that render at 30fps: the stream is duplicated to 60fps, and frame generation treats duplicated frames as real ones, making it stutter. Set to 30 FPS to drop duplicates before interpolation. Only takes effect when smart frame generation is enabled.',
     LosslessDllImportTitle: 'Import Lossless.dll',
     LosslessDllImportDesc:
       'Prepare a legally obtained file named Lossless.dll and import it once. It is stored in app-private storage and does not need to be imported again on each launch.',

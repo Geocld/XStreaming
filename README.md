@@ -16,6 +16,34 @@ XStreaming is an open-source mobile client for xCloud and Xbox home streaming, g
 
 > DISCLAIMER: XStreaming is not affiliated with Microsoft, Xbox. All rights and trademarks are property of their respective owners.
 
+## Fork note: 30 FPS frame-generation input mode
+
+> **This repository is a personal fork of upstream [XStreaming](https://github.com/Geocld/XStreaming), not the official build.** The changes below are not maintained by the original authors; please report issues related to them to this fork's maintainer.
+
+Upstream frame generation assumes a 60fps input stream. When streaming a 30fps game, however, the server duplicates every frame into two to reach 60fps (`A A B B`). LSFG cannot tell duplicate frames from real ones, so it interpolates the duplicates too — producing useless in-between frames and flooding the pacing queue. In practice this is **worse than leaving frame generation off**.
+
+This fork adds a **30 FPS frame-generation input mode** that filters duplicate frames out before they reach LSFG, so 30fps games get a genuine 30→60 interpolation:
+
+- **Alternate-frame drop**: the ImageReader callback in `RTCFrameGenVideoView` drops every second stream frame, feeding LSFG only clean 30fps real frames.
+- **Timestamp sync**: `videoFps=30` steps synthetic timestamps at 33.33ms, so the C++ pacing loop computes cadence from a 30fps input.
+- **Anti-artifact gate off**: the anti-artifact luma-delta threshold was tuned for the 60fps duplicate stream (near-zero delta between adjacent frames). Real frames 33ms apart trip that threshold and suppress **every** generated frame (HUD shows `60+0`). The gate is disabled automatically in 30fps mode.
+- **Manual toggle**: the default 60 FPS keeps upstream behavior untouched; enable this only via `Settings → Display → Frame Generation Input FPS → 30 FPS`.
+
+### Co-installable build
+
+A new `fps30` product flavor uses the separate package id `com.xstreaming.fps30`, so it can be installed alongside the official build. Its launcher icon carries a yellow "30" badge.
+
+```bash
+cd android
+./gradlew assembleFps30Release -PreactNativeArchitectures=arm64-v8a -PcargoBin=/path/to/cargo.exe
+```
+
+### How to verify
+
+With the performance overlay enabled, the FPS readout should change from upstream's `60+60` (real + generated) to about **`30+30`** (60fps total).
+
+> Note: this mode assumes the game renders at a native 30fps and the server duplicates to 60. Selecting 30 on a true 60fps game will discard real frames.
+
 ## iOS
 
 `XStreaming` is now available on the Apple Store! Due to listing restrictions, it is named `PeaSyo` in the store. If you like this app, you can support us by purchasing it for the price of a cup of coffee.

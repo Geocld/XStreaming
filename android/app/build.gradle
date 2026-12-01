@@ -110,6 +110,13 @@ android {
             dimension "environment"
             applicationId "com.xstreaming"
         }
+        // Co-installable 30fps build: different applicationId so it can live
+        // alongside the official com.xstreaming build, with its own badged icon.
+        fps30 {
+            dimension "environment"
+            applicationId "com.xstreaming.fps30"
+            versionNameSuffix "-30fps"
+        }
     }
     signingConfigs {
         debug {
@@ -176,11 +183,28 @@ def nanoRustTargetMap = [
 ]
 
 def nanoRustHostTag = { ndkDir ->
-    def armTag = file("${ndkDir}/toolchains/llvm/prebuilt/darwin-arm64")
-    if (armTag.exists()) {
-        return "darwin-arm64"
+    // Prefer the host tag that actually exists in this NDK. The original
+    // implementation only knew macOS (darwin-*), which breaks Windows/Linux
+    // builds. Check the current host first, then fall back to the known tags.
+    def osName = System.getProperty("os.name").toLowerCase()
+    def candidates = []
+    if (osName.contains("win")) {
+        candidates += ["windows-x86_64"]
+    } else if (osName.contains("linux")) {
+        candidates += ["linux-x86_64"]
+    } else if (osName.contains("mac")) {
+        candidates += ["darwin-arm64", "darwin-x86_64"]
     }
-    return "darwin-x86_64"
+    candidates += ["darwin-arm64", "darwin-x86_64", "windows-x86_64", "linux-x86_64"]
+    def prebuiltRoot = file("${ndkDir}/toolchains/llvm/prebuilt")
+    for (tag in candidates) {
+        if (file("${prebuiltRoot}/${tag}").exists()) {
+            return tag
+        }
+    }
+    // Nothing matched: return the most likely host tag so the following
+    // clangPath check reports a meaningful error.
+    return candidates.first()
 }
 
 def nanoRustClangPrefix = { triple ->
@@ -204,6 +228,7 @@ tasks.register("syncNanoRustJniLibs") {
     inputs.property("xstreamingTargetAbis", xstreamingTargetAbis.join(","))
     outputs.dir(outputDir)
     doLast {
+        def osName = System.getProperty("os.name").toLowerCase()
         def ndkDir = android.ndkDirectory
         if (ndkDir == null || !ndkDir.exists()) {
             throw new GradleException("Android NDK directory not found")
@@ -226,12 +251,23 @@ tasks.register("syncNanoRustJniLibs") {
             if (!clangPath.exists()) {
                 throw new GradleException("NDK clang not found for ${abi}: ${clangPath}")
             }
+            // On Windows NDK ships the compiler as a shell script plus a .cmd
+            // wrapper. rustc execs the linker directly, so point it at the .cmd
+            // wrapper (the extensionless script is not a valid Win32 binary).
+            def effectiveLinker = clangPath
+            if (osName.contains("win")) {
+                def cmdWrapper = file("${clangPath.absolutePath}.cmd")
+                if (cmdWrapper.exists()) {
+                    effectiveLinker = cmdWrapper
+                }
+            }
 
+            def cargoCmd = project.findProperty("cargoBin") ?: System.getenv("CARGO_BIN") ?: "cargo"
             exec {
                 workingDir file("../../nano-rs")
-                commandLine "cargo", "build", "--manifest-path", "Cargo.toml", "--target", targetTriple, "--release"
-                environment "CARGO_TARGET_${targetTriple.toUpperCase().replace('-', '_')}_LINKER", clangPath.absolutePath
-                environment "CC_${targetTriple.replace('-', '_')}", clangPath.absolutePath
+                commandLine cargoCmd, "build", "--manifest-path", "Cargo.toml", "--target", targetTriple, "--release"
+                environment "CARGO_TARGET_${targetTriple.toUpperCase().replace('-', '_')}_LINKER", effectiveLinker.absolutePath
+                environment "CC_${targetTriple.replace('-', '_')}", effectiveLinker.absolutePath
                 environment "AR_${targetTriple.replace('-', '_')}", arPath.absolutePath
             }
 

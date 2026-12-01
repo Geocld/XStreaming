@@ -14,6 +14,34 @@ XStreaming是一款开源的Xbox/云游戏串流移动端客户端，借鉴了[G
 
 > 声明: XStreaming与Microsoft、Xbox没有关联。所有权和商标属于其各自所有者。
 
+## 衍生分支说明：30 FPS 插帧输入模式
+
+> **本仓库是从上游 [XStreaming](https://github.com/Geocld/XStreaming) 衍生的个人修改分支，不是官方版本。** 下列功能与原作者无关，问题请反馈给本分支维护者。
+
+原版帧生成按 60fps 输入流设计。但串流 30fps 的游戏时，服务端会把每帧复制成两帧凑够 60fps 推流（`A A B B`）。LSFG 分不清重复帧和真实帧，把重复帧也拿去插值——插出的中间帧无效，还挤占 pacing 队列，实测**比不开插帧更卡**。
+
+本分支新增 **30 FPS 插帧输入模式**，在帧进入 LSFG 之前把重复帧挡掉，让 30fps 游戏真正拿到 30→60 的插帧收益：
+
+- **隔帧丢弃**：`RTCFrameGenVideoView` 的 ImageReader 回调每隔一帧丢一帧，只把干净的 30fps 真实帧喂给 LSFG。
+- **时间戳同步**：`videoFps=30` 让时间戳按 33.33ms 步进，C++ 侧 pacing 同步按 30fps 输入计算。
+- **关闭防伪影**：防伪影阈值是按 60fps 重复帧流（相邻帧几乎无差异）调的；隔帧后的真实帧运动幅度会误触阈值，导致生成帧全部被抑制（性能面板显示 `60+0`）。30fps 模式下自动关闭该检测。
+- **手动开关**：默认 60 FPS 完全保持原版行为；只在 `设置 → 显示 → 插帧输入帧率` 切到 **30 FPS** 时启用。
+
+### 共存构建
+
+新增 `fps30` product flavor，使用独立包名 `com.xstreaming.fps30`，可与官方版同时安装，图标右下角带黄色「30」角标便于区分。
+
+```bash
+cd android
+./gradlew assembleFps30Release -PreactNativeArchitectures=arm64-v8a -PcargoBin=/path/to/cargo.exe
+```
+
+### 验证方法
+
+开启性能参数显示后，帧率从原版的 `60+60`（真实帧+生成帧）变为约 **`30+30`**（总计 60fps）即为生效。
+
+> 注意：此模式假设游戏原生 30fps、服务端复制成 60fps。若游戏本身真是 60fps，误选 30 会丢掉真实帧。
+
 ## iOS
 
 `XStreaming`已经上架Apple store！因为上架限制商店命名`PeaSyo`。如果你喜欢这个应用，不妨花一杯咖啡的钱在商店买入来支持我们：

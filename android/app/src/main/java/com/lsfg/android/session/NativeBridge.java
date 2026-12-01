@@ -65,6 +65,11 @@ public final class NativeBridge {
 
     public static native void setVsyncPeriodNs(long periodNs);
 
+    // 30fps input mode must disable the anti-artifact luma-delta gate: real
+    // frames 33ms apart exceed its threshold and would suppress every
+    // generated frame (observed as rawFps=60 / generatedFps=0).
+    public static native void setAntiArtifacts(boolean enabled);
+
     public static native long getGeneratedFrameCount();
 
     public static native long getPostedFrameCount();

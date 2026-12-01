@@ -3453,7 +3453,7 @@ export function NativeStreamScreenBase({
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
-            videoFps={60}
+            videoFps={settings.stream_fps || 60}
           />
           <NativeTouchOverlay
             enabled={!!settings.native_touch && !isInPictureInPicture}
