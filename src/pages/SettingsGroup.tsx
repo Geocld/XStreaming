@@ -236,7 +236,7 @@ function SettingsGroupScreen({navigation, route}) {
           },
         ];
       case 'others': {
-        const result = [
+        const result: GroupEntry[] = [
           ...fromMetadata(others),
           {
             id: 'clear_cache',

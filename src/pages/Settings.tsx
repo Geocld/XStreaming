@@ -135,27 +135,22 @@ function SettingsScreen({navigation}) {
                   style={({pressed}) => [
                     styles.card,
                     {
-                      backgroundColor: theme.dark
-                        ? 'rgba(255, 255, 255, 0.06)'
-                        : theme.colors.surface,
-                      borderColor: isFocused
-                        ? theme.colors.primary
-                        : theme.dark
-                        ? 'rgba(255, 255, 255, 0.1)'
-                        : 'rgba(0, 0, 0, 0.08)',
+                      backgroundColor: isFocused
+                        ? theme.colors.primaryContainer
+                        : theme.colors.elevation.level1,
                     },
                     isFocused && styles.cardFocused,
                     pressed && styles.cardPressed,
                   ]}>
-                  <View
-                    style={[
-                      styles.iconContainer,
-                      {backgroundColor: theme.colors.primaryContainer},
-                    ]}>
+                  <View style={styles.iconContainer}>
                     <Icon
                       source={group.icon}
                       size={28}
-                      color={theme.colors.onPrimaryContainer}
+                      color={
+                        isFocused
+                          ? theme.colors.onPrimaryContainer
+                          : theme.colors.primary
+                      }
                     />
                   </View>
                   <View style={styles.cardContent}>
@@ -164,7 +159,9 @@ function SettingsScreen({navigation}) {
                       numberOfLines={1}
                       style={[
                         styles.cardTitle,
-                        isFocused && {color: theme.colors.primary},
+                        isFocused && {
+                          color: theme.colors.onPrimaryContainer,
+                        },
                       ]}>
                       {title}
                     </Text>
@@ -173,7 +170,11 @@ function SettingsScreen({navigation}) {
                       numberOfLines={2}
                       style={[
                         styles.cardSummary,
-                        {color: theme.colors.onSurfaceVariant},
+                        {
+                          color: isFocused
+                            ? theme.colors.onPrimaryContainer
+                            : theme.colors.onSurface,
+                        },
                       ]}>
                       {summary}
                     </Text>
@@ -183,7 +184,7 @@ function SettingsScreen({navigation}) {
                     size={24}
                     color={
                       isFocused
-                        ? theme.colors.primary
+                        ? theme.colors.onPrimaryContainer
                         : theme.colors.onSurfaceVariant
                     }
                   />
@@ -240,36 +241,26 @@ const styles = StyleSheet.create({
   card: {
     minHeight: 112,
     borderRadius: 18,
-    borderWidth: 2,
     paddingHorizontal: 18,
     paddingVertical: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 4},
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 3,
   },
   cardFocused: {
-    elevation: 8,
-    shadowOpacity: 0.28,
     transform: [{scale: 1.015}],
   },
   cardPressed: {
-    opacity: 0.82,
     transform: [{scale: 0.99}],
   },
   iconContainer: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardContent: {
     flex: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   cardTitle: {
     fontWeight: '700',

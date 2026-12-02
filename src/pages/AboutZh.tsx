@@ -3,6 +3,7 @@ import {StyleSheet, View, ScrollView} from 'react-native';
 import {Text, Card, useTheme} from 'react-native-paper';
 import LinkText from '../components/LinkText';
 import {useGamepadNavigation} from '../utils/useGamepadNavigation';
+import pkg from '../../package.json';
 
 function AboutZhScreen({navigation}: any) {
   const theme = useTheme();
@@ -68,16 +69,17 @@ function AboutZhScreen({navigation}: any) {
           style={[styles.heroTitle, {color: theme.colors.onBackground}]}>
           XStreaming
         </Text>
-        <Text style={subtitleStyle}>
-          开源 Xbox / 云游戏串流客户端
-        </Text>
+        <Text style={subtitleStyle}>开源 Xbox / 云游戏串流客户端</Text>
         <View style={styles.versionBadge}>
           <View
-            style={[styles.badge, {backgroundColor: theme.colors.primaryContainer}]}>
+            style={[
+              styles.badge,
+              {backgroundColor: theme.colors.primaryContainer},
+            ]}>
             <Text
               variant="labelSmall"
               style={{color: theme.colors.onPrimaryContainer}}>
-              v2.9.0
+              v{pkg.version}
             </Text>
           </View>
         </View>
@@ -91,8 +93,8 @@ function AboutZhScreen({navigation}: any) {
             variant="bodyLarge"
             style={{color: theme.colors.onSurface, lineHeight: 24}}>
             XStreaming 是一款开源的 Xbox / 云游戏串流移动端客户端，你可以使用
-            XStreaming 在任何地方连接 Xbox 主机和游玩 xCloud，支持
-            Android / iOS / Windows / macOS / SteamOS / HarmonyOS。
+            XStreaming 在任何地方连接 Xbox 主机和游玩 xCloud，支持 Android / iOS
+            / Windows / macOS / SteamOS / HarmonyOS。
           </Text>
         </Card.Content>
       </Card>
