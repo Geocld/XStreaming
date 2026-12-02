@@ -1,29 +1,3 @@
-//! Adapted from DfoVibration R2.15 commit
-//! d2ca1cd9cd48f61b3cf73551a3b22d3635bff282 under the MIT License.
-//! See THIRD_PARTY_NOTICES.md. Behavioral changes require golden-vector parity.
-//!
-//! ★v24.60 音频震动 DSP 核心 —— 频带电平跟随融合引擎 (无 AI 模型, 全纯 DSP)。
-//!
-//! ## 算法来源 (v24.60 换代说明)
-//! v24.52~v24.59 的 "SuperFlux onset 脉冲" 路线 (逐频带白化 + 谱通量 + 节拍周期性)
-//! 整体退役; 新路线直接跟随频带电平, 两个参考实现:
-//! - **xbox-audio-rumble-studio** (xbox6.py, 作者已书面授权): 噪声底自适应阈值、
-//!   内容三分类 (音乐/人声/安静, 带滞回)、攻击/释放/死区、自动校准、节奏鼓点、微颤纹理;
-//! - **audio-to-controller-vibration** (MIT): 低频→左马达 / 高频→右马达的分频映射、
-//!   门槛→满量程归一 + 幂律压缩 (gamma<1 → "招招有震动")、高低频敏感度。
-//! 两边都没有复制代码; 常数在**同一量纲** (int16 尺度 RMS, [`XSCALE`]) 下平移调优。
-//!
-//! ## 量纲 (重要)
-//! xbox6.py 在 int16 原始幅度上标定 (threshold 400 = 归一化幅度的 400/32768);
-//! 我们采集链输出归一化 f32。所有 RMS 在进引擎前乘 [`XSCALE`] 还原到 int16 尺度,
-//! 因此 xbox6 的已调参数可以 1:1 平移, 不做任何换算。
-//!
-//! ## 频带 RMS 的 Parseval 修正
-//! Hann 窗 FFT 的分频能量要除以 sqrt(Σw²/N)=sqrt(0.375) 才等于该频带的真 RMS
-//! (xbox6 是对遮蔽谱做 irfft 求真 RMS)。常数见 [`RMS_NORM`]。
-//!
-//! 纪律: 本文件纯逻辑 (不碰 WASAPI/线程), 全部可用合成信号单测。
-
 use std::collections::VecDeque;
 
 use rustfft::{num_complex::Complex, FftPlanner};

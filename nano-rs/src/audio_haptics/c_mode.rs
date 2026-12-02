@@ -1,7 +1,3 @@
-//! Adapted from DfoVibration R2.15 commit
-//! d2ca1cd9cd48f61b3cf73551a3b22d3635bff282 under the MIT License.
-//! See THIRD_PARTY_NOTICES.md. Behavioral changes require golden-vector parity.
-//!
 //! ★C 模式事件层 —— B 模式的下一代：多带事件颗粒度 + 纯算法 BGM 筛选 + C→B 回退。
 //!
 //! 施工图：`docs/音频震动_C模式_算法设计_v1.md`（GPT-a 设计文档）。实现与文档的

@@ -1,29 +1,3 @@
-//! Adapted from DfoVibration R2.15 commit
-//! d2ca1cd9cd48f61b3cf73551a3b22d3635bff282 under the MIT License.
-//! See THIRD_PARTY_NOTICES.md. Behavioral changes require golden-vector parity.
-//!
-//! ★ AI 智能增强 (B 模式) —— 纯算法空间感知层, 无模型、无新依赖。
-//!
-//! ## 依据 (2026-11-12 调研, 见工作区《方案_AI智能增强_空键位预设_20点优化》)
-//! - **Fast-SDE** (arXiv 2606.12339) / **DCASE 2024 SELD**: 单声道也能靠
-//!   DRR (直达/混响能量比)、早期反射时距估声源距离, 不需要麦克风阵列;
-//! - **听觉距离心理物理** (Bronkhorst & Houtgast; PMC9256371; PMC4381006):
-//!   四个可用线索 = 响度(逆平方律) / 高频空气吸收(谱质心下降, 声音变闷) /
-//!   DRR / 单耳 AM 调制深度, 按可靠性加权融合;
-//! - **IEEE ToH 2024** (10.1109/TOH.2023.3338224, Sound-to-Touch
-//!   Crossmodal Pitch Matching): 声音响度谱可映射到最和谐的触觉音高;
-//! - **CHI'23 / CHI'25** (POSTECH): 实时声音→触觉要按事件选择性给不同包络。
-//!
-//! ## 落点
-//! 挂在 `dsp::Analyzer::process` 的映射层之后、攻/放平滑之前。**直接复用引擎
-//! 已算好的频带能量**, 不重算 FFT; 定长环形窗, 热路径零堆分配。
-//!
-//! ## 纪律 (与 v24.60 红线一致)
-//! - **A 模式 = 默认关** (`enabled=false` 或 `strength=0`) → 返回全 1 系数,
-//!   输出与改动前**逐字节一致**;
-//! - 任何 NaN/Inf 立即复位状态并回落中性系数 (等同 A 模式);
-//! - 不引入新 crate、不碰采样/线程、不碰 DLL 与连发语义。
-
 /// 近期 RMS 环形窗长度 (每 hop ≈10.7ms, 32 帧 ≈340ms 记忆)。
 const WINDOW: usize = 32;
 

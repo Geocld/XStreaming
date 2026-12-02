@@ -1,5 +1,3 @@
-//! Frozen XStreaming compatibility profile for DfoVibration R2.15.
-
 use super::mapping::EngineParams;
 
 pub const DFO_R2_15_C1: &str = "DFO_R2_15_C1";
