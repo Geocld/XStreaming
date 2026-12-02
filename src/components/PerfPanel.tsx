@@ -10,15 +10,25 @@ const {BatteryModule} = NativeModules;
 type Props = {
   performance: any;
   streamType?: string;
+  portrait?: boolean;
+  onMeasuredHeight?: (height: number) => void;
 };
 
-const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
+const PerfPanel: React.FC<Props> = ({
+  performance = {},
+  streamType,
+  portrait = false,
+  onMeasuredHeight,
+}) => {
   const {t} = useTranslation();
   const settings = getSettings();
   const [battery, setBattery] = React.useState(100);
   const batteryInterval = React.useRef<any>(null);
 
   const isHorizon = settings.performance_style;
+  // In portrait, wrap the horizontal single-row layout onto multiple centered
+  // lines so long stats no longer overflow the screen width.
+  const wrapInPortrait = !!portrait && isHorizon;
   const xcloudRegionFlag =
     streamType === 'cloud' ? getXcloudRegionFlag(settings.force_region_ip) : '';
   const rttLabel = `${t('RTT')}${
@@ -92,11 +102,21 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
 
   return (
     <View
+      onLayout={
+        portrait
+          ? e => onMeasuredHeight?.(e.nativeEvent.layout.height)
+          : undefined
+      }
       style={[
         isHorizon ? styles.containerH : styles.containerV,
+        portrait && isHorizon && styles.containerHPortrait,
         {opacity: settings.performance_opacity || 0.7},
       ]}>
-      <View style={isHorizon ? styles.wrapperH : styles.wrapperV}>
+      <View
+        style={[
+          isHorizon ? styles.wrapperH : styles.wrapperV,
+          wrapInPortrait && styles.wrapperHWrap,
+        ]}>
         <View>
           <Text style={styles.text}>
             {resolutionText || '-1'} {isHorizon ? '| ' : ''}{' '}
@@ -166,10 +186,21 @@ const styles = StyleSheet.create({
     width: '100%',
     zIndex: 5,
   },
+  containerHPortrait: {
+    // Drop flex:1 from containerH so onLayout reports the real content height.
+    flex: 0,
+    paddingHorizontal: 2,
+  },
   wrapperH: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     padding: 2,
     flexDirection: 'row',
+  },
+  wrapperHWrap: {
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    maxWidth: '100%',
   },
   containerV: {
     flex: 1,

@@ -12,7 +12,6 @@ import {
   Platform,
   Vibration,
   AppState,
-  StatusBar,
   useWindowDimensions,
 } from 'react-native';
 import {IconButton} from 'react-native-paper';
@@ -271,6 +270,9 @@ export function NativeStreamScreenBase({
     React.useState(0);
   const [performance, setPerformance] = React.useState<any>({});
   const [showPerformance, setShowPerformance] = React.useState(false);
+  // Measured height of the perf HUD in portrait, used to size the black strip
+  // so wrapped rows never cover the game image.
+  const [portraitPerfHeight, setPortraitPerfHeight] = React.useState(0);
   const [messageSending, setMessageSending] = React.useState(false);
   const [showGamepadEditor, setShowGamepadEditor] = React.useState(false);
   const [editorProfile, setEditorProfile] = React.useState('');
@@ -1003,6 +1005,13 @@ export function NativeStreamScreenBase({
 
     const _settings = getSettings();
     setSettings(_settings);
+    // Honor the persisted "show performance" setting on every stream entry.
+    // It used to default to false here, so users had to re-enable it from the
+    // in-stream quick menu each session.
+    setShowPerformance(
+      _settings.show_performance === true ||
+        String(_settings.show_performance) === 'true',
+    );
     resetGamepadState(gpState, 0);
     manualLeftThumbPressedRef.current = false;
     autoSprintLeftThumbPressedRef.current = false;
@@ -1057,11 +1066,9 @@ export function NativeStreamScreenBase({
       }
     };
 
-    if (portraitMode) {
-      FullScreenManager.immersiveModeOff();
-    } else {
-      FullScreenManager.immersiveModeOn();
-    }
+    // Keep true fullscreen in both orientations: a visible status bar used to
+    // cover the top HUD in portrait mode.
+    FullScreenManager.immersiveModeOn();
 
     const stopVibrate = () => {
       GamepadManager.vibrate(10, 0, 0, 0, 0, 3);
@@ -1584,35 +1591,6 @@ export function NativeStreamScreenBase({
     // Back action
     const beforeRemoveListener = navigation.addListener('beforeRemove', e => {
       stopVibrate();
-      if (portraitMode && e.data.action.type === 'GO_BACK') {
-        e.preventDefault();
-        Alert.alert(t('Warning'), t('Exit stream?'), [
-          {
-            text: t('Cancel'),
-            style: 'cancel',
-          },
-          {
-            text: t('Confirm'),
-            style: 'destructive',
-            onPress: async () => {
-              stopAudioHaptics();
-              const _streamApi =
-                route.params?.streamType === 'cloud'
-                  ? xCloudApiRef.current
-                  : xHomeApiRef.current;
-              isRequestExit.current = true;
-              setLoading(true);
-              setLoadingText(t('Disconnecting...'));
-              setIsExiting(true);
-              webrtcClient && webrtcClient.close();
-              markOrientationForRestore();
-              await waitStopStream(_streamApi);
-              finishStreamExit();
-            },
-          },
-        ]);
-        return;
-      }
       if (Platform.isTV) {
         if (e.data.action.type !== 'GO_BACK') {
           navigation.dispatch(e.data.action);
@@ -3083,7 +3061,7 @@ export function NativeStreamScreenBase({
     if (optionsDialogOpenRef.current) {
       return;
     }
-    if (portraitMode || isInPictureInPicture) {
+    if (isInPictureInPicture) {
       handleCloseModal();
       return;
     }
@@ -3152,6 +3130,19 @@ export function NativeStreamScreenBase({
         title: t('Toggle Performance'),
         active: showPerformance,
       });
+      // Quick toggle for the 30fps frame-generation input mode. Sharing the
+      // same `stream_fps` setting as the settings page keeps both in sync;
+      // changing it live updates RTCFrameGenView's videoFps prop, which the
+      // native view applies on the very next frame (no stream reconnect).
+      if (settings.smart_frame_generation) {
+        items.push({
+          id: 'toggleStreamInputFps',
+          title: `🎞️ ${t('StreamInputFpsTitle')}: ${
+            (settings.stream_fps || 60) <= 30 ? '30' : '60'
+          } FPS`,
+          active: (settings.stream_fps || 60) <= 30,
+        });
+      }
       items.push({
         id: 'toggleVirtualGamepad',
         title: t('Toggle Virtual Gamepad'),
@@ -3229,9 +3220,22 @@ export function NativeStreamScreenBase({
     handleCloseModal();
 
     switch (result.id) {
-      case 'togglePerformance':
-        setShowPerformance(!showPerformance);
+      case 'togglePerformance': {
+        const nextShow = !showPerformance;
+        setShowPerformance(nextShow);
+        // Persist so the choice survives the next stream entry.
+        const nextSettings = {...getSettings(), show_performance: nextShow};
+        saveSettings(nextSettings);
         break;
+      }
+      case 'toggleStreamInputFps': {
+        const nextFps = (settings.stream_fps || 60) <= 30 ? 60 : 30;
+        const nextSettings = {...getSettings(), stream_fps: nextFps};
+        saveSettings(nextSettings);
+        setSettings(nextSettings);
+        ToastAndroid.show(`${t('StreamInputFpsTitle')}: ${nextFps} FPS`, ToastAndroid.SHORT);
+        break;
+      }
       case 'toggleVirtualGamepad':
         if (showVirtualGamepad) {
           clearMacroTimers();
@@ -3336,6 +3340,8 @@ export function NativeStreamScreenBase({
     route.params?.streamType,
     settings.enable_microphone,
     settings.power_on,
+    settings.smart_frame_generation,
+    settings.stream_fps,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -3380,12 +3386,14 @@ export function NativeStreamScreenBase({
     }
   };
 
-  const renderPerformancePanel = () => {
-    if (!portraitMode && showPerformance && !isInPictureInPicture) {
+  const renderPerformancePanel = (portrait = false) => {
+    if (showPerformance && !isInPictureInPicture) {
       return (
         <PerfPanel
           performance={performance}
           streamType={route.params?.streamType}
+          portrait={portrait}
+          onMeasuredHeight={portrait ? setPortraitPerfHeight : undefined}
         />
       );
     } else {
@@ -3428,10 +3436,19 @@ export function NativeStreamScreenBase({
   const loadingPosterUrl =
     typeof route.params?.postUrl === 'string' ? route.params.postUrl : '';
   const showLoadingPoster = loading && !!loadingPosterUrl;
-  const portraitSafeTop =
-    portraitMode && Platform.OS === 'android'
-      ? StatusBar.currentHeight || 0
+  // Reserve a black strip at the top of the portrait layout for the perf HUD
+  // so it does not cover the game image. Prefer the panel's measured height
+  // (it grows automatically when horizontal stats wrap onto several lines);
+  // fall back to fixed estimates until the first onLayout fires.
+  const portraitPerfInset =
+    showPerformance && !isInPictureInPicture
+      ? portraitPerfHeight > 0
+        ? portraitPerfHeight
+        : settings.performance_style
+          ? 28
+          : 130
       : 0;
+  const portraitSafeTop = portraitPerfInset;
   const portraitVideoHeight = Math.round((screenWidth * 9) / 16);
 
   const renderStreamPlayer = (containerStyle: any, playerStyle: any) => {
@@ -3523,20 +3540,6 @@ export function NativeStreamScreenBase({
     );
   };
 
-  const confirmPortraitExit = () => {
-    Alert.alert(t('Warning'), t('Exit stream?'), [
-      {
-        text: t('Cancel'),
-        style: 'cancel',
-      },
-      {
-        text: t('Confirm'),
-        style: 'destructive',
-        onPress: () => requestExit(false),
-      },
-    ]);
-  };
-
   if (portraitMode) {
     return (
       <View style={styles.portraitContainer}>
@@ -3567,10 +3570,12 @@ export function NativeStreamScreenBase({
             cancelable={true}
             closeCb={() => {
               setLoading(false);
-              confirmPortraitExit();
+              setShowModal(true);
             }}
           />
         )}
+
+        {renderPerformancePanel(true)}
 
         <View
           style={[

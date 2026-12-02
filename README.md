@@ -29,6 +29,19 @@ This fork adds a **30 FPS frame-generation input mode** that filters duplicate f
 - **Anti-artifact gate off**: the anti-artifact luma-delta threshold was tuned for the 60fps duplicate stream (near-zero delta between adjacent frames). Real frames 33ms apart trip that threshold and suppress **every** generated frame (HUD shows `60+0`). The gate is disabled automatically in 30fps mode.
 - **Manual toggle**: the default 60 FPS keeps upstream behavior untouched; enable this only via `Settings → Display → Frame Generation Input FPS → 30 FPS`.
 
+### In-stream quick toggles
+
+Long-press the Menu button (or tap the floating menu icon) during a stream to switch **live, without reconnecting**:
+
+- 🎞️ **Frame-gen input FPS**: flip 60 / 30 FPS; shares the same setting as the settings page.
+- The performance-panel toggle now persists, so it stays visible on the next stream entry.
+- In native portrait mode, the Back button (or tapping the loading spinner) now opens the quick settings too; use "Disconnect" in the menu to leave the stream.
+
+### Native portrait mode fixes
+
+- **True fullscreen**: portrait mode no longer shows the Android status bar (which used to cover the top HUD); both orientations are now immersive fullscreen.
+- **Perf panel in portrait**: portrait mode used to hide the performance panel entirely; it now shows the stats in a black strip at the top without covering the game image. Long rows wrap onto centered lines and the strip height adapts automatically.
+
 ### Co-installable build
 
 A new `fps30` product flavor uses the separate package id `com.xstreaming.fps30`, so it can be installed alongside the official build. Its launcher icon carries a yellow "30" badge.
