@@ -148,6 +148,8 @@ XStreaming's development can not be without these Hackers. They contributed a lo
             <sub><b>Heinz Der Flugel</b></sub>
         </a>
     </td>
+  </tr>
+  <tr>
     <td align="center">
         <a href="https://github.com/gustvtech">
             <img src="https://avatars.githubusercontent.com/u/111547125?v=4" width="90;" alt="Gustavo Rocha"/>
@@ -160,6 +162,13 @@ XStreaming's development can not be without these Hackers. They contributed a lo
             <img src="https://avatars.githubusercontent.com/u/225532281?v=4" width="90;" alt="linyu190215"/>
             <br />
             <sub><b>linyu190215</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="rodrigogs">
+            <img src="https://avatars.githubusercontent.com/u/2362425?v=4" width="90;" alt="rodrigogs"/>
+            <br />
+            <sub><b>rodrigogs</b></sub>
         </a>
     </td>
   </tr>
