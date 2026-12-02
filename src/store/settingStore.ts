@@ -101,6 +101,7 @@ export type Settings = {
   show_menu: boolean;
   fsr: boolean;
   smart_frame_generation: boolean;
+  stream_fps: number;
   coop: boolean;
   use_msal_login: boolean;
   enable_microphone: boolean;
@@ -195,6 +196,7 @@ const defaultSettings: Settings = {
   show_menu: false,
   fsr: false,
   smart_frame_generation: false,
+  stream_fps: 60,
   coop: false,
   use_msal_login: false,
   enable_microphone: false,

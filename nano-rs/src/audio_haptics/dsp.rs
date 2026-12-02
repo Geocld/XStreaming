@@ -44,8 +44,6 @@ const NF_K_QUIET: f32 = 2.0;
 const THR_FLOOR_MUSIC: f32 = 170.0;
 const THR_FLOOR_VOCAL: f32 = 75.0;
 const THR_FLOOR_QUIET: f32 = 260.0;
-/// 安静判定 (int16 尺度总 RMS; xbox6: total < 55)
-const QUIET_TOTAL: f32 = 55.0;
 /// 音乐段连续输出的最大压制深度 (music_mask 100% 时保留 15%)
 const MUSIC_SUP_MAX: f32 = 0.85;
 /// 鼓点脉冲的马达分配: 低频侧 (左) 主脉冲 / 右马达辅助 (xbox6 是右主左辅 ——
@@ -57,6 +55,7 @@ const TEXTURE_AMP: f32 = 0.075;
 const TEXTURE_HZ: f32 = 34.0;
 const TEXTURE_R: f32 = 0.82;
 /// 校准: 最短 3 秒 (xbox6), 结果门槛 = max(120, 峰值噪声底×1.8)
+#[cfg(test)]
 const CALIB_SECS: u64 = 3000;
 const CALIB_FLOOR: f32 = 120.0;
 const CALIB_K: f32 = 1.8;
@@ -157,7 +156,6 @@ pub struct Analyzer {
     vib_r: f32,
     /* ── 自动校准 ── */
     calib_active: bool,
-    last_process: u64,
     /* ── ★AI 智能增强 (B 模式; A 模式完全旁路) ── */
     smart: SmartEnhancer,
     /* ── ★C 模式 (B 下一代事件层; mode!=C 时零计算) ── */
@@ -195,7 +193,6 @@ impl Analyzer {
             vib_l: 0.0,
             vib_r: 0.0,
             calib_active: false,
-            last_process: 0,
             smart: SmartEnhancer::default(),
             c_mode: c_mode::CMode::new(rate),
             pan_l: 1.0,
@@ -377,7 +374,7 @@ impl Analyzer {
         let mut attack = (p.attack_pct.clamp(5, 90) as f32) / 100.0;
         let mut release = (p.release_pct.clamp(2, 60) as f32) / 100.0;
         let mut dead = (p.dead_zone_pct.clamp(0, 20) as f32) / 100.0;
-        let mut eff_dual = p.dual_motor;
+        let eff_dual = p.dual_motor;
         let mut eff_vocal_only = p.vocal_only;
         let mut music_sup = 1.0f32;
         let mut beat_on = false;
@@ -989,7 +986,7 @@ mod tests {
         let mut pb = default_params();
         pb.smart_enabled = true;
         pb.algorithm_mode = 1; // B
-        let mut pc = c_params(0); // C 但升级 0 → 整层旁路
+        let pc = c_params(0); // C 但升级 0 → 整层旁路
         let mut b = Analyzer::new(48000.0);
         let mut c = Analyzer::new(48000.0);
         let (mut nb, mut nc) = (1000u64, 1000u64);

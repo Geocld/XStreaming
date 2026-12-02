@@ -384,6 +384,10 @@ export default {
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
       'Tras importar Lossless.dll, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, úsalo con precaución.',
+    StreamInputFpsTitle:
+      'Frecuencia de fotogramas de entrada de la interpolación',
+    StreamInputFpsDesc:
+      'Después de activar la generación inteligente de fotogramas, establecer esta opción en 30 FPS puede mejorar el rendimiento en algunos juegos que se ejecutan de forma nativa a 30 FPS (como GTA 6).',
     LosslessDllImportTitle: 'Importar Lossless.dll',
     LosslessDllImportDesc:
       'Prepara un archivo de origen legal llamado Lossless.dll e impórtalo una sola vez. Se guarda en el almacenamiento privado de la aplicación y no tendrás que importarlo cada vez que la inicies.',

@@ -419,6 +419,9 @@ export default {
     SmartFrameGenerationTitle: '스마트 프레임 생성',
     SmartFrameGenerationDesc:
       'Lossless.dll을 가져온 후 네이티브 스트리밍에 중간 프레임을 생성해 부드러움을 향상합니다. GPU 부하가 증가하며 일부 기기에서는 호환되지 않거나 불안정할 수 있습니다. Snapdragon 8 Gen 이상 기기에서 사용을 권장하며, Dimensity나 기타 기기에서는 신중히 사용하세요.',
+    StreamInputFpsTitle: '프레임 보간 입력 프레임 레이트',
+    StreamInputFpsDesc:
+      '스마트 프레임 생성을 활성화한 후 일부 네이티브 30 FPS 게임(예: GTA 6)에서는 30 FPS로 설정하면 더 나은 성능을 얻을 수 있습니다.',
     LosslessDllImportTitle: 'Lossless.dll 가져오기',
     LosslessDllImportDesc:
       '합법적으로 준비한 Lossless.dll 파일을 한 번 가져오세요. 앱의 비공개 저장소에 보관되므로 앱을 실행할 때마다 다시 가져올 필요가 없습니다.',

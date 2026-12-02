@@ -93,7 +93,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float fsrSharpness = 2f;
     private boolean logVerbose;
     private boolean framegenFp16;
-    private int videoFps = 60;
+    private volatile int videoFps = 60;
+    // 30fps input mode: the host duplicates each 30fps game frame into two
+    // 60fps stream frames (A A B B). Feeding both copies to LSFG makes it
+    // interpolate duplicate frames -> worse than no framegen. Drop every
+    // second stream frame so LSFG only sees real frames at a clean 30fps.
+    private volatile boolean dropAlternateFrames;
+    private volatile int inputFrameCounter;
 
     private boolean framegenActive;
     private boolean framegenDisplayActive;
@@ -394,6 +400,29 @@ public class RTCFrameGenVideoView extends ViewGroup {
     public void setVideoFps(int fps) {
         if (fps > 0) {
             videoFps = fps;
+
+            // Only drop frames in the explicit 30fps input mode. 60 (default)
+            // keeps the original pass-through behavior.
+            dropAlternateFrames = fps == 30;
+            inputFrameCounter = 0;
+            applyAntiArtifactsPolicy();
+        }
+    }
+
+    // The anti-artifact gate compares luma delta between consecutive input
+    // frames and suppresses generation when it exceeds a fixed threshold tuned
+    // for the 60fps duplicate-frame stream (A A B B -> near-zero delta). In
+    // 30fps input mode the frames we feed are real frames 33ms apart, whose
+    // motion easily trips that threshold, so EVERY generated frame is killed
+    // and the pacing loop falls back to re-posting the real frame twice
+    // (HUD shows rawFps=60, generatedFps=0). Disable the gate in that mode.
+    private void applyAntiArtifactsPolicy() {
+        try {
+            // 30fps input keeps only real frames -> disable the duplicate-frame
+            // tuned anti-artifact gate; 60fps default keeps it on.
+            NativeBridge.setAntiArtifacts(!dropAlternateFrames);
+        } catch (Throwable t) {
+            FrameGenLog.w(TAG, "setAntiArtifacts failed", t);
         }
     }
 
@@ -754,6 +783,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     return;
                 }
                 framegenActive = true;
+                // initContext reset antiArtifacts to its default (true); re-apply
+                // the 30fps-input policy after native context is ready.
+                applyAntiArtifactsPolicy();
                 bindNativeOutputSurface();
                 setFramegenDisplayActive(false);
                 startFramegenDisplayMonitor();
@@ -841,6 +873,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         exportedFrameLogCount = 0;
         drawLogCount = 0;
         lastStableTimestampNs = Long.MIN_VALUE;
+        inputFrameCounter = 0;
 
         inputReader.setOnImageAvailableListener(reader -> {
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
@@ -873,12 +906,27 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     Image image = pendingImages.removeFirst();
                     HardwareBuffer buffer = image.getHardwareBuffer();
                     if (buffer != null) {
+                        // 30fps input mode: drop every second stream frame so LSFG
+                        // never sees the host's duplicated frames. Keep the first
+                        // of each pair; pair phase is irrelevant since duplicates
+                        // are identical. Only pushed frames advance the synthetic
+                        // timestamp, keeping a clean 30fps cadence (33.33ms step).
+                        boolean pushThisFrame = true;
+                        if (dropAlternateFrames) {
+                            pushThisFrame = (inputFrameCounter++ % 2) == 0;
+                        }
+                        if (!pushThisFrame) {
+                            buffer.close();
+                            image.close();
+                            continue;
+                        }
                         long stableTimestampNs = nextStableTimestampNs();
                         if (exportedFrameLogCount < DEBUG_FRAME_LOG_LIMIT) {
                             FrameGenLog.milestone(TAG, "FG ImageReader frame #" + (exportedFrameLogCount + 1)
                                     + " ts=" + image.getTimestamp()
                                     + " stableTs=" + stableTimestampNs
-                                    + " size=" + image.getWidth() + "x" + image.getHeight());
+                                    + " size=" + image.getWidth() + "x" + image.getHeight()
+                                    + " dropped=" + (dropAlternateFrames ? (inputFrameCounter / 2) : 0));
                         }
                         try {
                             NativeBridge.pushFrame(buffer, stableTimestampNs);

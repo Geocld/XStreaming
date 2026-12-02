@@ -91,8 +91,6 @@ const W_EVT_NOVEL: f32 = 0.20;
 const EVT_ERODE: f32 = 0.55;
 /// 语音保护系数（c_voice_guard_pct=35）。
 const VOICE_GUARD: f32 = 0.35;
-/// 证据一致性分母（std(u)/0.45 → disagree；文档 0.35 对异质证据过严，偏差记录 #11）。
-const AGREE_DIV: f32 = 0.45;
 /// 谱平坦度映射端点（c_flatness_low/high）。
 const FLATNESS_LOW: f32 = 0.18;
 const FLATNESS_HIGH: f32 = 0.55;
@@ -315,7 +313,6 @@ pub struct CMode {
     med_s: [f32; RMS_WINDOW],
     /* lag 范围（构造期按采样率换算） */
     lag_min: usize,
-    lag_max: usize,
     n_lags: usize,
     /* 缓存的帧特征（fuse 用） */
     f_norm: f32,
@@ -411,7 +408,6 @@ impl CMode {
             med_f: [0.0; HPSS_FREQ_WIN],
             med_s: [0.0; RMS_WINDOW],
             lag_min,
-            lag_max,
             n_lags,
             f_norm: 0.0,
             band_contrast: 0.0,
@@ -1289,14 +1285,6 @@ mod tests {
         (power, band_rms, grp, total)
     }
 
-    /// BGM 音色 A: 234Hz+328Hz 和声铺底 (bin 5/7)。
-    fn bgm_a_bins() -> Vec<(usize, f32)> {
-        vec![(5, 2000.0), (6, 400.0), (7, 900.0), (8, 150.0)]
-    }
-    /// BGM 音色 B (换曲用): 音调上移 + 周期不同。
-    fn bgm_b_bins() -> Vec<(usize, f32)> {
-        vec![(13, 1800.0), (14, 600.0), (19, 800.0), (20, 120.0)]
-    }
     /// 鼓点: 低带两 bin 短促冲击。
     fn kick_bins() -> Vec<(usize, f32)> {
         vec![(1, 3000.0), (2, 1500.0)]
