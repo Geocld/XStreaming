@@ -1,21 +1,3 @@
-//! Adapted from DfoVibration R2.15 commit
-//! d2ca1cd9cd48f61b3cf73551a3b22d3635bff282 under the MIT License.
-//! See THIRD_PARTY_NOTICES.md. Behavioral changes require golden-vector parity.
-//!
-//! ★v24.60 音频震动 — 参数快照 + 响应曲线 + 预设 (纯函数, 全部可单测)。
-//!
-//! ★v24.60 算法换代: 删除 YAMNet/MRX AI 层后, 引擎改为"频带电平跟随"路线 ——
-//! 骨架 (噪声底自适应阈值 + 内容三分类 + 攻击/释放/死区) 取自
-//! xbox-audio-rumble-studio (作者已书面授权), 映射手感 (频带硬门槛 + 幂律压缩 +
-//! 高低频敏感度) 取自 audio-to-controller-vibration (MIT)。两份算法都没抄代码,
-//! 常数按同一量纲 (int16 尺度 RMS, 见 dsp::XSCALE) 平移调优。
-//!
-//! ## 量纲约定 (重要)
-//! xbox6.py 在 int16 原始幅度上标定 (threshold 260~600, map_in_max 4200~6000);
-//! 我们的采集链是归一化 f32 (-1..1)。引擎内部统一乘 XSCALE=32768 还原到 int16
-//! 尺度, 因此 xbox6 的已调参数可以 1:1 平移, 不做任何换算。
-
-/// Renderer-independent engine parameter snapshot.
 #[derive(Debug, Clone)]
 pub struct EngineParams {
     /// 全局总强度 % (0..=150)。即 xbox6 的 `intensity`。

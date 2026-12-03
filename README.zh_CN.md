@@ -14,13 +14,13 @@ XStreaming是一款开源的Xbox/云游戏串流移动端客户端，借鉴了[G
 
 > 声明: XStreaming与Microsoft、Xbox没有关联。所有权和商标属于其各自所有者。
 
-## 衍生分支说明：30 FPS 插帧输入模式
+## 衍生分支说明
 
-> **本仓库是从上游 [XStreaming](https://github.com/Geocld/XStreaming) 衍生的个人修改分支，不是官方版本。** 下列功能与原作者无关，问题请反馈给本分支维护者。
+> **本仓库是从上游 [XStreaming](https://github.com/Geocld/XStreaming) 衍生的个人修改分支，不是官方版本。** 已同步上游 `main`（截至 `f85fd08`）；下列增强与原作者无关，问题请反馈给本分支维护者。
 
 原版帧生成按 60fps 输入流设计。但串流 30fps 的游戏时，服务端会把每帧复制成两帧凑够 60fps 推流（`A A B B`）。LSFG 分不清重复帧和真实帧，把重复帧也拿去插值——插出的中间帧无效，还挤占 pacing 队列，实测**比不开插帧更卡**。
 
-本分支新增 **30 FPS 插帧输入模式**，在帧进入 LSFG 之前把重复帧挡掉，让 30fps 游戏真正拿到 30→60 的插帧收益：
+上游最新版本已提供基础 **30 FPS 插帧输入模式**，在帧进入 LSFG 之前把重复帧挡掉，让 30fps 游戏真正拿到 30→60 的插帧收益。本分支同步该实现，并额外保留串流快捷开关、方向全局统一、竖屏显示修复和共存构建：
 
 - **隔帧丢弃**：`RTCFrameGenVideoView` 的 ImageReader 回调每隔一帧丢一帧，只把干净的 30fps 真实帧喂给 LSFG。
 - **时间戳同步**：`videoFps=30` 让时间戳按 33.33ms 步进，C++ 侧 pacing 同步按 30fps 输入计算。
@@ -195,6 +195,8 @@ XStreaming 的发展离不开这些 Hacker 们，他们贡献了大量能力，�
             <sub><b>Heinz Der Flugel</b></sub>
         </a>
     </td>
+  </tr>
+  <tr>
     <td align="center">
         <a href="https://github.com/gustvtech">
             <img src="https://avatars.githubusercontent.com/u/111547125?v=4" width="90;" alt="Gustavo Rocha"/>
@@ -207,6 +209,13 @@ XStreaming 的发展离不开这些 Hacker 们，他们贡献了大量能力，�
             <img src="https://avatars.githubusercontent.com/u/225532281?v=4" width="90;" alt="linyu190215"/>
             <br />
             <sub><b>linyu190215</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="rodrigogs">
+            <img src="https://avatars.githubusercontent.com/u/2362425?v=4" width="90;" alt="rodrigogs"/>
+            <br />
+            <sub><b>rodrigogs</b></sub>
         </a>
     </td>
   </tr>

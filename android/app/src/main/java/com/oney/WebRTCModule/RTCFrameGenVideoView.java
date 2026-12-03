@@ -99,13 +99,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float fsrSharpness = 2f;
     private boolean logVerbose;
     private boolean framegenFp16;
-    private int videoFps = 60;
+    private volatile int videoFps = 60;
     // 30fps input mode: the host duplicates each 30fps game frame into two
     // 60fps stream frames (A A B B). Feeding both copies to LSFG makes it
     // interpolate duplicate frames -> worse than no framegen. Drop every
     // second stream frame so LSFG only sees real frames at a clean 30fps.
-    private boolean dropAlternateFrames = false;
-    private int inputFrameCounter = 0;
+    private volatile boolean dropAlternateFrames;
+    private volatile int inputFrameCounter;
 
     private boolean framegenActive;
     private boolean framegenDisplayActive;
@@ -451,7 +451,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
             videoFps = fps;
             // Only drop frames in the explicit 30fps input mode. 60 (default)
             // keeps the original pass-through behavior.
-            dropAlternateFrames = fps <= 30;
+            dropAlternateFrames = fps == 30;
             inputFrameCounter = 0;
             applyAntiArtifactsPolicy();
         }
@@ -973,8 +973,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
                             FrameGenLog.milestone(TAG, "FG ImageReader frame #" + (exportedFrameLogCount + 1)
                                     + " ts=" + image.getTimestamp()
                                     + " stableTs=" + stableTimestampNs
-                                    + " dropped=" + (dropAlternateFrames ? (inputFrameCounter / 2) : 0)
-                                    + " size=" + image.getWidth() + "x" + image.getHeight());
+                                    + " size=" + image.getWidth() + "x" + image.getHeight()
+                                    + " dropped=" + (dropAlternateFrames ? (inputFrameCounter / 2) : 0));
                         }
                         try {
                             NativeBridge.pushFrame(buffer, stableTimestampNs);

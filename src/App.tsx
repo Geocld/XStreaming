@@ -60,6 +60,7 @@ import NativeStreamScreen from './pages/NativeStream';
 import NativePortraitStreamScreen from './pages/NativePortraitStream';
 import NanoStreamScreen from './pages/NanoStream';
 import SettingsScreen from './pages/Settings';
+import SettingsGroupScreen from './pages/SettingsGroup';
 import SettingDetailScreen from './pages/SettingDetail';
 import TitleDetailScreen from './pages/TitleDetail';
 import DebugScreen from './pages/Debug';
@@ -224,6 +225,7 @@ const AchivementDetailBackgroundScreen = withPageBackground(
 );
 const LoginBackgroundScreen = withPageBackground(LoginScreen);
 const SettingsBackgroundScreen = withSolidPageBackground(SettingsScreen);
+const SettingsGroupBackgroundScreen = withPageBackground(SettingsGroupScreen);
 const SettingDetailBackgroundScreen = withPageBackground(SettingDetailScreen);
 const TitleDetailBackgroundScreen = withPageBackground(TitleDetailScreen);
 const DebugBackgroundScreen = withPageBackground(DebugScreen);
@@ -549,6 +551,10 @@ function App() {
                     gestureEnabled: true,
                     gestureDirection: 'horizontal',
                   }}
+                />
+                <RootStack.Screen
+                  name="SettingsGroup"
+                  component={SettingsGroupBackgroundScreen}
                 />
                 <RootStack.Screen
                   name="Login"

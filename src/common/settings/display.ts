@@ -36,6 +36,12 @@ const display = [
     ],
   },
   {
+    name: 'smart_frame_generation_dll',
+    type: 'action',
+    title: t('LosslessDllImportTitle'),
+    description: t('LosslessDllImportDesc'),
+  },
+  {
     name: 'stream_fps',
     type: 'radio',
     title: t('StreamInputFpsTitle'),
@@ -44,12 +50,6 @@ const display = [
       {value: 60, text: '60 FPS'},
       {value: 30, text: '30 FPS'},
     ],
-  },
-  {
-    name: 'smart_frame_generation_dll',
-    type: 'action',
-    title: t('LosslessDllImportTitle'),
-    description: t('LosslessDllImportDesc'),
   },
   {
     name: 'video_format',

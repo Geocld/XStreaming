@@ -1,29 +1,3 @@
-//! Adapted from DfoVibration R2.15 commit
-//! d2ca1cd9cd48f61b3cf73551a3b22d3635bff282 under the MIT License.
-//! See THIRD_PARTY_NOTICES.md. Behavioral changes require golden-vector parity.
-//!
-//! ★v24.60 音频震动 DSP 核心 —— 频带电平跟随融合引擎 (无 AI 模型, 全纯 DSP)。
-//!
-//! ## 算法来源 (v24.60 换代说明)
-//! v24.52~v24.59 的 "SuperFlux onset 脉冲" 路线 (逐频带白化 + 谱通量 + 节拍周期性)
-//! 整体退役; 新路线直接跟随频带电平, 两个参考实现:
-//! - **xbox-audio-rumble-studio** (xbox6.py, 作者已书面授权): 噪声底自适应阈值、
-//!   内容三分类 (音乐/人声/安静, 带滞回)、攻击/释放/死区、自动校准、节奏鼓点、微颤纹理;
-//! - **audio-to-controller-vibration** (MIT): 低频→左马达 / 高频→右马达的分频映射、
-//!   门槛→满量程归一 + 幂律压缩 (gamma<1 → "招招有震动")、高低频敏感度。
-//! 两边都没有复制代码; 常数在**同一量纲** (int16 尺度 RMS, [`XSCALE`]) 下平移调优。
-//!
-//! ## 量纲 (重要)
-//! xbox6.py 在 int16 原始幅度上标定 (threshold 400 = 归一化幅度的 400/32768);
-//! 我们采集链输出归一化 f32。所有 RMS 在进引擎前乘 [`XSCALE`] 还原到 int16 尺度,
-//! 因此 xbox6 的已调参数可以 1:1 平移, 不做任何换算。
-//!
-//! ## 频带 RMS 的 Parseval 修正
-//! Hann 窗 FFT 的分频能量要除以 sqrt(Σw²/N)=sqrt(0.375) 才等于该频带的真 RMS
-//! (xbox6 是对遮蔽谱做 irfft 求真 RMS)。常数见 [`RMS_NORM`]。
-//!
-//! 纪律: 本文件纯逻辑 (不碰 WASAPI/线程), 全部可用合成信号单测。
-
 use std::collections::VecDeque;
 
 use rustfft::{num_complex::Complex, FftPlanner};
@@ -70,8 +44,6 @@ const NF_K_QUIET: f32 = 2.0;
 const THR_FLOOR_MUSIC: f32 = 170.0;
 const THR_FLOOR_VOCAL: f32 = 75.0;
 const THR_FLOOR_QUIET: f32 = 260.0;
-/// 安静判定 (int16 尺度总 RMS; xbox6: total < 55)
-const QUIET_TOTAL: f32 = 55.0;
 /// 音乐段连续输出的最大压制深度 (music_mask 100% 时保留 15%)
 const MUSIC_SUP_MAX: f32 = 0.85;
 /// 鼓点脉冲的马达分配: 低频侧 (左) 主脉冲 / 右马达辅助 (xbox6 是右主左辅 ——
@@ -83,6 +55,7 @@ const TEXTURE_AMP: f32 = 0.075;
 const TEXTURE_HZ: f32 = 34.0;
 const TEXTURE_R: f32 = 0.82;
 /// 校准: 最短 3 秒 (xbox6), 结果门槛 = max(120, 峰值噪声底×1.8)
+#[cfg(test)]
 const CALIB_SECS: u64 = 3000;
 const CALIB_FLOOR: f32 = 120.0;
 const CALIB_K: f32 = 1.8;
@@ -183,7 +156,6 @@ pub struct Analyzer {
     vib_r: f32,
     /* ── 自动校准 ── */
     calib_active: bool,
-    last_process: u64,
     /* ── ★AI 智能增强 (B 模式; A 模式完全旁路) ── */
     smart: SmartEnhancer,
     /* ── ★C 模式 (B 下一代事件层; mode!=C 时零计算) ── */
@@ -221,7 +193,6 @@ impl Analyzer {
             vib_l: 0.0,
             vib_r: 0.0,
             calib_active: false,
-            last_process: 0,
             smart: SmartEnhancer::default(),
             c_mode: c_mode::CMode::new(rate),
             pan_l: 1.0,
@@ -403,7 +374,7 @@ impl Analyzer {
         let mut attack = (p.attack_pct.clamp(5, 90) as f32) / 100.0;
         let mut release = (p.release_pct.clamp(2, 60) as f32) / 100.0;
         let mut dead = (p.dead_zone_pct.clamp(0, 20) as f32) / 100.0;
-        let mut eff_dual = p.dual_motor;
+        let eff_dual = p.dual_motor;
         let mut eff_vocal_only = p.vocal_only;
         let mut music_sup = 1.0f32;
         let mut beat_on = false;
@@ -1015,7 +986,7 @@ mod tests {
         let mut pb = default_params();
         pb.smart_enabled = true;
         pb.algorithm_mode = 1; // B
-        let mut pc = c_params(0); // C 但升级 0 → 整层旁路
+        let pc = c_params(0); // C 但升级 0 → 整层旁路
         let mut b = Analyzer::new(48000.0);
         let mut c = Analyzer::new(48000.0);
         let (mut nb, mut nc) = (1000u64, 1000u64);

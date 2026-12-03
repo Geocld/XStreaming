@@ -439,7 +439,7 @@ export default {
       '匯入 Lossless.dll 後，為原生串流產生中間幀以提升流暢度。會增加 GPU 負載，部分裝置可能不相容或運作不穩定，建議 Snapdragon 8 Gen 以上裝置使用，天璣或其他裝置請斟酌使用。',
     StreamInputFpsTitle: '插幀輸入幀率',
     StreamInputFpsDesc:
-      '針對原生 30fps 的遊戲：串流會被複製成 60fps，插幀會把重複幀也當成獨立幀處理，反而更卡。設為 30 FPS 後，插幀前會先丟棄重複幀。僅在開啟智慧插幀時生效。',
+      '開啟智慧插幀後，對於部分原生 30 FPS 的遊戲（例如 GTA 6），可以設定為 30 FPS 以獲得更好的效能表現。',
     LosslessDllImportTitle: '匯入 Lossless.dll',
     LosslessDllImportDesc:
       '請自行準備合法來源且檔名為 Lossless.dll 的檔案並匯入一次。檔案會儲存在應用程式私有目錄中，每次啟動應用程式都不必重新匯入。',

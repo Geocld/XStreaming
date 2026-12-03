@@ -16,13 +16,13 @@ XStreaming is an open-source mobile client for xCloud and Xbox home streaming, g
 
 > DISCLAIMER: XStreaming is not affiliated with Microsoft, Xbox. All rights and trademarks are property of their respective owners.
 
-## Fork note: 30 FPS frame-generation input mode
+## Fork note
 
-> **This repository is a personal fork of upstream [XStreaming](https://github.com/Geocld/XStreaming), not the official build.** The changes below are not maintained by the original authors; please report issues related to them to this fork's maintainer.
+> **This repository is a personal fork of upstream [XStreaming](https://github.com/Geocld/XStreaming), not the official build.** It is synced with upstream `main` through `f85fd08`; the enhancements below are not maintained by the original authors, so please report related issues to this fork's maintainer.
 
 Upstream frame generation assumes a 60fps input stream. When streaming a 30fps game, however, the server duplicates every frame into two to reach 60fps (`A A B B`). LSFG cannot tell duplicate frames from real ones, so it interpolates the duplicates too — producing useless in-between frames and flooding the pacing queue. In practice this is **worse than leaving frame generation off**.
 
-This fork adds a **30 FPS frame-generation input mode** that filters duplicate frames out before they reach LSFG, so 30fps games get a genuine 30→60 interpolation:
+The latest upstream version includes a basic **30 FPS frame-generation input mode** that filters duplicate frames before they reach LSFG, so 30fps games get a genuine 30→60 interpolation. This fork syncs that implementation and additionally keeps the in-stream quick toggle, global orientation handling, portrait fixes and co-installable build:
 
 - **Alternate-frame drop**: the ImageReader callback in `RTCFrameGenVideoView` drops every second stream frame, feeding LSFG only clean 30fps real frames.
 - **Timestamp sync**: `videoFps=30` steps synthetic timestamps at 33.33ms, so the C++ pacing loop computes cadence from a 30fps input.
@@ -199,6 +199,8 @@ XStreaming's development can not be without these Hackers. They contributed a lo
             <sub><b>Heinz Der Flugel</b></sub>
         </a>
     </td>
+  </tr>
+  <tr>
     <td align="center">
         <a href="https://github.com/gustvtech">
             <img src="https://avatars.githubusercontent.com/u/111547125?v=4" width="90;" alt="Gustavo Rocha"/>
@@ -211,6 +213,13 @@ XStreaming's development can not be without these Hackers. They contributed a lo
             <img src="https://avatars.githubusercontent.com/u/225532281?v=4" width="90;" alt="linyu190215"/>
             <br />
             <sub><b>linyu190215</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="rodrigogs">
+            <img src="https://avatars.githubusercontent.com/u/2362425?v=4" width="90;" alt="rodrigogs"/>
+            <br />
+            <sub><b>rodrigogs</b></sub>
         </a>
     </td>
   </tr>

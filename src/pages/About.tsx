@@ -3,6 +3,7 @@ import {StyleSheet, View, ScrollView} from 'react-native';
 import {Text, Card, useTheme} from 'react-native-paper';
 import LinkText from '../components/LinkText';
 import {useGamepadNavigation} from '../utils/useGamepadNavigation';
+import pkg from '../../package.json';
 
 function AboutScreen({navigation}: any) {
   const theme = useTheme();
@@ -73,11 +74,14 @@ function AboutScreen({navigation}: any) {
         </Text>
         <View style={styles.versionBadge}>
           <View
-            style={[styles.badge, {backgroundColor: theme.colors.primaryContainer}]}>
+            style={[
+              styles.badge,
+              {backgroundColor: theme.colors.primaryContainer},
+            ]}>
             <Text
               variant="labelSmall"
               style={{color: theme.colors.onPrimaryContainer}}>
-              v2.9.0
+              v{pkg.version}
             </Text>
           </View>
         </View>
@@ -125,7 +129,9 @@ function AboutScreen({navigation}: any) {
               </Text>
             </View>
             <View style={styles.linkContent}>
-              <Text style={labelStyle}>Desktop (Windows / macOS / SteamOS)</Text>
+              <Text style={labelStyle}>
+                Desktop (Windows / macOS / SteamOS)
+              </Text>
               <LinkText url="https://github.com/Geocld/XStreaming-desktop">
                 github.com/Geocld/XStreamingDesktop
               </LinkText>

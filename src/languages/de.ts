@@ -460,6 +460,9 @@ export default {
     SmartFrameGenerationTitle: 'Smart Frame Generation',
     SmartFrameGenerationDesc:
       'Generiert nach dem Import von Lossless.dll Zwischenbilder für flüssigeres natives Streaming. Dies erhöht die GPU-Last und kann auf einigen Geräten inkompatibel oder instabil sein. Empfohlen für Geräte mit Snapdragon 8 Gen oder neuer; auf Dimensity- oder anderen Geräten mit Bedacht verwenden.',
+    StreamInputFpsTitle: 'Eingabebildrate der Frame-Interpolation',
+    StreamInputFpsDesc:
+      'Nach dem Aktivieren der Smart Frame Generation kann eine Einstellung auf 30 FPS bei einigen Spielen, die nativ mit 30 FPS laufen (z. B. GTA 6), die Leistung verbessern.',
     LosslessDllImportTitle: 'Lossless.dll importieren',
     LosslessDllImportDesc:
       'Stelle eine legal bezogene Datei namens Lossless.dll bereit und importiere sie einmal. Sie wird im privaten App-Speicher abgelegt und muss nicht bei jedem Start erneut importiert werden.',
