@@ -11,14 +11,14 @@ type Props = {
   performance: any;
   streamType?: string;
   portrait?: boolean;
-  onMeasuredHeight?: (height: number) => void;
+  width?: number;
 };
 
 const PerfPanel: React.FC<Props> = ({
   performance = {},
   streamType,
   portrait = false,
-  onMeasuredHeight,
+  width = 0,
 }) => {
   const {t} = useTranslation();
   const settings = getSettings();
@@ -26,9 +26,6 @@ const PerfPanel: React.FC<Props> = ({
   const batteryInterval = React.useRef<any>(null);
 
   const isHorizon = settings.performance_style;
-  // In portrait, wrap the horizontal single-row layout onto multiple centered
-  // lines so long stats no longer overflow the screen width.
-  const wrapInPortrait = !!portrait && isHorizon;
   const xcloudRegionFlag =
     streamType === 'cloud' ? getXcloudRegionFlag(settings.force_region_ip) : '';
   const rttLabel = `${t('RTT')}${
@@ -100,23 +97,62 @@ const PerfPanel: React.FC<Props> = ({
     }
   }
 
+  // Build the stat list once. In portrait the HUD is rendered as a single
+  // centred Text inside a fixed-size black band: every dimension is a concrete
+  // number, so it cannot collapse the way the previous flow / wrapping layouts
+  // did (the band stayed black and the text was laid out with zero width).
+  const statParts: string[] = [];
+  statParts.push(resolutionText || '-1');
+  if (performance.playtimeFormatted) {
+    statParts.push(`⏱️ ${performance.playtimeFormatted}`);
+  }
+  statParts.push(`${rttLabel}: ${performance.rtt || '-1'}`);
+  statParts.push(`${t('JIT')}: ${performance.jit || '-1'}`);
+  statParts.push(fpsText);
+  statParts.push(`${t('FD')}: ${performance.fl || '-1'}`);
+  statParts.push(`${t('PL')}: ${performance.pl || '-1'}`);
+  statParts.push(`${t('Bitrate')}: ${performance.br || '-1'}`);
+  statParts.push(`${t('DT')}: ${performance.decode || '-1'}`);
+  if (battery > -1) {
+    statParts.push(renderBattery(battery));
+  }
+
+  if (portrait) {
+    const bandWidth = Math.max(0, Math.round(width));
+    // Horizontal style wraps onto ~3 lines, vertical style needs one row per
+    // stat. Both are fixed sizes so the video area never shifts afterwards.
+    const bandHeight = isHorizon ? 62 : 150;
+    return (
+      <View
+        style={{
+          width: bandWidth,
+          height: bandHeight,
+          backgroundColor: 'black',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+        <Text
+          style={{
+            width: Math.max(0, bandWidth - 8),
+            fontSize: 10,
+            lineHeight: 13,
+            color: '#fff',
+            textAlign: 'center',
+          }}
+          numberOfLines={isHorizon ? 4 : 11}>
+          {statParts.join(isHorizon ? '  |  ' : '\n')}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <View
-      onLayout={
-        portrait
-          ? e => onMeasuredHeight?.(e.nativeEvent.layout.height)
-          : undefined
-      }
       style={[
         isHorizon ? styles.containerH : styles.containerV,
-        portrait && isHorizon && styles.containerHPortrait,
         {opacity: settings.performance_opacity || 0.7},
       ]}>
-      <View
-        style={[
-          isHorizon ? styles.wrapperH : styles.wrapperV,
-          wrapInPortrait && styles.wrapperHWrap,
-        ]}>
+      <View style={isHorizon ? styles.wrapperH : styles.wrapperV}>
         <View>
           <Text style={styles.text}>
             {resolutionText || '-1'} {isHorizon ? '| ' : ''}{' '}
@@ -186,21 +222,10 @@ const styles = StyleSheet.create({
     width: '100%',
     zIndex: 5,
   },
-  containerHPortrait: {
-    // Drop flex:1 from containerH so onLayout reports the real content height.
-    flex: 0,
-    paddingHorizontal: 2,
-  },
   wrapperH: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     padding: 2,
     flexDirection: 'row',
-  },
-  wrapperHWrap: {
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    maxWidth: '100%',
   },
   containerV: {
     flex: 1,

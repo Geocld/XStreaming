@@ -40,7 +40,15 @@ Long-press the Menu button (or tap the floating menu icon) during a stream to sw
 ### Native portrait mode fixes
 
 - **True fullscreen**: portrait mode no longer shows the Android status bar (which used to cover the top HUD); both orientations are now immersive fullscreen.
-- **Perf panel in portrait**: portrait mode used to hide the performance panel entirely; it now shows the stats in a black strip at the top without covering the game image. Long rows wrap onto centered lines and the strip height adapts automatically.
+- **Perf panel in portrait**: portrait mode used to hide the performance panel entirely; it now shows the stats in a black strip at the top without covering the game image. Long rows wrap onto centered lines.
+
+### Orientation follows the system auto-rotate switch
+
+**There is no in-app toggle.** A stream locks its axis (landscape or native portrait), and whether the picture may flip 180° with the device is decided entirely by the system "Auto-rotate screen" setting: on → the accelerometer picks normal or reverse within that axis, off → the picture stays where it is.
+
+The orientation state is **global** (process-wide, kept natively) and shared by every page, the quick settings, dialogs and stream sessions: once the system switch is off, the locked direction - including a 180° reversed one - persists when you **leave a stream, re-enter one, get a dialog/prompt, or a page regains focus**. It no longer snaps back to upright; only turning the system switch back on resumes following the device. The home screens defer to the system (`SCREEN_ORIENTATION_USER`) while the switch is on and keep the same lock while it is off.
+
+This fixes "turning auto-rotate off does nothing": `SCREEN_ORIENTATION_SENSOR*` (used by upstream and by orientation-locker's `unlockAllOrientations`) explicitly **ignores** that setting, and the stream's JS device-orientation listener hard-locked `LANDSCAPE` / `REVERSE_LANDSCAPE` on every sensor event regardless of it. The native side now reads `Settings.System.ACCELEROMETER_ROTATION`: sensor locks when enabled, and `SCREEN_ORIENTATION_LOCKED` when disabled so the current rotation is frozen instead of snapping back to upright. A `ContentObserver` re-applies the choice as soon as the system switch changes, and `MainActivity` re-asserts the lock on resume / window-focus changes so system dialogs cannot flip it back. The JS side only reports "stream entered / stream left" and never resets the direction on its own. Landscape, native portrait, Nano stream and the virtual-gamepad editor all share this path.
 
 ### Co-installable build
 
@@ -54,6 +62,8 @@ cd android
 ### How to verify
 
 With the performance overlay enabled, the FPS readout should change from upstream's `60+60` (real + generated) to about **`30+30`** (60fps total).
+
+Orientation check: with system auto-rotate on, turn the device upside down in a stream and confirm the picture follows. Turn auto-rotate off; the picture should stay in that direction. Leaving and re-entering a stream or opening a prompt must not change it. Turning auto-rotate back on should resume following the device.
 
 > Note: this mode assumes the game renders at a native 30fps and the server duplicates to 60. Selecting 30 on a true 60fps game will discard real frames.
 

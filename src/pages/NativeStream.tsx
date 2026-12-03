@@ -16,10 +16,10 @@ import {
 } from 'react-native';
 import {IconButton} from 'react-native-paper';
 import {RTCView, MediaStream, RTCRtpReceiver} from 'react-native-webrtc';
-import Orientation from 'react-native-orientation-locker';
 import Spinner from '../components/Spinner';
 import {
-  applyScreenOrientation,
+  applyStreamOrientation,
+  releaseStreamOrientation,
   getCurrentScreenOrientation,
   type ScreenOrientation,
 } from '../utils/orientation';
@@ -270,9 +270,10 @@ export function NativeStreamScreenBase({
     React.useState(0);
   const [performance, setPerformance] = React.useState<any>({});
   const [showPerformance, setShowPerformance] = React.useState(false);
-  // Measured height of the perf HUD in portrait, used to size the black strip
-  // so wrapped rows never cover the game image.
-  const [portraitPerfHeight, setPortraitPerfHeight] = React.useState(0);
+  // Unmount the native video view before navigating away on exit.  Dropping it
+  // eagerly (instead of in the same commit as the navigation) lets the native
+  // side tear its SurfaceView layers down while the window is still stable.
+  const [playerReleased, setPlayerReleased] = React.useState(false);
   const [messageSending, setMessageSending] = React.useState(false);
   const [showGamepadEditor, setShowGamepadEditor] = React.useState(false);
   const [editorProfile, setEditorProfile] = React.useState('');
@@ -568,28 +569,12 @@ export function NativeStreamScreenBase({
       }
     });
 
-    const handleDeviceOrientationChange = (orientation: string) => {
-      if (portraitMode) {
-        return;
-      }
-
-      if (orientation === 'LANDSCAPE-LEFT') {
-        Orientation.lockToLandscapeLeft();
-      } else if (orientation === 'LANDSCAPE-RIGHT') {
-        Orientation.lockToLandscapeRight();
-      }
-    };
-
-    if (!portraitMode) {
-      Orientation.addDeviceOrientationListener(handleDeviceOrientationChange);
-    }
-
     orientationLockTimer.current = setTimeout(() => {
-      if (portraitMode) {
-        Orientation.lockToPortrait();
-      } else {
-        Orientation.lockToLandscape();
-      }
+      // FullScreenManager reads the system auto-rotate switch and decides
+      // whether 180-degree flips are allowed. No JS device-orientation
+      // listener: it used to hard-lock LANDSCAPE / REVERSE_LANDSCAPE on every
+      // sensor event regardless of that switch.
+      applyStreamOrientation(portraitMode);
 
       orientationLayoutTimer.current = setTimeout(() => {}, 100);
     }, 500);
@@ -597,18 +582,13 @@ export function NativeStreamScreenBase({
     return () => {
       isActive = false;
       clearOrientationTimers();
-      if (!portraitMode) {
-        Orientation.removeDeviceOrientationListener(
-          handleDeviceOrientationChange,
-        );
-      }
 
-      if (shouldRestoreOrientationRef.current) {
-        applyScreenOrientation(returnOrientationRef.current);
-        shouldRestoreOrientationRef.current = false;
-      } else {
-        Orientation.unlockAllOrientations();
-      }
+      // Report that the stream is no longer active. The native side keeps the
+      // app-wide direction (a 180-degree reversed lock included) instead of
+      // resetting it, so re-entering a stream or opening a dialog cannot snap
+      // the picture back upright.
+      releaseStreamOrientation();
+      shouldRestoreOrientationRef.current = false;
     };
   }, [
     clearOrientationTimers,
@@ -623,7 +603,9 @@ export function NativeStreamScreenBase({
   }, [clearOrientationTimers]);
 
   const restorePreviousOrientation = React.useCallback(() => {
-    applyScreenOrientation(returnOrientationRef.current);
+    // Same global state as Home/Cloud: only mark the stream inactive. With the
+    // system switch OFF the current (possibly reversed) rotation is kept.
+    releaseStreamOrientation();
   }, []);
 
   const closeSystemKeyboardModal = React.useCallback(() => {
@@ -895,6 +877,7 @@ export function NativeStreamScreenBase({
 
   const finishStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    setPlayerReleased(true);
     setIsExiting(false);
     setLoading(false);
     markOrientationForRestore();
@@ -919,6 +902,7 @@ export function NativeStreamScreenBase({
 
   const pureStreamExit = React.useCallback(() => {
     stopAudioHaptics();
+    setPlayerReleased(true);
     markOrientationForRestore();
     restorePreviousOrientation();
     navigation.navigate({
@@ -1173,7 +1157,7 @@ export function NativeStreamScreenBase({
           macroSequenceTimersRef.current = [];
           closeSystemKeyboardModal();
         } else if (!portraitMode) {
-          Orientation.lockToLandscape();
+          applyStreamOrientation(false);
         }
       },
     );
@@ -2650,6 +2634,7 @@ export function NativeStreamScreenBase({
       }
       reconnectPendingRef.current = false;
       setIsExiting(true);
+      setPlayerReleased(true);
       webrtcClient && webrtcClient.close();
       clearActiveStreamStartTime(route.params?.sessionId);
       await waitStopStream(streamApi);
@@ -3222,7 +3207,13 @@ export function NativeStreamScreenBase({
     switch (result.id) {
       case 'togglePerformance': {
         const nextShow = !showPerformance;
-        setShowPerformance(nextShow);
+        // The quick menu is a separate native window. Flipping the HUD on while
+        // that window is still dismissing lets React commit the new views into a
+        // window that is mid-transition: the black band gets its space but is
+        // painted empty, and it only shows the stats after the next traversal
+        // (opening the menu again "fixed" it). Apply the change once the dialog
+        // is gone.
+        setTimeout(() => setShowPerformance(nextShow), 150);
         // Persist so the choice survives the next stream entry.
         const nextSettings = {...getSettings(), show_performance: nextShow};
         saveSettings(nextSettings);
@@ -3386,14 +3377,12 @@ export function NativeStreamScreenBase({
     }
   };
 
-  const renderPerformancePanel = (portrait = false) => {
+  const renderPerformancePanel = () => {
     if (showPerformance && !isInPictureInPicture) {
       return (
         <PerfPanel
           performance={performance}
           streamType={route.params?.streamType}
-          portrait={portrait}
-          onMeasuredHeight={portrait ? setPortraitPerfHeight : undefined}
         />
       );
     } else {
@@ -3436,23 +3425,36 @@ export function NativeStreamScreenBase({
   const loadingPosterUrl =
     typeof route.params?.postUrl === 'string' ? route.params.postUrl : '';
   const showLoadingPoster = loading && !!loadingPosterUrl;
-  // Reserve a black strip at the top of the portrait layout for the perf HUD
-  // so it does not cover the game image. Prefer the panel's measured height
-  // (it grows automatically when horizontal stats wrap onto several lines);
-  // fall back to fixed estimates until the first onLayout fires.
-  const portraitPerfInset =
-    showPerformance && !isInPictureInPicture
-      ? portraitPerfHeight > 0
-        ? portraitPerfHeight
-        : settings.performance_style
-          ? 28
-          : 130
-      : 0;
-  const portraitSafeTop = portraitPerfInset;
+  // The perf HUD is a normal flow child in portrait (see the black strip in the
+  // portrait layout), so no measured inset is needed: the video area simply
+  // follows the strip and its height always matches the rendered rows.
   const portraitVideoHeight = Math.round((screenWidth * 9) / 16);
 
+  // Attaching the portrait HUD to a window that also hosts the native
+  // SurfaceView layers can leave it measured but never painted: the band takes
+  // up its space yet stays an empty black strip until something else (opening
+  // and closing the quick menu) forces the next window traversal. Ask the decor
+  // view for a layout+draw pass a couple of times so the stats show immediately.
+  React.useEffect(() => {
+    if (!portraitMode || !showPerformance || isInPictureInPicture) {
+      return;
+    }
+    const refresh = () => {
+      try {
+        FullScreenManager?.refreshWindow?.();
+      } catch (e) {}
+    };
+    refresh();
+    const firstPass = setTimeout(refresh, 250);
+    const secondPass = setTimeout(refresh, 900);
+    return () => {
+      clearTimeout(firstPass);
+      clearTimeout(secondPass);
+    };
+  }, [portraitMode, showPerformance, isInPictureInPicture]);
+
   const renderStreamPlayer = (containerStyle: any, playerStyle: any) => {
-    if (showLoadingPoster || !remoteStream.current?.toURL()) {
+    if (playerReleased || showLoadingPoster || !remoteStream.current?.toURL()) {
       return null;
     }
 
@@ -3521,7 +3523,7 @@ export function NativeStreamScreenBase({
   };
 
   const renderPortraitVirtualGamepad = () => {
-    if (!portraitMode || connectState !== CONNECTED) {
+    if (!portraitMode || connectState !== CONNECTED || !showVirtualGamepad) {
       return null;
     }
 
@@ -3575,15 +3577,19 @@ export function NativeStreamScreenBase({
           />
         )}
 
-        {renderPerformancePanel(true)}
+        {showPerformance && !isInPictureInPicture && (
+          <PerfPanel
+            performance={performance}
+            streamType={route.params?.streamType}
+            portrait
+            width={Math.round(screenWidth)}
+          />
+        )}
 
         <View
           style={[
             styles.portraitVideoFrame,
-            {
-              height: portraitVideoHeight,
-              marginTop: portraitSafeTop,
-            },
+            {height: playerReleased ? 0 : portraitVideoHeight},
           ]}>
           {renderStreamPlayer(
             styles.portraitPlayerContainer,

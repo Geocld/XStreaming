@@ -76,6 +76,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private final VideoProcessingGLSurfaceView outputDisplayView;
     private final FrameGenExportProcessor exportProcessor;
 
+    // Set once the React view is dropped or detached.  SurfaceViews keep their
+    // own layer in the window; if we reposition them (requestRendererLayout ->
+    // manual onLayout) after the surface is gone, that layer can survive as a
+    // black rectangle on top of the UI until the window is re-laid out.
+    private boolean destroyed;
+
     private int frameHeight;
     private int frameRotation;
     private int frameWidth;
@@ -187,20 +193,60 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        destroyed = false;
+        inputRenderer.setVisibility(VISIBLE);
+        outputDisplayView.setVisibility(VISIBLE);
         outputDisplayView.onResume();
         tryAddRendererToVideoTrack();
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        destroyed = true;
+        try {
+            releaseVideoSurfaces();
+        } finally {
+            super.onDetachedFromWindow();
+        }
+    }
+
+    /**
+     * Deterministic teardown, called from the ViewManager when React drops the
+     * view.  Both children are SurfaceViews, and a SurfaceView's layer is
+     * composited above the rest of the window's UI.  Detaching it is
+     * asynchronous (the layer is only dropped on the next window traversal), so
+     * the black video area could keep painting on top of the screen we just
+     * navigated to until the device was rotated.  Hiding the surfaces forces
+     * their layers to be destroyed synchronously.
+     */
+    public void destroy() {
+        destroyed = true;
+        releaseVideoSurfaces();
+        try {
+            removeAllViews();
+        } catch (Throwable t) {
+            FrameGenLog.w(TAG, "removeAllViews failed", t);
+        }
+    }
+
+    private void releaseVideoSurfaces() {
+        try {
+            // GONE (not INVISIBLE) so the SurfaceView gives its layer back
+            // immediately instead of staying in the window's surface tree.
+            inputRenderer.setVisibility(GONE);
+            outputDisplayView.setVisibility(GONE);
+        } catch (Throwable ignored) {
+            // View already detached from the window.
+        }
         try {
             removeRendererFromVideoTrack();
             releaseInputReader();
+            detachOutputSurface();
             teardownLsfg();
             stopFramegenDisplayMonitor();
             outputDisplayView.onPause();
-        } finally {
-            super.onDetachedFromWindow();
+        } catch (Throwable t) {
+            FrameGenLog.w(TAG, "releaseVideoSurfaces failed", t);
         }
     }
 
@@ -242,6 +288,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        if (destroyed) {
+            return;
+        }
         int height = b - t;
         int width = r - l;
         int childLeft = 0;
@@ -1135,6 +1184,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     @SuppressLint("WrongCall")
     private void requestRendererLayout() {
+        // Never reposition the child SurfaceViews once this view is detached or
+        // dropped: laying a SurfaceView out after its surface is gone is what
+        // leaves the stale black layer behind.
+        if (destroyed || !ViewCompat.isAttachedToWindow(this)) {
+            return;
+        }
         inputRenderer.requestLayout();
         outputDisplayView.requestLayout();
         if (!ViewCompat.isInLayout(this)) {

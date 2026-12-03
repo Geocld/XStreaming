@@ -21,7 +21,7 @@ import HomeItem from '../components/HomeItem';
 import GamepadFooterHints, {
   GamepadHintItem,
 } from '../components/GamepadFooterHints';
-import {enableSystemRotationSuggestions} from '../utils/orientation';
+import {releaseStreamOrientation} from '../utils/orientation';
 import {getSettings, saveSettings} from '../store/settingStore';
 
 import Authentication from '../Authentication';
@@ -136,7 +136,7 @@ function HomeScreen({navigation, route}) {
   React.useEffect(() => {
     _isFocused.current = isFocused;
     if (isFocused) {
-      enableSystemRotationSuggestions();
+      releaseStreamOrientation();
     }
   }, [isFocused]);
 

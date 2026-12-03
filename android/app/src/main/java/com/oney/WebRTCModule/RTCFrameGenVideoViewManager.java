@@ -17,6 +17,16 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         return new RTCFrameGenVideoView(context);
     }
 
+    @Override
+    public void onDropViewInstance(RTCFrameGenVideoView view) {
+        // Release the video surfaces eagerly instead of waiting for the window
+        // traversal that detaches the SurfaceView layers; otherwise a black
+        // rectangle from the last video area can stay painted on top of the UI
+        // after the stream screen is popped.
+        view.destroy();
+        super.onDropViewInstance(view);
+    }
+
     @ReactProp(name = "mirror")
     public void setMirror(RTCFrameGenVideoView view, boolean mirror) {
         view.setMirror(mirror);

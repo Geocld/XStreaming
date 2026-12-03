@@ -1,5 +1,8 @@
 import React from 'react';
-import Orientation from 'react-native-orientation-locker';
+import {
+  applyStreamOrientation,
+  releaseStreamOrientation,
+} from '../utils/orientation';
 import {
   SafeAreaView,
   StyleSheet,
@@ -78,7 +81,7 @@ function CustomGamepadScreen({navigation, route}) {
 
     // console.log('_settings:', _settings);
     FullScreenManager.immersiveModeOn();
-    Orientation.lockToLandscape();
+    applyStreamOrientation(false);
     const timer = setTimeout(() => {
       const {width, height} = Dimensions.get('window');
 
@@ -237,7 +240,7 @@ function CustomGamepadScreen({navigation, route}) {
     });
 
     return () => {
-      Orientation.unlockAllOrientations();
+      releaseStreamOrientation();
       FullScreenManager.immersiveModeOff();
     };
   }, [navigation, route.params?.name]);

@@ -23,7 +23,10 @@ import {
   TextInput,
 } from 'react-native-paper';
 import {WebView} from 'react-native-webview';
-import Orientation from 'react-native-orientation-locker';
+import {
+  applyStreamOrientation,
+  releaseStreamOrientation,
+} from '../utils/orientation';
 import RNRestart from 'react-native-restart';
 import Spinner from '../components/Spinner';
 import XcloudApi from '../xCloud';
@@ -338,7 +341,7 @@ function StreamScreen({navigation, route}: any) {
   React.useEffect(() => {
     let layoutTimer: any = null;
     const lockTimer = setTimeout(() => {
-      Orientation.lockToLandscape();
+      applyStreamOrientation(false);
 
       layoutTimer = setTimeout(() => {
         const {height: dHeight} = Dimensions.get('window');
@@ -351,7 +354,7 @@ function StreamScreen({navigation, route}: any) {
       if (layoutTimer) {
         clearTimeout(layoutTimer);
       }
-      Orientation.unlockAllOrientations();
+      releaseStreamOrientation();
     };
   }, [route.params?.sessionId, route.params?.streamType]);
 
@@ -533,7 +536,7 @@ function StreamScreen({navigation, route}: any) {
           );
           macroSequenceTimersRef.current = [];
         } else {
-          Orientation.lockToLandscape();
+          applyStreamOrientation(false);
           if (
             _settings.show_performance &&
             _settings.gamepad_kernal === 'Web'
@@ -860,7 +863,7 @@ function StreamScreen({navigation, route}: any) {
             _streamApi.stopStream().then(() => {
               setTimeout(() => {
                 setIsExiting(false);
-                Orientation.unlockAllOrientations();
+                releaseStreamOrientation();
                 FullScreenManager.immersiveModeOff();
                 const currentSettings = getSettings();
                 const isShowReport =
@@ -877,7 +880,7 @@ function StreamScreen({navigation, route}: any) {
               }, 2000);
             });
           } else {
-            Orientation.unlockAllOrientations();
+            releaseStreamOrientation();
             FullScreenManager.immersiveModeOff();
             const currentSettings = getSettings();
             const isShowReport =
@@ -1014,7 +1017,7 @@ function StreamScreen({navigation, route}: any) {
       clearTimeout(playtimeReminderTimerRef.current);
     }
     setIsExiting(true);
-    Orientation.unlockAllOrientations();
+    releaseStreamOrientation();
     clearActiveStreamStartTime(route.params?.sessionId);
     streamApi.stopStream().then(() => {
       if (needPoweroff) {
@@ -1168,7 +1171,7 @@ function StreamScreen({navigation, route}: any) {
                   if (isExiting) {
                     return;
                   }
-                  Orientation.unlockAllOrientations();
+                  releaseStreamOrientation();
                   const dest =
                     route.params?.streamType === 'cloud' ? 'Cloud' : 'Home';
                   navigation.navigate(dest);
