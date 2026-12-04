@@ -449,6 +449,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     public void setVideoFps(int fps) {
         if (fps > 0) {
             videoFps = fps;
+
             // Only drop frames in the explicit 30fps input mode. 60 (default)
             // keeps the original pass-through behavior.
             dropAlternateFrames = fps == 30;

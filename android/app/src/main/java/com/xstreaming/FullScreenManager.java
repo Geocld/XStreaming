@@ -142,9 +142,9 @@ public class FullScreenManager extends ReactContextBaseJavaModule {
     private static ContentObserver sAutoRotateObserver = null;
 
     /**
-     * mode: "landscape" | "portrait"  -> entering / resuming a stream
-     *       "release"   | "unlocked"  -> no stream active any more
-     *       "sync"                    -> re-apply without changing the state
+     * mode: "landscape" | "portrait" -> entering / resuming a stream
+     *       "release"                -> no stream active any more
+     *       anything else            -> re-apply without changing the state
      *
      * All modes go through applyGlobalOrientation(), the single decision point:
      *   auto-rotate ON  -> USER (home) or SENSOR_<axis> (stream)
@@ -174,7 +174,7 @@ public class FullScreenManager extends ReactContextBaseJavaModule {
                     return;
                 }
             }
-        } else if ("release".equals(mode) || "unlocked".equals(mode)) {
+        } else if ("release".equals(mode)) {
             // Leaving a stream used to unlock to USER, which snapped a
             // 180-degree-locked picture back upright; re-entering then locked
             // it upright again. Only the axis is cleared here.

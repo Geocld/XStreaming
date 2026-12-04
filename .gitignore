@@ -35,6 +35,7 @@ local.properties
 !debug.keystore
 
 skills/
+.workbuddy/
 
 # node.js
 #

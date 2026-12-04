@@ -20,8 +20,6 @@ import Spinner from '../components/Spinner';
 import {
   applyStreamOrientation,
   releaseStreamOrientation,
-  getCurrentScreenOrientation,
-  type ScreenOrientation,
 } from '../utils/orientation';
 import {useSelector} from 'react-redux';
 import XcloudApi from '../xCloud';
@@ -509,8 +507,6 @@ export function NativeStreamScreenBase({
   const supportedSystemUis = React.useMemo(() => [10, 19], []);
   const orientationLockTimer = React.useRef<any>(null);
   const orientationLayoutTimer = React.useRef<any>(null);
-  const returnOrientationRef = React.useRef<ScreenOrientation | null>(null);
-  const shouldRestoreOrientationRef = React.useRef(false);
 
   const isTriggerWork = React.useRef(false);
 
@@ -559,16 +555,6 @@ export function NativeStreamScreenBase({
   }, []);
 
   React.useEffect(() => {
-    let isActive = true;
-    shouldRestoreOrientationRef.current = false;
-    returnOrientationRef.current = null;
-
-    getCurrentScreenOrientation().then(orientation => {
-      if (isActive) {
-        returnOrientationRef.current = orientation;
-      }
-    });
-
     orientationLockTimer.current = setTimeout(() => {
       // FullScreenManager reads the system auto-rotate switch and decides
       // whether 180-degree flips are allowed. No JS device-orientation
@@ -580,7 +566,6 @@ export function NativeStreamScreenBase({
     }, 500);
 
     return () => {
-      isActive = false;
       clearOrientationTimers();
 
       // Report that the stream is no longer active. The native side keeps the
@@ -588,7 +573,6 @@ export function NativeStreamScreenBase({
       // resetting it, so re-entering a stream or opening a dialog cannot snap
       // the picture back upright.
       releaseStreamOrientation();
-      shouldRestoreOrientationRef.current = false;
     };
   }, [
     clearOrientationTimers,
@@ -597,9 +581,11 @@ export function NativeStreamScreenBase({
     route.params?.streamType,
   ]);
 
+  // Cancel the pending 500ms orientation lock on exit so it cannot re-lock
+  // the screen after navigation. The native side owns the direction state, so
+  // there is nothing to restore on the JS side anymore.
   const markOrientationForRestore = React.useCallback(() => {
     clearOrientationTimers();
-    shouldRestoreOrientationRef.current = true;
   }, [clearOrientationTimers]);
 
   const restorePreviousOrientation = React.useCallback(() => {
