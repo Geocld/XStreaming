@@ -78,7 +78,7 @@ type PendingTransaction = {
 
 const HANDSHAKE_VERSION = 'messageV1';
 const SYSTEM_UI_SCOPE = '/streaming/systemUi/messages/';
-const DEFAULT_SUPPORTED_SYSTEM_UIS = [10, 19, 31, 27, 32, -44, 40, 41, -43];
+const DEFAULT_SUPPORTED_SYSTEM_UIS = [10, 19, 31, 27, 32, 42, -44, 40, 41, -43];
 
 export default class MessageChannel extends BaseChannel {
   _handshakeReady = false;

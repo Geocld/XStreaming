@@ -1,5 +1,9 @@
 import NetInfo from '@react-native-community/netinfo';
 import {getXcloudData} from '../store/xcloudStore';
+import {
+  formatRemainingPlaytimeShort,
+  getServerCloudPlaytimeSnapshot,
+} from './xcloud';
 
 export type SessionReportData = {
   gameTitle: string;
@@ -32,6 +36,9 @@ export type SessionReportData = {
   totalUploadBytes: number;
   totalDownloadFormatted: string;
   totalUploadFormatted: string;
+  cloudTier?: string;
+  cloudQuotaSummary?: string;
+  cloudQuotaExhausted?: boolean;
 };
 
 export interface SessionStatsSample {
@@ -105,6 +112,8 @@ class SessionStatsTracker {
   private _networkInfo: string = 'Wi-Fi';
   private _networkType: string = 'Wi-Fi (5 GHz)';
   private _networkSpeed: string = '';
+  private _streamType: string = '';
+  private _accountTier: string = '';
 
   private _rttSamples: number[] = [];
   private _bitrateSamples: number[] = [];
@@ -123,6 +132,7 @@ class SessionStatsTracker {
     gamePoster?: string;
     sessionId?: string;
     streamType?: string;
+    accountTier?: string;
     codec?: string;
     resolution?: string;
     sessionStartTime?: number;
@@ -131,6 +141,8 @@ class SessionStatsTracker {
       this._sessionStartTime =
         params?.sessionStartTime || this._sessionStartTime || Date.now();
       this._isActive = true;
+      this._streamType = params?.streamType || '';
+      this._accountTier = params?.accountTier || '';
       this._gameTitle = params?.gameTitle || 'Xbox Cloud Gaming';
       this._codec = params?.codec ? params.codec.toUpperCase() : 'H.264';
       this._resolution = params?.resolution || '1920x1080';
@@ -373,6 +385,35 @@ class SessionStatsTracker {
       this._networkSpeed ||
       (bitratePeak > 0 ? `${Math.round(bitratePeak * 2.5)} Mbps` : '150 Mbps');
 
+    let cloudTier: string | undefined;
+    let cloudQuotaSummary: string | undefined;
+    let cloudQuotaExhausted: boolean | undefined;
+    if (this._streamType === 'cloud') {
+      try {
+        const snapshot = getServerCloudPlaytimeSnapshot();
+        if (snapshot) {
+          cloudTier = snapshot.tier;
+          cloudQuotaExhausted = snapshot.status === 'exhausted';
+          if (snapshot.status === 'unlimited') {
+            cloudQuotaSummary = `${snapshot.tier} · Unlimited`;
+          } else if (snapshot.status === 'remaining') {
+            const remainingStr = formatRemainingPlaytimeShort(
+              snapshot.totalRemainingSeconds,
+            );
+            cloudQuotaSummary = `${snapshot.tier} · ${remainingStr} Remaining`;
+          } else if (snapshot.status === 'exhausted') {
+            cloudQuotaSummary = `${snapshot.tier} · 0m`;
+          } else if (snapshot.status === 'ad_supported') {
+            const mins = Math.max(
+              1,
+              Math.round(snapshot.adSupportedRemainingSeconds / 60),
+            );
+            cloudQuotaSummary = `${snapshot.tier} · ${mins}m/session`;
+          }
+        }
+      } catch {}
+    }
+
     const report: SessionReportData = {
       gameTitle: this._gameTitle,
       gamePoster: this._gamePoster,
@@ -404,6 +445,9 @@ class SessionStatsTracker {
       totalUploadBytes,
       totalDownloadFormatted,
       totalUploadFormatted,
+      cloudTier,
+      cloudQuotaSummary,
+      cloudQuotaExhausted,
     };
 
     this._lastReport = report;

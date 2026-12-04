@@ -663,5 +663,36 @@ export default {
     'Direct Play': 'Play',
     Sort: 'Sort',
     Clear: 'Clear',
+    '{{hours}}h {{min}}m left': '{{hours}}h {{min}}m left',
+    'Cloud Playtime': 'Cloud Playtime',
+    'Monthly Limit': 'Monthly Limit',
+    Remaining: 'Remaining',
+    'Resets on {{date}}': 'Resets on {{date}}',
+    '30 min / session': '30 min / session',
+    'Add-on Playtime Packs': 'Add-on Playtime Packs',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      'Free cloud streaming is capped at 30 minutes per session.',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} Hours {{min}} Minutes',
+    '{{hours}} Hours': '{{hours}} Hours',
+    '{{min}} Minutes': '{{min}} Minutes',
+    Unlimited: 'Unlimited',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'Your Xbox account currently has unlimited ad-free cloud playtime.',
+    '*Game Pass cloud playtime will be used first.':
+      '*Game Pass cloud playtime will be used first.',
+    'Unable to load live cloud playtime from Xbox.':
+      'Unable to load live cloud playtime from Xbox.',
+    'Ad in progress': 'Ad in progress',
+    'Session ended': 'Session ended',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'Your cloud gaming session has ended because your playtime limit was reached.',
+    'Your session was disconnected because another session was started.':
+      'Your session was disconnected because another session was started.',
+    'Your session was disconnected due to inactivity.':
+      'Your session was disconnected due to inactivity.',
+    'You will be disconnected soon due to inactivity':
+      'You will be disconnected soon due to inactivity',
   },
 };

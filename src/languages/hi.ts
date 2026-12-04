@@ -523,5 +523,36 @@ export default {
     'Estimated wait: ~{{min}} min': 'अनुमानित प्रतीक्षा: ~{{min}} मिनट',
     'Estimated wait: < 1 min': 'अनुमानित प्रतीक्षा: < 1 मिनट',
     'No queue': 'कोई कतार नहीं',
+    '{{hours}}h {{min}}m left': '{{hours}}घं {{min}}मि शेष',
+    'Cloud Playtime': 'क्लाउड प्लेटाइम',
+    'Monthly Limit': 'मासिक सीमा',
+    Remaining: 'शेष',
+    'Resets on {{date}}': '{{date}} को रीसेट होगा',
+    '30 min / session': '30 मिनट / सत्र',
+    'Add-on Playtime Packs': 'अतिरिक्त प्लेटाइम पैक',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      'मासिक क्लाउड घंटे समाप्त हो गए हैं। रीसेट तक विज्ञापन-समर्थित 30-मिनट सत्र या प्लेटाइम पैक लागू होंगे।',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      'निःशुल्क क्लाउड स्ट्रीमिंग प्रति सत्र 30 मिनट तक सीमित है।',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} घंटे {{min}} मिनट',
+    '{{hours}} Hours': '{{hours}} घंटे',
+    '{{min}} Minutes': '{{min}} मिनट',
+    Unlimited: 'असीमित',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'आपके Xbox खाते में वर्तमान में असीमित विज्ञापन-मुक्त क्लाउड प्लेटाइम है।',
+    '*Game Pass cloud playtime will be used first.':
+      '*Game Pass क्लाउड प्लेटाइम का उपयोग पहले किया जाएगा।',
+    'Unable to load live cloud playtime from Xbox.':
+      'Xbox से लाइव क्लाउड प्लेटाइम लोड नहीं हो सका।',
+    'Ad in progress': 'विज्ञापन प्रगति पर है',
+    'Session ended': 'सत्र समाप्त हो गया',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'आपका क्लाउड गेमिंग सत्र समाप्त हो गया है क्योंकि आपकी प्लेटाइम सीमा पूरी हो गई है।',
+    'Your session was disconnected because another session was started.':
+      'आपका सत्र डिस्कनेक्ट हो गया क्योंकि एक अन्य सत्र शुरू किया गया था।',
+    'Your session was disconnected due to inactivity.':
+      'निष्क्रियता के कारण आपका सत्र डिस्कनेक्ट हो गया।',
+    'You will be disconnected soon due to inactivity':
+      'निष्क्रियता के कारण आप जल्द ही डिस्कनेक्ट हो जाएंगे',
   },
 };

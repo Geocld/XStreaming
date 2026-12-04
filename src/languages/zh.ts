@@ -606,5 +606,36 @@ export default {
     Done: '完成',
     'Direct Play': '游玩',
     Sort: '排序',
+    '{{hours}}h {{min}}m left': '还剩 {{hours}}小时{{min}}分钟',
+    'Cloud Playtime': '云游戏时长',
+    'Monthly Limit': '每月额度',
+    Remaining: '剩余时长',
+    'Resets on {{date}}': '{{date}} 重置',
+    '30 min / session': '30 分钟/次',
+    'Add-on Playtime Packs': '额外云游戏时长包',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      '本月云游戏额度已用尽。重置前可使用含广告的 30 分钟免费会话或额外时长包。',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      '免费云游戏单次限时 30 分钟。',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} 小时 {{min}} 分钟',
+    '{{hours}} Hours': '{{hours}} 小时',
+    '{{min}} Minutes': '{{min}} 分钟',
+    Unlimited: '无限制',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      '您的 Xbox 账号当前享有无限制无广告云游戏时长。',
+    '*Game Pass cloud playtime will be used first.':
+      '*将优先消耗 Game Pass 包含的云游戏时长。',
+    'Unable to load live cloud playtime from Xbox.':
+      '无法从 Xbox 获取实时云游戏时长数据。',
+    'Ad in progress': '广告播放中',
+    'Session ended': '会话已结束',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      '您的云游戏游玩时间已达上限，会话已结束。',
+    'Your session was disconnected because another session was started.':
+      '由于另一设备开始了新会话，当前会话已断开。',
+    'Your session was disconnected due to inactivity.':
+      '由于长时间无操作，当前会话已断开。',
+    'You will be disconnected soon due to inactivity':
+      '由于长时间无操作，您即将断开连接',
   },
 };

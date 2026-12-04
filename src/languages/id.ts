@@ -669,5 +669,36 @@ export default {
     'Direct Play': 'Mainkan',
     Sort: 'Sortir',
     Clear: 'Hapus',
+    '{{hours}}h {{min}}m left': 'sisa {{hours}}j {{min}}m',
+    'Cloud Playtime': 'Waktu Bermain Cloud',
+    'Monthly Limit': 'Batas Bulanan',
+    Remaining: 'Tersisa',
+    'Resets on {{date}}': 'Reset pada {{date}}',
+    '30 min / session': '30 mnt / sesi',
+    'Add-on Playtime Packs': 'Paket Tambahan Jam Cloud',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      'Kuota jam cloud bulanan habis. Sesi gratis 30 menit dengan iklan atau Paket Jam Cloud berlaku hingga reset.',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      'Streaming cloud gratis dibatasi 30 menit per sesi.',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} Jam {{min}} Menit',
+    '{{hours}} Hours': '{{hours}} Jam',
+    '{{min}} Minutes': '{{min}} Menit',
+    Unlimited: 'Tak Terbatas',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'Akun Xbox Anda saat ini memiliki waktu bermain cloud tanpa batas bebas iklan.',
+    '*Game Pass cloud playtime will be used first.':
+      '*Kuota jam cloud Game Pass akan digunakan terlebih dahulu.',
+    'Unable to load live cloud playtime from Xbox.':
+      'Tidak dapat memuat sisa waktu bermain cloud langsung dari Xbox.',
+    'Ad in progress': 'Iklan sedang berlangsung',
+    'Session ended': 'Sesi berakhir',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'Sesi cloud gaming Anda berakhir karena batas waktu bermain telah tercapai.',
+    'Your session was disconnected because another session was started.':
+      'Sesi Anda terputus karena sesi lain telah dimulai.',
+    'Your session was disconnected due to inactivity.':
+      'Sesi Anda terputus karena tidak ada aktivitas.',
+    'You will be disconnected soon due to inactivity':
+      'Anda akan segera terputus karena tidak ada aktivitas',
   },
 };

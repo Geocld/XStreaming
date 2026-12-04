@@ -504,5 +504,36 @@ export default {
     'Estimated wait: ~{{min}} min': '예상 대기 시간: ~{{min}}분',
     'Estimated wait: < 1 min': '예상 대기 시간: 1분 미만',
     'No queue': '대기열 없음',
+    '{{hours}}h {{min}}m left': '{{hours}}시간 {{min}}분 남음',
+    'Cloud Playtime': '클라우드 플레이 시간',
+    'Monthly Limit': '월간 한도',
+    Remaining: '남은 시간',
+    'Resets on {{date}}': '{{date}} 초기화',
+    '30 min / session': '30분 / 세션',
+    'Add-on Playtime Packs': '추가 플레이 시간 팩',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      '이번 달 클라우드 시간을 모두 사용했습니다. 초기화 전까지 광고 기반 30분 세션 또는 추가 시간 팩이 적용됩니다.',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      '무료 클라우드 스트리밍은 세션당 30분으로 제한됩니다.',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}}시간 {{min}}분',
+    '{{hours}} Hours': '{{hours}}시간',
+    '{{min}} Minutes': '{{min}}분',
+    Unlimited: '무제한',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      '현재 Xbox 계정에서 광고 없이 무제한 클라우드 플레이 시간을 이용할 수 있습니다.',
+    '*Game Pass cloud playtime will be used first.':
+      '*Game Pass 클라우드 플레이 시간이 먼저 차감됩니다.',
+    'Unable to load live cloud playtime from Xbox.':
+      'Xbox에서 실시간 클라우드 플레이 시간을 불러오지 못했습니다.',
+    'Ad in progress': '광고 재생 중',
+    'Session ended': '세션 종료',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      '플레이 시간 제한에 도달하여 클라우드 게이밍 세션이 종료되었습니다.',
+    'Your session was disconnected because another session was started.':
+      '다른 세션이 시작되어 연결이 해제되었습니다.',
+    'Your session was disconnected due to inactivity.':
+      '비활성 상태로 인해 연결이 해제되었습니다.',
+    'You will be disconnected soon due to inactivity':
+      '비활성 상태로 인해 곧 연결이 해제됩니다',
   },
 };

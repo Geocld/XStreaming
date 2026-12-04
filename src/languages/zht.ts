@@ -551,5 +551,36 @@ export default {
     'Estimated wait: ~{{min}} min': '預計等待: ~{{min}} 分鐘',
     'Estimated wait: < 1 min': '預計等待: < 1 分鐘',
     'No queue': '無需排隊',
+    '{{hours}}h {{min}}m left': '剩餘 {{hours}}小時{{min}}分鐘',
+    'Cloud Playtime': '雲端遊戲時長',
+    'Monthly Limit': '每月額度',
+    Remaining: '剩餘時長',
+    'Resets on {{date}}': '{{date}} 重置',
+    '30 min / session': '30 分鐘/次',
+    'Add-on Playtime Packs': '額外雲端遊戲時長包',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      '本月雲端遊戲額度已用盡。重置前可使用含廣告的 30 分鐘免費工作階段或額外時長包。',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      '免費雲端遊戲單次限時 30 分鐘。',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} 小時 {{min}} 分鐘',
+    '{{hours}} Hours': '{{hours}} 小時',
+    '{{min}} Minutes': '{{min}} 分鐘',
+    Unlimited: '無限制',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      '您的 Xbox 帳號目前享有無限無廣告雲端遊戲時長。',
+    '*Game Pass cloud playtime will be used first.':
+      '*將優先消耗 Game Pass 包含的雲端遊戲時長。',
+    'Unable to load live cloud playtime from Xbox.':
+      '無法從 Xbox 載入即時雲端遊戲時長資料。',
+    'Ad in progress': '廣告播放中',
+    'Session ended': '工作階段已結束',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      '您的雲端遊戲遊玩時間已達上限，工作階段已結束。',
+    'Your session was disconnected because another session was started.':
+      '由於另一裝置開始了新工作階段，目前工作階段已中斷連線。',
+    'Your session was disconnected due to inactivity.':
+      '由於長時間無操作，目前工作階段已中斷連線。',
+    'You will be disconnected soon due to inactivity':
+      '由於長時間無操作，您即將中斷連線',
   },
 };
