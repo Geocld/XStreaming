@@ -1001,6 +1001,10 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
   protected void onResume() {
     super.onResume();
 
+    // Keep the app-wide direction (possibly a frozen 180-degree reversed one)
+    // after a transient activity or dialog has been shown.
+    FullScreenManager.reapplyFrozenOrientation(this);
+
     if (inputManager != null) {
       inputManager.registerInputDeviceListener(this, null);
     }
@@ -1015,6 +1019,15 @@ public class MainActivity extends ReactActivity implements UsbDriverService.UsbD
       }
     }
     checkAndEmitGamepadConnection();
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    // Alerts, system dialogs and transient windows can make Android
+    // re-evaluate the activity orientation. Re-assert the app-wide lock both
+    // when a dialog takes focus and when it gives it back.
+    FullScreenManager.reapplyFrozenOrientation(this);
   }
 
   private void checkAndEmitGamepadConnection() {

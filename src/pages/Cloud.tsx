@@ -71,7 +71,7 @@ import {
   isxCloudDataValid,
 } from '../store/xcloudStore';
 import {getSettings, saveSettings} from '../store/settingStore';
-import {enableSystemRotationSuggestions} from '../utils/orientation';
+import {releaseStreamOrientation} from '../utils/orientation';
 import {getStreamToken, isStreamTokenValid} from '../store/streamTokenStore';
 import {getWebToken, isWebTokenValid} from '../store/webTokenStore';
 import {storage} from '../store/mmkv';
@@ -1209,7 +1209,7 @@ function CloudScreen({navigation, route}: any) {
 
   React.useEffect(() => {
     if (isFocused) {
-      enableSystemRotationSuggestions();
+      releaseStreamOrientation();
     }
   }, [isFocused]);
   const [previewFeaturesEnabled, setPreviewFeaturesEnabled] =
