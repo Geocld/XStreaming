@@ -10,7 +10,10 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import Orientation from 'react-native-orientation-locker';
+import {
+  applyStreamOrientation,
+  releaseStreamOrientation,
+} from '../utils/orientation';
 import {useSelector} from 'react-redux';
 import {useTranslation} from 'react-i18next';
 
@@ -380,7 +383,7 @@ function NanoStreamScreen({navigation, route}: any) {
     setLoading(true);
     setLoadingText(t('Disconnecting...'));
     viewRef.current?.stopSession?.();
-    Orientation.unlockAllOrientations();
+    releaseStreamOrientation();
     FullScreenManager?.immersiveModeOff?.();
     GamepadManager?.setCurrentScreen?.('');
     resumeGamepadNavigation();
@@ -1090,7 +1093,7 @@ function NanoStreamScreen({navigation, route}: any) {
       return () => {};
     }
 
-    Orientation.lockToLandscape();
+    applyStreamOrientation(false);
     FullScreenManager?.immersiveModeOn?.();
     GamepadManager?.setCurrentScreen?.('stream');
     suspendGamepadNavigation();
@@ -1125,7 +1128,7 @@ function NanoStreamScreen({navigation, route}: any) {
       clearTimeout(startTimer);
       clearTimeout(connectTimeout);
       viewRef.current?.stopSession?.();
-      Orientation.unlockAllOrientations();
+      releaseStreamOrientation();
       FullScreenManager?.immersiveModeOff?.();
       GamepadManager?.setCurrentScreen?.('');
       resumeGamepadNavigation();

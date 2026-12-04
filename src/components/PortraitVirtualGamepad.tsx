@@ -222,6 +222,12 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
   });
   const activeButtonsRef = React.useRef<Map<number, string>>(new Map());
   const activeSticksRef = React.useRef<Map<StickName, number>>(new Map());
+  // Parent callbacks are plain functions recreated on every parent render.
+  // Keep them in a ref so the release/cleanup logic below has a stable identity
+  // and never runs the unmount cleanup in the middle of a session (which used
+  // to zero both sticks on every parent re-render, e.g. the 1s perf HUD tick).
+  const handlersRef = React.useRef({onPressIn, onPressOut, onStickMove});
+  handlersRef.current = {onPressIn, onPressOut, onStickMove};
   const controls = React.useMemo(
     () => normalizeLayout(layout, size.width, size.height),
     [layout, size.height, size.width],
@@ -290,21 +296,30 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
 
   const resetStick = React.useCallback(
     (stick: StickName) => {
+      // Only release sticks that are actually held by a touch. Unconditionally
+      // emitting (0,0) would also clear the physical Bluetooth controller,
+      // which writes the very same gpState axes on the parent side.
+      if (!activeSticksRef.current.has(stick)) {
+        return;
+      }
       activeSticksRef.current.delete(stick);
       setStickVisual(stick, 0, 0);
-      onStickMove(stick, {x: 0, y: 0});
+      handlersRef.current.onStickMove(stick, {x: 0, y: 0});
     },
-    [onStickMove, setStickVisual],
+    [setStickVisual],
   );
 
   const releaseAllTouches = React.useCallback(() => {
     activeButtonsRef.current.forEach(name => {
-      onPressOut(name);
+      handlersRef.current.onPressOut(name);
     });
     activeButtonsRef.current.clear();
-    resetStick('left');
-    resetStick('right');
-  }, [onPressOut, resetStick]);
+    activeSticksRef.current.forEach((_identifier, stick) => {
+      setStickVisual(stick, 0, 0);
+      handlersRef.current.onStickMove(stick, {x: 0, y: 0});
+    });
+    activeSticksRef.current.clear();
+  }, [setStickVisual]);
 
   React.useEffect(() => {
     if (editing) {
@@ -312,6 +327,8 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
     }
   }, [editing, releaseAllTouches]);
 
+  // Cleanup runs only on real unmount now: releaseAllTouches has a stable
+  // identity, so parent re-renders no longer zero the sticks.
   React.useEffect(() => releaseAllTouches, [releaseAllTouches]);
 
   const updateStickFromTouch = React.useCallback(
@@ -324,9 +341,9 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
       const y = clamp((touch.locationY - centerY) / radius, -1, 1);
 
       setStickVisual(stick, x, y);
-      onStickMove(stick, {x, y});
+      handlersRef.current.onStickMove(stick, {x, y});
     },
-    [onStickMove, setStickVisual],
+    [setStickVisual],
   );
 
   const handleTouchStart = React.useCallback(
@@ -335,7 +352,7 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
         const button = findButtonAt(touch.locationX, touch.locationY);
         if (button) {
           activeButtonsRef.current.set(touch.identifier, button.name);
-          onPressIn(button.name);
+          handlersRef.current.onPressIn(button.name);
           return;
         }
 
@@ -352,7 +369,7 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
         updateStickFromTouch(stick, touch);
       });
     },
-    [findButtonAt, findStickAt, onPressIn, updateStickFromTouch],
+    [findButtonAt, findStickAt, updateStickFromTouch],
   );
 
   const handleTouchMove = React.useCallback(
@@ -380,7 +397,7 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
         const button = activeButtonsRef.current.get(touch.identifier);
         if (button) {
           activeButtonsRef.current.delete(touch.identifier);
-          onPressOut(button);
+          handlersRef.current.onPressOut(button);
         }
 
         activeSticksRef.current.forEach((identifier, stickName) => {
@@ -390,7 +407,7 @@ const PortraitVirtualGamepad: React.FC<Props> = ({
         });
       });
     },
-    [onPressOut, resetStick],
+    [resetStick],
   );
 
   const renderPlayControl = (item: PortraitGamepadControl) => {

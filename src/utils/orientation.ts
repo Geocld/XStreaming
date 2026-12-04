@@ -1,8 +1,27 @@
-import {Dimensions} from 'react-native';
+import {Dimensions, NativeModules} from 'react-native';
 import Orientation from 'react-native-orientation-locker';
 
-/** Let Android decide rotation and show its rotation suggestion when applicable. */
-export const enableSystemRotationSuggestions = () => {
+const FullScreenManager = NativeModules.FullScreenManager;
+
+/**
+ * Report that no stream is active. This deliberately does NOT reset the
+ * direction: the native side owns one process-wide orientation state, so a
+ * rotation frozen with the system auto-rotate switch OFF (including a
+ * 180-degree reversed one) survives leaving a stream, re-entering one,
+ * dialogs and page focus changes.
+ *
+ * With auto-rotate ON the native side hands rotation back to the system
+ * (SCREEN_ORIENTATION_USER); with it OFF the current direction is kept.
+ *
+ * orientation-locker's unlockAllOrientations() is only a fallback for builds
+ * without the native module - it applies SCREEN_ORIENTATION_SENSOR, which
+ * ignores the system switch.
+ */
+export const releaseStreamOrientation = () => {
+  if (FullScreenManager?.setStreamOrientation) {
+    FullScreenManager.setStreamOrientation('release');
+    return;
+  }
   Orientation.unlockAllOrientations();
 };
 
@@ -53,24 +72,23 @@ export const getCurrentScreenOrientation = (): Promise<ScreenOrientation> =>
     });
   });
 
-export const applyScreenOrientation = (
-  orientation: ScreenOrientation | null | undefined,
-) => {
-  switch (orientation) {
-    case 'PORTRAIT':
-      Orientation.lockToPortrait();
-      break;
-    case 'PORTRAIT-UPSIDEDOWN':
-      Orientation.lockToPortraitUpsideDown();
-      break;
-    case 'LANDSCAPE-LEFT':
-      Orientation.lockToLandscapeLeft();
-      break;
-    case 'LANDSCAPE-RIGHT':
-      Orientation.lockToLandscapeRight();
-      break;
-    default:
-      Orientation.unlockAllOrientations();
-      break;
+/**
+ * Entering / resuming a stream: only report which axis is needed. Whether
+ * 180-degree flips inside that axis are allowed is decided solely by the
+ * system "Auto-rotate screen" switch, read by FullScreenManager - there is no
+ * application-side toggle and no JS device-orientation listener hard-locking
+ * the activity (that path ignored the system switch entirely).
+ */
+export const applyStreamOrientation = (portraitMode: boolean) => {
+  if (FullScreenManager?.setStreamOrientation) {
+    FullScreenManager.setStreamOrientation(
+      portraitMode ? 'portrait' : 'landscape',
+    );
+    return;
+  }
+  if (portraitMode) {
+    Orientation.lockToPortrait();
+  } else {
+    Orientation.lockToLandscape();
   }
 };
