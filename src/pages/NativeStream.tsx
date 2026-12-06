@@ -95,8 +95,24 @@ const {
   PipManager,
   NativeInputDialog,
   FrameGenStatsModule,
+  FrameGenAssetModule,
   AudioHapticsModule,
 } = NativeModules;
+
+type FrameGenQuickMode = 'off' | '30' | '60';
+
+const getFrameGenQuickMode = (settings: {
+  smart_frame_generation?: boolean;
+  stream_fps?: number;
+}): FrameGenQuickMode => {
+  if (!settings.smart_frame_generation) {
+    return 'off';
+  }
+  return (settings.stream_fps || 60) <= 30 ? '30' : '60';
+};
+
+const nextFrameGenQuickMode = (mode: FrameGenQuickMode): FrameGenQuickMode =>
+  mode === 'off' ? '30' : mode === '30' ? '60' : 'off';
 
 let defaultMaping: any = GAMEPAD_MAPING;
 let triggerMax = 0.8;
@@ -310,6 +326,7 @@ export function NativeStreamScreenBase({
   const handleExitRef = React.useRef<(off?: boolean) => void | Promise<void>>(
     () => {},
   );
+  const openOptionsModalRef = React.useRef<() => void>(() => {});
 
   // webrtc
   const [webrtcClient, setWebrtcClient] = React.useState<any>(undefined);
@@ -3152,6 +3169,16 @@ export function NativeStreamScreenBase({
         title: t('Toggle Performance'),
         active: showPerformance,
       });
+      // Three-state frame-generation quick switch: off / 30fps / 60fps.
+      // Reuses the settings-page values so both stay in sync.
+      const frameGenMode = getFrameGenQuickMode(settings);
+      items.push({
+        id: 'toggleStreamInputFps',
+        title: `🎞️ ${t('StreamInputFpsTitle')}: ${
+          frameGenMode === 'off' ? t('Disable') : `${frameGenMode} FPS`
+        }`,
+        active: frameGenMode !== 'off',
+      });
       items.push({
         id: 'toggleVirtualGamepad',
         title: t('Toggle Virtual Gamepad'),
@@ -3232,6 +3259,40 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'toggleStreamInputFps': {
+        const nextMode = nextFrameGenQuickMode(getFrameGenQuickMode(settings));
+        // Match the settings page: do not enable frame generation without the
+        // imported DLL.
+        if (nextMode !== 'off') {
+          const dllImported =
+            typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
+              ? await FrameGenAssetModule.isLosslessDllImported().catch(
+                  () => false,
+                )
+              : undefined;
+          if (dllImported === false) {
+            ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
+            break;
+          }
+        }
+        const nextSettings = {
+          ...getSettings(),
+          smart_frame_generation: nextMode !== 'off',
+          stream_fps: nextMode === '30' ? 30 : 60,
+        };
+        saveSettings(nextSettings);
+        setSettings(nextSettings);
+        ToastAndroid.show(
+          `${t('StreamInputFpsTitle')}: ${
+            nextMode === 'off' ? t('Disable') : `${nextMode} FPS`
+          }`,
+          ToastAndroid.SHORT,
+        );
+        // The native dialog closes on selection; reopen it with the updated
+        // label so the mode can be cycled without opening the menu again.
+        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        break;
+      }
       case 'toggleVirtualGamepad':
         if (showVirtualGamepad) {
           clearMacroTimers();
@@ -3336,12 +3397,15 @@ export function NativeStreamScreenBase({
     route.params?.streamType,
     settings.enable_microphone,
     settings.power_on,
+    settings.smart_frame_generation,
+    settings.stream_fps,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
     isRecording,
     t,
   ]);
+  openOptionsModalRef.current = openOptionsModal;
 
   React.useEffect(() => {
     if (showModal) {
