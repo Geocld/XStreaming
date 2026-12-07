@@ -466,5 +466,36 @@ export default {
     'Estimated wait: ~{{min}} min': 'Espera estimada: ~{{min}} min',
     'Estimated wait: < 1 min': 'Espera estimada: < 1 min',
     'No queue': 'Sin cola',
+    '{{hours}}h {{min}}m left': 'Quedan {{hours}}h {{min}}m',
+    'Cloud Playtime': 'Tiempo en la nube',
+    'Monthly Limit': 'Límite mensual',
+    Remaining: 'Restante',
+    'Resets on {{date}}': 'Se reinicia el {{date}}',
+    '30 min / session': '30 min / sesión',
+    'Add-on Playtime Packs': 'Paquetes de horas adicionales',
+    'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.':
+      'Horas mensuales agotadas. Se aplican sesiones gratuitas de 30 min con anuncios o paquetes de horas hasta el reinicio.',
+    'Free cloud streaming is capped at 30 minutes per session.':
+      'La transmisión gratuita en la nube está limitada a 30 minutos por sesión.',
+    '{{hours}} Hours {{min}} Minutes': '{{hours}} Horas {{min}} Minutos',
+    '{{hours}} Hours': '{{hours}} Horas',
+    '{{min}} Minutes': '{{min}} Minutos',
+    Unlimited: 'Ilimitado',
+    'Your Xbox account currently has unlimited ad-free cloud playtime.':
+      'Tu cuenta de Xbox tiene actualmente tiempo ilimitado en la nube sin anuncios.',
+    '*Game Pass cloud playtime will be used first.':
+      '*El tiempo de Game Pass en la nube se usará primero.',
+    'Unable to load live cloud playtime from Xbox.':
+      'No se pudo cargar el tiempo en la nube en vivo desde Xbox.',
+    'Ad in progress': 'Anuncio en curso',
+    'Session ended': 'Sesión finalizada',
+    'Your cloud gaming session has ended because your playtime limit was reached.':
+      'Tu sesión de juego en la nube ha finalizado porque alcanzaste tu límite de tiempo.',
+    'Your session was disconnected because another session was started.':
+      'Tu sesión se desconectó porque se inició otra sesión.',
+    'Your session was disconnected due to inactivity.':
+      'Tu sesión se desconectó por inactividad.',
+    'You will be disconnected soon due to inactivity':
+      'Se desconectará pronto por inactividad',
   },
 };

@@ -22,20 +22,20 @@ import {
   IconButton,
   TextInput,
 } from 'react-native-paper';
-import {WebView} from 'react-native-webview';
+import { WebView } from 'react-native-webview';
 import Orientation from 'react-native-orientation-locker';
 import RNRestart from 'react-native-restart';
 import Spinner from '../components/Spinner';
 import XcloudApi from '../xCloud';
-import {useSelector} from 'react-redux';
-import {getSettings, saveSettings} from '../store/settingStore';
-import {saveSettings as saveGamepadLayout} from '../store/gamepadStore';
-import {getServerData} from '../store/serverStore';
-import {useTranslation} from 'react-i18next';
-import {debugFactory} from '../utils/debug';
-import {GAMEPAD_MAPING} from '../common';
+import { useSelector } from 'react-redux';
+import { getSettings, saveSettings } from '../store/settingStore';
+import { saveSettings as saveGamepadLayout } from '../store/gamepadStore';
+import { getServerData } from '../store/serverStore';
+import { useTranslation } from 'react-i18next';
+import { debugFactory } from '../utils/debug';
+import { GAMEPAD_MAPING } from '../common';
 import WebApi from '../web';
-import {XBOX_360_GAMEPAD_MAPING} from '../common/usbGamepadMaping';
+import { XBOX_360_GAMEPAD_MAPING } from '../common/usbGamepadMaping';
 import VirtualGamepad from '../components/VirtualGamepad';
 import CustomVirtualGamepad from '../components/CustomVirtualGamepad';
 import VirtualGamepadEditor, {
@@ -52,12 +52,17 @@ import {
   VIRTUAL_MACRO_BUTTON_NAME,
   DEFAULT_VIRTUAL_MACRO_SHORT_STEPS,
 } from '../utils/virtualMacro';
-import sessionStatsTracker, {formatDuration} from '../utils/sessionStatsTracker';
+import sessionStatsTracker, { formatDuration } from '../utils/sessionStatsTracker';
 import {
   getCloudSessionTimeLimitSeconds,
   getActiveStreamStartTime,
   saveActiveStreamStartTime,
   clearActiveStreamStartTime,
+  commitCloudPlaytimeDelta,
+  formatRemainingPlaytimeShort,
+  isFreeWithAdsTitle,
+  resolveEffectiveAccountTier,
+  getServerCloudPlaytimeSnapshot,
 } from '../utils/xcloud';
 import {
   suspendGamepadNavigation,
@@ -109,7 +114,7 @@ const gpState = {
   RightThumbYAxis: 0.0,
 };
 
-function StreamScreen({navigation, route}: any) {
+function StreamScreen({ navigation, route }: any) {
   if (route?.params?.params) {
     route = {
       ...route,
@@ -119,13 +124,15 @@ function StreamScreen({navigation, route}: any) {
       },
     };
   }
-  const {t} = useTranslation();
+  const { t } = useTranslation();
   const authentication = useSelector((state: any) => state.authentication);
   const streamingTokens = useSelector((state: any) => state.streamingTokens);
   const webToken = useSelector((state: any) => state.webToken);
 
   const [xHomeApi, setXHomeApi] = React.useState<any>(null);
   const [xCloudApi, setXCloudApi] = React.useState<any>(null);
+  const streamApi =
+    route.params?.streamType === 'cloud' ? xCloudApi : xHomeApi;
   const [settings, setSettings] = React.useState<any>({});
   const [isExiting, setIsExiting] = React.useState(false);
   const [showModal, setShowModal] = React.useState(false);
@@ -148,7 +155,7 @@ function StreamScreen({navigation, route}: any) {
   const [isRumbling, setIsRumbling] = React.useState(false);
   const isRumblingRef = React.useRef(false);
   const lastRumbleTime = React.useRef(0);
-  const lastRumbleValues = React.useRef({weak: 0, strong: 0, lt: 0, rt: 0});
+  const lastRumbleValues = React.useRef({ weak: 0, strong: 0, lt: 0, rt: 0 });
   const [editorProfile, setEditorProfile] = React.useState('');
   const [gamepadLayoutVersion, setGamepadLayoutVersion] = React.useState(0);
   const [openMicro, setOpenMicro] = React.useState(false);
@@ -165,8 +172,8 @@ function StreamScreen({navigation, route}: any) {
   const triggerEventListener = React.useRef<any>(undefined);
   const timer = React.useRef<any>(undefined);
   const isRightstickMoving = React.useRef(false);
-  const physicalRightStick = React.useRef({x: 0, y: 0});
-  const gyroStick = React.useRef({x: 0, y: 0});
+  const physicalRightStick = React.useRef({ x: 0, y: 0 });
+  const gyroStick = React.useRef({ x: 0, y: 0 });
   const isTriggerWork = React.useRef(false);
 
   const usbGpEventListener = React.useRef<any>(undefined);
@@ -186,10 +193,128 @@ function StreamScreen({navigation, route}: any) {
     );
   }, [route.params?.sessionId, route.params?.streamType]);
 
-  const sessionStartTimeRef = React.useRef(initialSessionStartTime);
+  const isFreeTierWithAds = React.useMemo(() => {
+    if (route.params?.streamType !== 'cloud') {
+      return false;
+    }
+    const resolvedTier = resolveEffectiveAccountTier(
+      route.params?.accountTier,
+    );
+    if (resolvedTier === 'Free') {
+      return true;
+    }
+    const rawTier = String(route.params?.accountTier || '').toLowerCase();
+    if (rawTier === 'free' || rawTier === 'essential') {
+      return true;
+    }
+    const snapshot = getServerCloudPlaytimeSnapshot();
+    if (
+      snapshot?.status === 'ad_supported' ||
+      snapshot?.status === 'exhausted'
+    ) {
+      return true;
+    }
+    return false;
+  }, [
+    route.params?.accountTier,
+    route.params?.streamType,
+  ]);
+
+  const sessionStartTimeRef = React.useRef(
+    isFreeTierWithAds ? 0 : initialSessionStartTime,
+  );
   const sessionLimitSecondsRef = React.useRef(0);
+  const lastCloudMeterCommitRef = React.useRef(0);
+
+  const isAdPlayingRef = React.useRef(isFreeTierWithAds);
+  const [isAdPlaying, setIsAdPlaying] = React.useState(isFreeTierWithAds);
+  const adSafetyTimerRef = React.useRef<any>(null);
+
+  const startSessionPlaytimeTracking = React.useCallback(
+    (serverLimitSeconds?: number) => {
+      if (adSafetyTimerRef.current) {
+        clearTimeout(adSafetyTimerRef.current);
+        adSafetyTimerRef.current = null;
+      }
+      isAdPlayingRef.current = false;
+      setIsAdPlaying(false);
+
+      if (!sessionStartTimeRef.current) {
+        sessionStartTimeRef.current = Date.now();
+      }
+
+      if (route.params?.streamType === 'cloud') {
+        if (!lastCloudMeterCommitRef.current) {
+          lastCloudMeterCommitRef.current = Date.now();
+        }
+        const serverLimit =
+          serverLimitSeconds ||
+          streamApi?.getSessionLimitInSeconds?.() ||
+          xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
+          0;
+        const currentElapsed =
+          sessionStartTimeRef.current > 0
+            ? Math.max(
+              0,
+              Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+            )
+            : 0;
+        const limit = getCloudSessionTimeLimitSeconds({
+          streamType: route.params?.streamType,
+          accountTier: route.params?.accountTier,
+          titleItem: route.params?.titleItem,
+          serverLimitSeconds: serverLimit,
+          elapsedSeconds: currentElapsed,
+        });
+        if (limit > 0) {
+          sessionLimitSecondsRef.current = limit;
+          saveActiveStreamStartTime(
+            route.params?.streamType,
+            route.params?.sessionId,
+            sessionStartTimeRef.current,
+            limit,
+          );
+        }
+      }
+    },
+    [
+      route.params?.accountTier,
+      route.params?.sessionId,
+      route.params?.streamType,
+      route.params?.titleItem,
+      streamApi,
+    ],
+  );
+
+  const flushCloudPlaytime = React.useCallback(
+    (force = false) => {
+      if (
+        route.params?.streamType !== 'cloud' ||
+        isAdPlayingRef.current ||
+        lastCloudMeterCommitRef.current <= 0
+      ) {
+        return;
+      }
+      const now = Date.now();
+      const deltaSeconds = Math.floor(
+        (now - lastCloudMeterCommitRef.current) / 1000,
+      );
+      if ((force && deltaSeconds >= 1) || deltaSeconds >= 30) {
+        lastCloudMeterCommitRef.current += deltaSeconds * 1000;
+        commitCloudPlaytimeDelta({
+          streamType: route.params?.streamType,
+          tier: route.params?.accountTier,
+          deltaSeconds,
+        });
+      }
+    },
+    [route.params?.accountTier, route.params?.streamType],
+  );
 
   const ensureSessionStartTime = React.useCallback(() => {
+    if (isAdPlayingRef.current) {
+      return 0;
+    }
     if (!sessionStartTimeRef.current) {
       const active = getActiveStreamStartTime(
         route.params?.streamType,
@@ -205,13 +330,14 @@ function StreamScreen({navigation, route}: any) {
     }
     return sessionStartTimeRef.current;
   }, [route.params?.sessionId, route.params?.streamType]);
+  const hasReminded60MinRef = React.useRef(false);
   const hasReminded15MinRef = React.useRef(false);
   const hasReminded5MinRef = React.useRef(false);
   const playtimeReminderTimerRef = React.useRef<any>(null);
   const [playtimeReminder, setPlaytimeReminder] = React.useState<{
     visible: boolean;
     minutes: number;
-  }>({visible: false, minutes: 0});
+  }>({ visible: false, minutes: 0 });
 
   const triggerPlaytimeReminder = React.useCallback(
     (minutes: number) => {
@@ -221,7 +347,7 @@ function StreamScreen({navigation, route}: any) {
       });
       try {
         Vibration.vibrate([0, 250, 150, 250]);
-      } catch {}
+      } catch { }
       try {
         GamepadManager.vibrate(
           400,
@@ -231,25 +357,31 @@ function StreamScreen({navigation, route}: any) {
           0.2,
           settings?.rumble_intensity || 3,
         );
-      } catch {}
+      } catch { }
       if (playtimeReminderTimerRef.current) {
         clearTimeout(playtimeReminderTimerRef.current);
       }
       playtimeReminderTimerRef.current = setTimeout(() => {
-        setPlaytimeReminder(prev => ({...prev, visible: false}));
+        setPlaytimeReminder(prev => ({ ...prev, visible: false }));
       }, 8500);
     },
     [settings?.rumble_intensity],
   );
 
   const sessionLimitSeconds = React.useMemo(() => {
+    const initialElapsed =
+      initialSessionStartTime > 0
+        ? Math.max(0, Math.floor((Date.now() - initialSessionStartTime) / 1000))
+        : 0;
     return getCloudSessionTimeLimitSeconds({
       streamType: route.params?.streamType,
       accountTier: route.params?.accountTier,
       titleItem: route.params?.titleItem,
       serverLimitSeconds: xCloudApiRef.current?.getSessionLimitInSeconds?.(),
+      elapsedSeconds: initialElapsed,
     });
   }, [
+    initialSessionStartTime,
     route.params?.streamType,
     route.params?.accountTier,
     route.params?.titleItem,
@@ -262,66 +394,86 @@ function StreamScreen({navigation, route}: any) {
   React.useEffect(() => {
     let interval: any = null;
     if (connectState === CONNECTED) {
-      ensureSessionStartTime();
-      if (
-        sessionLimitSecondsRef.current <= 0 &&
-        route.params?.streamType === 'cloud'
-      ) {
-        const serverLimit =
-          streamApi?.getSessionLimitInSeconds?.() ||
-          xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
-          0;
-        const limit = getCloudSessionTimeLimitSeconds({
-          streamType: route.params?.streamType,
-          accountTier: route.params?.accountTier,
-          titleItem: route.params?.titleItem,
-          serverLimitSeconds: serverLimit,
-        });
-        if (limit > 0) {
-          sessionLimitSecondsRef.current = limit;
-          saveActiveStreamStartTime(
-            route.params?.streamType,
-            route.params?.sessionId,
-            sessionStartTimeRef.current,
-            limit,
-          );
+      if (!isAdPlayingRef.current) {
+        startSessionPlaytimeTracking();
+      } else {
+        log.info(
+          'Connected on Free tier with ads. Waiting for ads to finish before counting playtime...',
+        );
+        if (adSafetyTimerRef.current) {
+          clearTimeout(adSafetyTimerRef.current);
         }
+        adSafetyTimerRef.current = setTimeout(() => {
+          if (isAdPlayingRef.current) {
+            log.info(
+              'Ad safety timeout reached (60s). Starting playtime tracking fallback.',
+            );
+            startSessionPlaytimeTracking();
+          }
+        }, 60 * 1000);
       }
       interval = setInterval(() => {
         const now = Date.now();
-        if (sessionStartTimeRef.current > 0) {
+        if (isAdPlayingRef.current) {
+          setPerformance(prev => {
+            const playtimeFormatted = t('Ad in progress');
+            if (!prev) {
+              return { playtimeFormatted };
+            }
+            return { ...prev, playtimeFormatted };
+          });
+        } else if (sessionStartTimeRef.current > 0) {
+          flushCloudPlaytime(false);
           const elapsed = Math.max(
             0,
             Math.floor((now - sessionStartTimeRef.current) / 1000),
           );
           const limit = sessionLimitSecondsRef.current;
           const playtimeStr = formatDuration(elapsed);
-          const playtimeFormatted =
-            limit > 0 ? `${playtimeStr} / ${formatDuration(limit)}` : playtimeStr;
+          let playtimeFormatted = playtimeStr;
+          if (limit > 3600) {
+            const remaining = Math.max(0, limit - elapsed);
+            playtimeFormatted = `${playtimeStr} · ${formatRemainingPlaytimeShort(
+              remaining,
+            )}`;
+          } else if (limit > 0) {
+            playtimeFormatted = `${playtimeStr} / ${formatDuration(limit)}`;
+          }
 
           setPerformance(prev => {
             if (!prev) {
-              return {playtimeFormatted};
+              return { playtimeFormatted };
             }
-            return {...prev, playtimeFormatted};
+            return { ...prev, playtimeFormatted };
           });
 
           if (limit > 0 && elapsed >= 30) {
             const remaining = limit - elapsed;
             if (
-              remaining <= 15 * 60 &&
-              remaining > 0 &&
-              !hasReminded15MinRef.current
-            ) {
-              hasReminded15MinRef.current = true;
-              triggerPlaytimeReminder(15);
-            } else if (
               remaining <= 5 * 60 &&
               remaining > 0 &&
               !hasReminded5MinRef.current
             ) {
               hasReminded5MinRef.current = true;
+              hasReminded15MinRef.current = true;
+              hasReminded60MinRef.current = true;
               triggerPlaytimeReminder(5);
+            } else if (
+              remaining <= 15 * 60 &&
+              remaining > 0 &&
+              !hasReminded15MinRef.current
+            ) {
+              hasReminded15MinRef.current = true;
+              hasReminded60MinRef.current = true;
+              triggerPlaytimeReminder(15);
+            } else if (
+              limit > 60 * 60 &&
+              remaining <= 60 * 60 &&
+              remaining > 0 &&
+              !hasReminded60MinRef.current
+            ) {
+              hasReminded60MinRef.current = true;
+              triggerPlaytimeReminder(60);
             }
           }
         }
@@ -329,11 +481,22 @@ function StreamScreen({navigation, route}: any) {
     }
 
     return () => {
+      flushCloudPlaytime(true);
       if (interval) {
         clearInterval(interval);
       }
+      if (adSafetyTimerRef.current) {
+        clearTimeout(adSafetyTimerRef.current);
+        adSafetyTimerRef.current = null;
+      }
     };
-  }, [connectState, triggerPlaytimeReminder]);
+  }, [
+    connectState,
+    flushCloudPlaytime,
+    startSessionPlaytimeTracking,
+    t,
+    triggerPlaytimeReminder,
+  ]);
 
   React.useEffect(() => {
     let layoutTimer: any = null;
@@ -341,7 +504,7 @@ function StreamScreen({navigation, route}: any) {
       Orientation.lockToLandscape();
 
       layoutTimer = setTimeout(() => {
-        const {height: dHeight} = Dimensions.get('window');
+        const { height: dHeight } = Dimensions.get('window');
         setModalMaxHeight(dHeight - 50);
       }, 100);
     }, 500);
@@ -509,7 +672,7 @@ function StreamScreen({navigation, route}: any) {
             if (enteredPip) {
               return;
             }
-          } catch (error) {}
+          } catch (error) { }
         }
       },
     );
@@ -612,7 +775,7 @@ function StreamScreen({navigation, route}: any) {
             !!_settings.short_trigger,
             false,
           ),
-        ).catch(() => {});
+        ).catch(() => { });
       }
       gpDownEventListener.current = eventEmitter.addListener(
         'onGamepadKeyDown',
@@ -674,8 +837,8 @@ function StreamScreen({navigation, route}: any) {
           const pressedKeys = Array.isArray(event.dpadIdxList)
             ? event.dpadIdxList
             : event.dpadIdx >= 0
-            ? [event.dpadIdx]
-            : [];
+              ? [event.dpadIdx]
+              : [];
           syncDpadState(pressedKeys);
         },
       );
@@ -696,7 +859,7 @@ function StreamScreen({navigation, route}: any) {
 
           const normRx = normaliseAxis(event.rightStickX);
           const normRy = normaliseAxis(event.rightStickY);
-          physicalRightStick.current = {x: normRx, y: normRy};
+          physicalRightStick.current = { x: normRx, y: normRy };
 
           if (Math.abs(normRx) > 0.05 || Math.abs(normRy) > 0.05) {
             isRightstickMoving.current = true;
@@ -771,7 +934,7 @@ function StreamScreen({navigation, route}: any) {
       sensorEventListener.current = eventEmitter.addListener(
         'SensorData',
         params => {
-          const {x, y} = params;
+          const { x, y } = params;
 
           let stickX = x / 32767;
           let stickY = y / 32767;
@@ -825,7 +988,7 @@ function StreamScreen({navigation, route}: any) {
               y: Number((stickY * scaleY).toFixed(3)),
             };
           } else {
-            gyroStick.current = {x: 0, y: 0};
+            gyroStick.current = { x: 0, y: 0 };
           }
 
           const baseStickX = physicalRightStick.current.x;
@@ -872,7 +1035,7 @@ function StreamScreen({navigation, route}: any) {
                   route.params?.streamType === 'cloud' ? 'Cloud' : 'Home';
                 navigation.navigate({
                   name: dest,
-                  params: {needRefresh: true, sessionReport},
+                  params: { needRefresh: true, sessionReport },
                 });
               }, 2000);
             });
@@ -889,7 +1052,7 @@ function StreamScreen({navigation, route}: any) {
               route.params?.streamType === 'cloud' ? 'Cloud' : 'Home';
             navigation.navigate({
               name: dest,
-              params: {needRefresh: true, sessionReport},
+              params: { needRefresh: true, sessionReport },
             });
           }
         }
@@ -981,8 +1144,6 @@ function StreamScreen({navigation, route}: any) {
     authentication,
   ]);
 
-  const streamApi = route.params?.streamType === 'cloud' ? xCloudApi : xHomeApi;
-
   const uri = 'file:///android_asset/stream/index.html';
 
   const handlePowerOff = async () => {
@@ -1002,7 +1163,7 @@ function StreamScreen({navigation, route}: any) {
       await webApi.sendText(route.params?.sessionId, text);
       setMessage('');
       ToastAndroid.show(t('Sended'), ToastAndroid.SHORT);
-    } catch (e) {}
+    } catch (e) { }
     setMessageSending(false);
   };
 
@@ -1010,6 +1171,12 @@ function StreamScreen({navigation, route}: any) {
     if (isExiting) {
       return;
     }
+    if (adSafetyTimerRef.current) {
+      clearTimeout(adSafetyTimerRef.current);
+      adSafetyTimerRef.current = null;
+    }
+    flushCloudPlaytime(true);
+    lastCloudMeterCommitRef.current = 0;
     if (playtimeReminderTimerRef.current) {
       clearTimeout(playtimeReminderTimerRef.current);
     }
@@ -1032,7 +1199,7 @@ function StreamScreen({navigation, route}: any) {
         const dest = route.params?.streamType === 'cloud' ? 'Cloud' : 'Home';
         navigation.navigate({
           name: dest,
-          params: {needRefresh: true, sessionReport},
+          params: { needRefresh: true, sessionReport },
         });
       }, 500);
     });
@@ -1061,12 +1228,12 @@ function StreamScreen({navigation, route}: any) {
   const postData2Webview = (type, value) => {
     webviewRef.current &&
       // @ts-ignore
-      webviewRef.current.postMessage(JSON.stringify({type, value}));
+      webviewRef.current.postMessage(JSON.stringify({ type, value }));
   };
 
   const handleWebviewMessage = event => {
     const data = JSON.parse(event.nativeEvent.data);
-    const {type, message} = data;
+    const { type, message } = data;
     if (type === 'other') {
       Alert.alert(message);
     }
@@ -1085,17 +1252,17 @@ function StreamScreen({navigation, route}: any) {
           ) {
             if (info.estimatedWaitInSeconds > 60) {
               const minutes = Math.ceil(info.estimatedWaitInSeconds / 60);
-              let msg = t('In queue: ~{{min}} min wait', {min: minutes});
+              let msg = t('In queue: ~{{min}} min wait', { min: minutes });
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
               }
               setLoadingText(msg);
             } else {
               let msg = t('In queue: less than a minute...');
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
               }
               setLoadingText(msg);
             }
@@ -1103,7 +1270,7 @@ function StreamScreen({navigation, route}: any) {
             let msg = t('In queue, waiting for available server...');
             if (info.position) {
               msg +=
-                '\n' + t('Position in queue: {{pos}}', {pos: info.position});
+                '\n' + t('Position in queue: {{pos}}', { pos: info.position });
             }
             setLoadingText(msg);
           }
@@ -1150,13 +1317,11 @@ function StreamScreen({navigation, route}: any) {
                     ? t('noAllow')
                     : t('homeNoAllow');
                 msg =
-                  `[StartSession](${
-                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + error;
               } else {
                 msg =
-                  `[StartSession](${
-                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + e;
               }
             }
@@ -1227,6 +1392,24 @@ function StreamScreen({navigation, route}: any) {
         .sendKeepalive()
         .then(result => {
           log.info('StartStream keepalive:', JSON.stringify(result));
+          if (result?.reason === 'KickForOutOfStreamingTime') {
+            Alert.alert(
+              t('Session ended'),
+              t(
+                'Your cloud gaming session has ended because your playtime limit was reached.',
+              ),
+              [
+                {
+                  text: t('Confirm'),
+                  style: 'default',
+                  onPress: () => {
+                    handleExit();
+                  },
+                },
+              ],
+              { cancelable: false },
+            );
+          }
         })
         .catch(error => {
           log.error(
@@ -1236,18 +1419,39 @@ function StreamScreen({navigation, route}: any) {
         });
     }
     if (type === 'streamingClosed') {
-      Alert.alert(t('Warning'), 'Streaming is closed.', [
-        {
-          text: t('Confirm'),
-          style: 'default',
-          onPress: () => {
-            handleExit();
+      const elapsed =
+        sessionStartTimeRef.current > 0
+          ? Math.floor((Date.now() - sessionStartTimeRef.current) / 1000)
+          : 0;
+      const isOutOfPlaytime =
+        route.params?.streamType === 'cloud' &&
+        !isAdPlayingRef.current &&
+        sessionLimitSecondsRef.current > 0 &&
+        elapsed >= sessionLimitSecondsRef.current - 15;
+      Alert.alert(
+        isOutOfPlaytime ? t('Session ended') : t('Warning'),
+        isOutOfPlaytime
+          ? t(
+              'Your cloud gaming session has ended because your playtime limit was reached.',
+            )
+          : t('Streaming is closed'),
+        [
+          {
+            text: t('Confirm'),
+            style: 'default',
+            onPress: () => {
+              handleExit();
+            },
           },
-        },
-      ]);
+        ],
+        { cancelable: false },
+      );
     }
     if (type === 'deviceVibration') {
-      const {rumbleData} = message;
+      if (isAdPlayingRef.current) {
+        startSessionPlaytimeTracking();
+      }
+      const { rumbleData } = message;
       if (rumbleData.strongMagnitude === 0 || rumbleData.weakMagnitude === 0) {
         Vibration.cancel();
       } else {
@@ -1255,7 +1459,10 @@ function StreamScreen({navigation, route}: any) {
       }
     }
     if (type === 'nativeVibration') {
-      const {rumbleData} = message;
+      if (isAdPlayingRef.current) {
+        startSessionPlaytimeTracking();
+      }
+      const { rumbleData } = message;
 
       const isUsbMode = route.params?.isUsbMode || false;
       if (isUsbMode) {
@@ -1352,7 +1559,7 @@ function StreamScreen({navigation, route}: any) {
           }
           isRumblingRef.current = false;
           setIsRumbling(false);
-          lastRumbleValues.current = {weak: 0, strong: 0, lt: 0, rt: 0};
+          lastRumbleValues.current = { weak: 0, strong: 0, lt: 0, rt: 0 };
           GamepadManager.vibrate(0, 0, 0, 0, 0, settings.rumble_intensity || 3);
           return;
         }
@@ -1419,8 +1626,16 @@ function StreamScreen({navigation, route}: any) {
         );
         const limit = sessionLimitSecondsRef.current;
         const playtimeStr = formatDuration(elapsed);
-        perf.playtimeFormatted =
-          limit > 0 ? `${playtimeStr} / ${formatDuration(limit)}` : playtimeStr;
+        if (limit > 3600) {
+          const remaining = Math.max(0, limit - elapsed);
+          perf.playtimeFormatted = `${playtimeStr} · ${formatRemainingPlaytimeShort(
+            remaining,
+          )}`;
+        } else if (limit > 0) {
+          perf.playtimeFormatted = `${playtimeStr} / ${formatDuration(limit)}`;
+        } else {
+          perf.playtimeFormatted = playtimeStr;
+        }
       }
       if (showPerformance) {
         setPerformance(perf);
@@ -1476,8 +1691,8 @@ function StreamScreen({navigation, route}: any) {
             gamePoster = rawPoster.startsWith('http')
               ? rawPoster
               : rawPoster.startsWith('//')
-              ? `https:${rawPoster}`
-              : `https://${rawPoster}`;
+                ? `https:${rawPoster}`
+                : `https://${rawPoster}`;
           }
 
           sessionStatsTracker.startSession({
@@ -1485,13 +1700,14 @@ function StreamScreen({navigation, route}: any) {
             gamePoster,
             sessionId: route.params?.sessionId,
             streamType: route.params?.streamType,
+            accountTier: route.params?.accountTier,
             codec: settings?.codec,
             resolution:
               settings?.resolution === 1081
                 ? '1440p'
                 : settings?.resolution
-                ? `${settings.resolution}p`
-                : undefined,
+                  ? `${settings.resolution}p`
+                  : undefined,
           });
 
           ToastAndroid.show(t('Connected'), ToastAndroid.SHORT);
@@ -1703,7 +1919,7 @@ function StreamScreen({navigation, route}: any) {
     }
   };
 
-  const handleMacroPressOut = () => {};
+  const handleMacroPressOut = () => { };
 
   // Virtual gamepad press
   const handleButtonPressIn = name => {
@@ -1766,7 +1982,7 @@ function StreamScreen({navigation, route}: any) {
     if (id === 'right') {
       const vx = Number(leveledX);
       const vy = Number(-leveledY);
-      physicalRightStick.current = {x: vx, y: vy};
+      physicalRightStick.current = { x: vx, y: vy };
       if (Math.abs(vx) > 0.05 || Math.abs(vy) > 0.05) {
         isRightstickMoving.current = true;
       } else {
@@ -1864,7 +2080,7 @@ function StreamScreen({navigation, route}: any) {
       settings.custom_virtual_gamepad = profileName;
     }
     saveSettings(settings);
-    setSettings({...settings});
+    setSettings({ ...settings });
     setGamepadLayoutVersion(prev => prev + 1);
     setShowVirtualGamepad(true);
     setShowGamepadEditor(false);
@@ -1915,9 +2131,18 @@ function StreamScreen({navigation, route}: any) {
     const limit = sessionLimitSecondsRef.current;
     if (limit > 0) {
       const remaining = Math.max(0, limit - elapsed);
-      playtimeDescription = `${playtimeStr} / ${formatDuration(
-        limit,
-      )} (${t('{{min}} min left', {min: Math.ceil(remaining / 60)})})`;
+      const remMin = Math.max(0, Math.ceil(remaining / 60));
+      const leftLabel =
+        remMin >= 60
+          ? t('{{hours}}h {{min}}m left', {
+            hours: Math.floor(remMin / 60),
+            min: remMin % 60,
+          })
+          : t('{{min}} min left', { min: Math.max(1, remMin) });
+      playtimeDescription =
+        limit > 3600
+          ? `${playtimeStr} (${leftLabel})`
+          : `${playtimeStr} / ${formatDuration(limit)} (${leftLabel})`;
     } else {
       playtimeDescription = playtimeStr;
     }
@@ -1936,7 +2161,7 @@ function StreamScreen({navigation, route}: any) {
               <Text style={styles.playtimeReminderMessage}>
                 {t(
                   '{{min}} minutes remaining in this session. Save your progress soon!',
-                  {min: playtimeReminder.minutes},
+                  { min: playtimeReminder.minutes },
                 )}
               </Text>
             </View>
@@ -1945,7 +2170,7 @@ function StreamScreen({navigation, route}: any) {
               size={18}
               iconColor="#fff"
               onPress={() =>
-                setPlaytimeReminder(prev => ({...prev, visible: false}))
+                setPlaytimeReminder(prev => ({ ...prev, visible: false }))
               }
             />
           </View>
@@ -2033,7 +2258,7 @@ function StreamScreen({navigation, route}: any) {
               <Button
                 mode="contained"
                 loading={messageSending}
-                style={{marginTop: 10}}
+                style={{ marginTop: 10 }}
                 onPress={handleSendMessage}>
                 {t('Send')}
               </Button>
@@ -2049,7 +2274,7 @@ function StreamScreen({navigation, route}: any) {
           contentContainerStyle={styles.modal}>
           <Card>
             <Card.Content>
-              <ScrollView style={{maxHeight: modalMaxHeight}}>
+              <ScrollView style={{ maxHeight: modalMaxHeight }}>
                 <List.Section>
                   {connectState === CONNECTED && Boolean(playtimeDescription) && (
                     <List.Item
@@ -2250,13 +2475,13 @@ function StreamScreen({navigation, route}: any) {
         />
       )}
 
-      <View style={{flex: 1}} renderToHardwareTextureAndroid={true}>
+      <View style={{ flex: 1 }} renderToHardwareTextureAndroid={true}>
         <WebView
           ref={instance => {
             // @ts-ignore
             webviewRef.current = instance;
           }}
-          source={{uri}}
+          source={{ uri }}
           originWhitelist={['*']}
           javaScriptEnabled={true}
           cacheEnabled={false}
@@ -2323,7 +2548,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     maxWidth: '90%',
     shadowColor: '#000',
-    shadowOffset: {width: 0, height: 4},
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.5,
     shadowRadius: 8,
     elevation: 8,

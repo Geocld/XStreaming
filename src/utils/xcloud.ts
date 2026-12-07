@@ -1,9 +1,9 @@
 import axios from 'axios';
 
 import TokenStore from '../xal/tokenstore';
-import {getWebToken} from '../store/webTokenStore';
-import {storage} from '../store/mmkv';
-import {debugFactory} from './debug';
+import { getWebToken } from '../store/webTokenStore';
+import { storage } from '../store/mmkv';
+import { debugFactory } from './debug';
 
 const log = debugFactory('XCloudUtils');
 
@@ -224,7 +224,7 @@ export const fetchSiglTitles = async (
   try {
     const res = await axios.get(
       `https://catalog.gamepass.com/sigls/v2?id=${siglId}&market=US&language=en-US`,
-      {timeout: 10000},
+      { timeout: 10000 },
     );
     if (Array.isArray(res.data)) {
       const list: any[] = [];
@@ -261,53 +261,53 @@ export const fetchSiglTitles = async (
 // Region metadata display helper
 export const getRegionDisplayInfo = (regionName: string) => {
   if (!regionName) {
-    return {flag: '🌐', code: 'AUTO', name: 'Auto'};
+    return { flag: '🌐', code: 'AUTO', name: 'Auto' };
   }
   const lower = regionName.toLowerCase();
   if (lower.includes('koreacentral') || lower.includes('korea')) {
-    return {flag: '🇰🇷', code: 'KOR', name: 'Korea Central'};
+    return { flag: '🇰🇷', code: 'KOR', name: 'Korea Central' };
   }
   if (lower.includes('japaneast') || lower.includes('japan')) {
-    return {flag: '🇯🇵', code: 'JPN', name: 'Japan East'};
+    return { flag: '🇯🇵', code: 'JPN', name: 'Japan East' };
   }
   if (lower.includes('australiaeast') || lower.includes('australia')) {
-    return {flag: '🇦🇺', code: 'AUS', name: 'Australia East'};
+    return { flag: '🇦🇺', code: 'AUS', name: 'Australia East' };
   }
   if (lower.includes('southeastasia') || lower.includes('singapore')) {
-    return {flag: '🇸🇬', code: 'SGP', name: 'Southeast Asia'};
+    return { flag: '🇸🇬', code: 'SGP', name: 'Southeast Asia' };
   }
   if (lower.includes('westus2') || lower.includes('westus')) {
-    return {flag: '🇺🇸', code: 'USW', name: 'West US'};
+    return { flag: '🇺🇸', code: 'USW', name: 'West US' };
   }
   if (lower.includes('eastus2') || lower.includes('eastus')) {
-    return {flag: '🇺🇸', code: 'USE', name: 'East US'};
+    return { flag: '🇺🇸', code: 'USE', name: 'East US' };
   }
   if (lower.includes('southcentralus')) {
-    return {flag: '🇺🇸', code: 'USSC', name: 'South Central US'};
+    return { flag: '🇺🇸', code: 'USSC', name: 'South Central US' };
   }
   if (lower.includes('northcentralus')) {
-    return {flag: '🇺🇸', code: 'USNC', name: 'North Central US'};
+    return { flag: '🇺🇸', code: 'USNC', name: 'North Central US' };
   }
   if (lower.includes('westeurope')) {
-    return {flag: '🇪🇺', code: 'EUW', name: 'West Europe'};
+    return { flag: '🇪🇺', code: 'EUW', name: 'West Europe' };
   }
   if (lower.includes('northeurope')) {
-    return {flag: '🇪🇺', code: 'EUN', name: 'North Europe'};
+    return { flag: '🇪🇺', code: 'EUN', name: 'North Europe' };
   }
   if (lower.includes('brazilsouth') || lower.includes('brazil')) {
-    return {flag: '🇧🇷', code: 'BRA', name: 'Brazil South'};
+    return { flag: '🇧🇷', code: 'BRA', name: 'Brazil South' };
   }
   if (lower.includes('india') || lower.includes('centralindia')) {
-    return {flag: '🇮🇳', code: 'IND', name: 'India'};
+    return { flag: '🇮🇳', code: 'IND', name: 'India' };
   }
   if (lower.includes('chile')) {
-    return {flag: '🇨🇱', code: 'CHL', name: 'Chile Central'};
+    return { flag: '🇨🇱', code: 'CHL', name: 'Chile Central' };
   }
   if (lower.includes('mexico')) {
-    return {flag: '🇲🇽', code: 'MEX', name: 'Mexico Central'};
+    return { flag: '🇲🇽', code: 'MEX', name: 'Mexico Central' };
   }
   if (lower.includes('uk') || lower.includes('unitedkingdom')) {
-    return {flag: '🇬🇧', code: 'UK', name: 'United Kingdom'};
+    return { flag: '🇬🇧', code: 'UK', name: 'United Kingdom' };
   }
   return {
     flag: '🌐',
@@ -544,7 +544,7 @@ export const resolveXboxGamertag = (
     if (sisuGtg) {
       return sisuGtg;
     }
-  } catch {}
+  } catch { }
 
   if (streamingTokens?.xHomeToken?.getGamertag) {
     const gt = streamingTokens.xHomeToken.getGamertag();
@@ -562,11 +562,199 @@ export const resolveXboxGamertag = (
   return 'Xbox Gamer';
 };
 
+export type NormalizedCloudTier = 'Free' | 'Essential' | 'Premium' | 'Ultimate';
+
+export type TimerResetFrequency =
+  | 'unknown'
+  | 'never'
+  | 'daily'
+  | 'weekly'
+  | 'monthly';
+
+export type ServerCloudPlaytimeStatus =
+  | 'unknown'
+  | 'unlimited'
+  | 'remaining'
+  | 'exhausted'
+  | 'ad_supported';
+
+export type ServerCloudPlaytimeSnapshot = {
+  source: 'server';
+  status: ServerCloudPlaytimeStatus;
+  tier: NormalizedCloudTier;
+  totalRemainingSeconds: number;
+  periodicRemainingSeconds: number;
+  periodicMaxSeconds: number;
+  purchasedRemainingSeconds: number;
+  purchasedMaxSeconds: number;
+  adSupportedRemainingSeconds: number;
+  adSupportedMaxSeconds: number;
+  resetFrequency: TimerResetFrequency;
+  nextResetAtMs: number;
+  lastUpdatedMs: number;
+  fetchedAtMs: number;
+};
+
+export const CLOUD_FREE_SESSION_LIMIT_SECONDS = 30 * 60;
+
+const CLOUD_PLAYTIME_SNAPSHOT_PREFIX = 'cloud.playtime.server_snapshot.';
+
+export const normalizeCloudTier = (tier?: string): NormalizedCloudTier => {
+  const normalized = String(tier || '').trim().toLowerCase();
+  if (
+    normalized === 'ultimate' ||
+    normalized === 'xgpu' ||
+    normalized === 'gpultimate' ||
+    normalized === 'xgpultimate'
+  ) {
+    return 'Ultimate';
+  }
+  if (
+    normalized === 'premium' ||
+    normalized === 'standard' ||
+    normalized === 'gppremium' ||
+    normalized === 'xgppremium' ||
+    normalized === 'gpstandard' ||
+    normalized === 'xgpstandard'
+  ) {
+    return 'Premium';
+  }
+  if (
+    normalized === 'essential' ||
+    normalized === 'core' ||
+    normalized === 'gpessential' ||
+    normalized === 'xgpessential' ||
+    normalized === 'gpcore' ||
+    normalized === 'xgpcore'
+  ) {
+    return 'Essential';
+  }
+  return 'Free';
+};
+
+export const resolveCloudQuotaUserKey = (userKey?: string): string => {
+  const raw =
+    userKey ||
+    storage.getString('user.account_tier_owner') ||
+    storage.getString('user.gamertag') ||
+    'default';
+  return String(raw).trim() || 'default';
+};
+
+export const resolveEffectiveAccountTier = (
+  accountTier?: string,
+  userKey?: string,
+): NormalizedCloudTier => {
+  const owner =
+    userKey ||
+    storage.getString('user.account_tier_owner') ||
+    storage.getString('user.gamertag') ||
+    '';
+  const rawTier = (
+    accountTier ||
+    (owner ? getCachedAccountTier(owner) : '') ||
+    storage.getString('user.account_tier') ||
+    'Free'
+  ).trim();
+  return normalizeCloudTier(rawTier);
+};
+
+export const saveServerCloudPlaytimeSnapshot = (
+  snapshot: ServerCloudPlaytimeSnapshot,
+  userKey?: string,
+): void => {
+  const safeKey = resolveCloudQuotaUserKey(userKey);
+  storage.set(
+    `${CLOUD_PLAYTIME_SNAPSHOT_PREFIX}${safeKey}`,
+    JSON.stringify(snapshot),
+  );
+};
+
+export const getServerCloudPlaytimeSnapshot = (
+  userKey?: string,
+): ServerCloudPlaytimeSnapshot | null => {
+  const safeKey = resolveCloudQuotaUserKey(userKey);
+  try {
+    const raw = storage.getString(
+      `${CLOUD_PLAYTIME_SNAPSHOT_PREFIX}${safeKey}`,
+    );
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as ServerCloudPlaytimeSnapshot;
+    if (parsed && parsed.source === 'server' && typeof parsed.status === 'string') {
+      return parsed;
+    }
+  } catch { }
+  return null;
+};
+
+export const commitCloudPlaytimeDelta = (params: {
+  streamType?: string;
+  userKey?: string;
+  tier?: string;
+  deltaSeconds: number;
+}): ServerCloudPlaytimeSnapshot | null => {
+  if (params.streamType !== 'cloud') {
+    return null;
+  }
+  const delta = Math.floor(params.deltaSeconds);
+  if (!Number.isFinite(delta) || delta <= 0) {
+    return getServerCloudPlaytimeSnapshot(params.userKey);
+  }
+
+  const snapshot = getServerCloudPlaytimeSnapshot(params.userKey);
+  if (!snapshot || snapshot.status !== 'remaining') {
+    return snapshot;
+  }
+
+  const usedFromPeriodic = Math.min(
+    Math.max(0, snapshot.periodicRemainingSeconds),
+    delta,
+  );
+  const overflowToPurchased = Math.max(0, delta - usedFromPeriodic);
+  const nextPeriodic = Math.max(
+    0,
+    snapshot.periodicRemainingSeconds - usedFromPeriodic,
+  );
+  const nextPurchased = Math.max(
+    0,
+    snapshot.purchasedRemainingSeconds - overflowToPurchased,
+  );
+  const nextTotal = nextPeriodic + nextPurchased;
+
+  const updated: ServerCloudPlaytimeSnapshot = {
+    ...snapshot,
+    periodicRemainingSeconds: nextPeriodic,
+    purchasedRemainingSeconds: nextPurchased,
+    totalRemainingSeconds: nextTotal,
+    status: nextTotal > 0 ? 'remaining' : 'exhausted',
+  };
+  saveServerCloudPlaytimeSnapshot(updated, params.userKey);
+  return updated;
+};
+
+export const formatRemainingPlaytimeShort = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  if (safe <= 0) {
+    return '0m';
+  }
+  const totalMinutes = Math.ceil(safe / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+};
+
 export const getCloudSessionTimeLimitSeconds = (params: {
   streamType?: string;
   accountTier?: string;
+  userKey?: string;
   titleItem?: any;
   serverLimitSeconds?: number;
+  elapsedSeconds?: number;
 }): number => {
   if (params.streamType !== 'cloud') {
     return 0;
@@ -578,38 +766,38 @@ export const getCloudSessionTimeLimitSeconds = (params: {
     return params.serverLimitSeconds;
   }
 
-  const owner =
-    storage.getString('user.account_tier_owner') ||
-    storage.getString('user.gamertag') ||
-    '';
-  const effectiveTier = (
-    params.accountTier ||
-    (owner ? getCachedAccountTier(owner) : '') ||
-    storage.getString('user.account_tier') ||
-    'Free'
-  ).trim();
+  const alreadyElapsed =
+    typeof params.elapsedSeconds === 'number' && params.elapsedSeconds > 0
+      ? Math.floor(params.elapsedSeconds)
+      : 0;
 
-  const isSubscriber = /^(ultimate|premium|essential|core|standard)$/i.test(
-    effectiveTier,
+  const snapshot = getServerCloudPlaytimeSnapshot(params.userKey);
+  if (snapshot) {
+    if (snapshot.status === 'unlimited') {
+      return 0;
+    }
+    if (snapshot.status === 'remaining' && snapshot.totalRemainingSeconds > 0) {
+      return alreadyElapsed + snapshot.totalRemainingSeconds;
+    }
+    if (
+      snapshot.status === 'exhausted' ||
+      snapshot.status === 'ad_supported'
+    ) {
+      return snapshot.adSupportedRemainingSeconds > 0
+        ? snapshot.adSupportedRemainingSeconds
+        : CLOUD_FREE_SESSION_LIMIT_SECONDS;
+    }
+  }
+
+  const effectiveTier = resolveEffectiveAccountTier(
+    params.accountTier,
+    params.userKey,
   );
-
-  if (isSubscriber) {
-    return 0;
+  if (effectiveTier === 'Free') {
+    return CLOUD_FREE_SESSION_LIMIT_SECONDS;
   }
 
-  const title = String(
-    params.titleItem?.ProductTitle ||
-      params.titleItem?.title ||
-      params.titleItem?.titleName ||
-      params.titleItem?.titleId ||
-      '',
-  ).toLowerCase();
-
-  if (title.includes('fortnite')) {
-    return 60 * 60;
-  }
-
-  return 30 * 60;
+  return 0;
 };
 
 const ACTIVE_STREAM_SESSION_PREFIX = 'stream.active_session.';
@@ -630,25 +818,6 @@ export const getActiveStreamStartTime = (
     return 0;
   }
 
-  if (streamType === 'cloud') {
-    try {
-      const raw = storage.getString('xcloud.activeSession');
-      if (raw) {
-        const data = JSON.parse(raw);
-        if (
-          data &&
-          (data.titleId === sessionId || !sessionId) &&
-          typeof data.createdAt === 'number' &&
-          data.createdAt > 0
-        ) {
-          if (Date.now() - data.createdAt < 6 * 3600 * 1000) {
-            return data.createdAt;
-          }
-        }
-      }
-    } catch {}
-  }
-
   try {
     const raw = storage.getString(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
     if (raw) {
@@ -658,12 +827,14 @@ export const getActiveStreamStartTime = (
         typeof data.createdAt === 'number' &&
         data.createdAt > 0
       ) {
-        if (Date.now() - data.createdAt < 6 * 3600 * 1000) {
+        const lastActive = data.lastActiveAt || data.createdAt;
+        if (Date.now() - lastActive < 15 * 60 * 1000) {
           return data.createdAt;
         }
+        storage.delete(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
       }
     }
-  } catch {}
+  } catch { }
 
   return 0;
 };
@@ -695,5 +866,24 @@ export const clearActiveStreamStartTime = (sessionId?: string): void => {
     return;
   }
   storage.delete(`${ACTIVE_STREAM_SESSION_PREFIX}${sessionId}`);
+};
+
+let sharedTitleCollator: Intl.Collator | null | undefined;
+
+export const compareTitleStrings = (a: string, b: string): number => {
+  if (sharedTitleCollator === undefined) {
+    try {
+      sharedTitleCollator =
+        typeof Intl !== 'undefined' && typeof Intl.Collator === 'function'
+          ? new Intl.Collator()
+          : null;
+    } catch {
+      sharedTitleCollator = null;
+    }
+  }
+  if (sharedTitleCollator) {
+    return sharedTitleCollator.compare(a, b);
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
 };
 

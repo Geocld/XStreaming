@@ -12,14 +12,14 @@ import ChatChannel from './Channel/Chat';
 
 import GamepadDriver from './Driver/Gamepad';
 
-import {getSettings} from '../store/settingStore';
-import {getServerData} from '../store/serverStore';
+import { getSettings } from '../store/settingStore';
+import { getServerData } from '../store/serverStore';
 
 // import server from '../../server.json';
 
 globalThis._lastStat = null;
 
-const DEFAULT_SUPPORTED_SYSTEM_UIS = [10, 19, 31, 27, 32, -44, 40, 41, -43];
+const DEFAULT_SUPPORTED_SYSTEM_UIS = [10, 19, 31, 27, 32, 42, -44, 40, 41, -43];
 
 class webRTCClient {
   _webrtcClient: RTCPeerConnection | undefined;
@@ -492,8 +492,8 @@ class webRTCClient {
           this._webrtcStates.streamConnection = event.state;
           console.log(
             'xCloudPlayer Library.ts - [' +
-              name +
-              '] Channel state changed to:',
+            name +
+            '] Channel state changed to:',
             event,
           );
 

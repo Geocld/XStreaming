@@ -636,6 +636,30 @@ const SessionReportModal: React.FC<SessionReportModalProps> = ({
                         {cleanVideoProfile}
                       </Text>
                     </View>
+
+                    {!!report.cloudQuotaSummary && (
+                      <View style={styles.netInfoLine}>
+                        <Text
+                          style={[
+                            styles.netInfoLabel,
+                            {color: colors.netInfoLabel},
+                          ]}>
+                          {`${t('Cloud Playtime')}: `}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.netInfoValue,
+                            {
+                              color: report.cloudQuotaExhausted
+                                ? '#ff4757'
+                                : colors.netInfoValue,
+                            },
+                          ]}
+                          numberOfLines={1}>
+                          {report.cloudQuotaSummary}
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 </View>
 
@@ -959,6 +983,29 @@ const SessionReportModal: React.FC<SessionReportModalProps> = ({
                     {cleanVideoProfile}
                   </Text>
                 </View>
+
+                {!!report.cloudQuotaSummary && (
+                  <View style={styles.netInfoLine}>
+                    <Text
+                      style={[
+                        styles.netInfoLabel,
+                        {color: colors.netInfoLabel},
+                      ]}>
+                      {`${t('Cloud Playtime')}: `}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.netInfoValue,
+                        {
+                          color: report.cloudQuotaExhausted
+                            ? '#ff4757'
+                            : colors.netInfoValue,
+                        },
+                      ]}>
+                      {report.cloudQuotaSummary}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <View style={styles.footerContainer}>

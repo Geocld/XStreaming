@@ -40,7 +40,12 @@ import { useIsFocused } from '@react-navigation/native';
 import { useGamepadNavigation } from '../utils/useGamepadNavigation';
 import { debugFactory } from '../utils/debug';
 import { storage } from '../store/mmkv';
-import { isFreeWithAdsTitle, getCachedAccountTier } from '../utils/xcloud';
+import {
+  isFreeWithAdsTitle,
+  getCachedAccountTier,
+  normalizeCloudTier,
+  getServerCloudPlaytimeSnapshot,
+} from '../utils/xcloud';
 
 let cachedGames: Record<string, any> | null = null;
 const getGames = () => {
@@ -204,8 +209,8 @@ function TitleDetail({ navigation, route }) {
               0;
             setQueueWaitSeconds(waitTime);
           })
-          .catch(() => {});
-      } catch (e) {}
+          .catch(() => { });
+      } catch (e) { }
     } else {
       setQueueWaitSeconds(null);
     }
@@ -241,8 +246,8 @@ function TitleDetail({ navigation, route }) {
   );
   const isNotOwned = Boolean(
     titleItem &&
-      titleItem.details &&
-      !isGameOwned,
+    titleItem.details &&
+    !isGameOwned,
   );
 
   const lastStoreBackRef = React.useRef(0);
@@ -435,18 +440,20 @@ function TitleDetail({ navigation, route }) {
 
     let routeName = 'Stream';
     if (settings.render_engine === 'native') {
-      routeName = settings.native_portrait_mode
-        ? 'NativePortraitStream'
-        : 'NativeStream';
+      routeName =
+        !Platform.isTV && settings.native_portrait_mode
+          ? 'NativePortraitStream'
+          : 'NativeStream';
     } else if (settings.render_engine === 'nano') {
       routeName = 'NanoStream';
     }
 
     // Lagecy user force to native stream
     if (isLagecy && routeName === 'Stream') {
-      routeName = settings.native_portrait_mode
-        ? 'NativePortraitStream'
-        : 'NativeStream';
+      routeName =
+        !Platform.isTV && settings.native_portrait_mode
+          ? 'NativePortraitStream'
+          : 'NativeStream';
     }
 
     // Below titles use webview stream
@@ -479,7 +486,7 @@ function TitleDetail({ navigation, route }) {
         usbController,
         gameTitle,
         titleItem,
-        accountTier,
+        accountTier: accountTier || 'Free',
       },
     });
   };
@@ -676,21 +683,29 @@ function TitleDetail({ navigation, route }) {
 
   const accountTier = React.useMemo(() => {
     if (route.params?.accountTier) {
-      return route.params.accountTier;
+      return normalizeCloudTier(route.params.accountTier);
     }
     const userKey =
       authentication?._tokenStore?.getUserToken?.()?.data?.gamertag ||
       authentication?._tokenStore?.getUserToken?.()?.data?.gamerpic ||
       storage.getString('user.account_tier_owner') ||
       '';
-    return (
+    return normalizeCloudTier(
       (userKey ? getCachedAccountTier(userKey) : '') ||
       storage.getString('user.account_tier') ||
-      'Free'
+      'Free',
     );
   }, [route.params?.accountTier, authentication]);
 
   const isFreeTier = !accountTier || accountTier === 'Free';
+
+  const isPaidQuotaExhausted = React.useMemo(() => {
+    if (isFreeTier) {
+      return false;
+    }
+    const snapshot = getServerCloudPlaytimeSnapshot();
+    return snapshot?.status === 'exhausted';
+  }, [isFreeTier]);
 
   const isFreeWithAds = React.useMemo(() => {
     return isFreeTier && isFreeWithAdsTitle(titleItem);
@@ -827,17 +842,17 @@ function TitleDetail({ navigation, route }) {
                     queueWaitSeconds > 0
                       ? primary
                       : isLight
-                      ? '#059669'
-                      : '#10B981',
+                        ? '#059669'
+                        : '#10B981',
                 },
               ]}>
               {queueWaitSeconds > 60
                 ? `⏱ ${t('Estimated wait: ~{{min}} min', {
-                    min: Math.ceil(queueWaitSeconds / 60),
-                  })}`
+                  min: Math.ceil(queueWaitSeconds / 60),
+                })}`
                 : queueWaitSeconds > 0
-                ? `⏱ ${t('Estimated wait: < 1 min')}`
-                : `⚡ ${t('No queue')}`}
+                  ? `⏱ ${t('Estimated wait: < 1 min')}`
+                  : `⚡ ${t('No queue')}`}
             </Text>
           </View>
         )}
@@ -987,6 +1002,16 @@ function TitleDetail({ navigation, route }) {
                 <View style={styles.tagsWrap}>
                   <HelperText type="error" visible={true}>
                     {t('byorg')}
+                  </HelperText>
+                </View>
+              )}
+
+              {isPaidQuotaExhausted && (
+                <View style={styles.tagsWrap}>
+                  <HelperText type="error" visible={true}>
+                    {t(
+                      'Monthly cloud hours exhausted. Free ad-supported 30-min sessions or Cloud Playtime Packs apply until reset.',
+                    )}
                   </HelperText>
                 </View>
               )}

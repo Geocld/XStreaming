@@ -26,6 +26,7 @@ import gameRecorder from '../utils/gameRecorder';
 import screenshot from '../utils/screenshot';
 import {VIRTUAL_MACRO_BUTTON_NAME} from '../utils/virtualMacro';
 import sessionStatsTracker from '../utils/sessionStatsTracker';
+import {commitCloudPlaytimeDelta} from '../utils/xcloud';
 import {getSettings} from '../store/settingStore';
 import {
   suspendGamepadNavigation,
@@ -366,10 +367,49 @@ function NanoStreamScreen({navigation, route}: any) {
     nativeView.sendGamepadState(buildNanoGamepadState(inputStateRef.current));
   }, []);
 
+  const lastCloudMeterCommitRef = React.useRef(0);
+
+  const flushCloudPlaytime = React.useCallback(
+    (force = false) => {
+      if (streamType !== 'cloud' || lastCloudMeterCommitRef.current <= 0) {
+        return;
+      }
+      const now = Date.now();
+      const deltaSeconds = Math.floor(
+        (now - lastCloudMeterCommitRef.current) / 1000,
+      );
+      if ((force && deltaSeconds >= 1) || deltaSeconds >= 30) {
+        lastCloudMeterCommitRef.current += deltaSeconds * 1000;
+        commitCloudPlaytimeDelta({
+          streamType,
+          tier: route.params?.accountTier,
+          deltaSeconds,
+        });
+      }
+    },
+    [route.params?.accountTier, streamType],
+  );
+
+  React.useEffect(() => {
+    if (streamType !== 'cloud') {
+      return;
+    }
+    const timer = setInterval(() => {
+      flushCloudPlaytime(false);
+    }, 15000);
+    return () => {
+      clearInterval(timer);
+      flushCloudPlaytime(true);
+      lastCloudMeterCommitRef.current = 0;
+    };
+  }, [flushCloudPlaytime, streamType]);
+
   const handleExit = React.useCallback(() => {
     if (isExitingRef.current) {
       return;
     }
+    flushCloudPlaytime(true);
+    lastCloudMeterCommitRef.current = 0;
     isExitingRef.current = true;
     console.log('[Nano] exit requested', {
       sessionId: streamInfo.sessionId,
@@ -396,7 +436,7 @@ function NanoStreamScreen({navigation, route}: any) {
       name: dest,
       params: {needRefresh: true, sessionReport},
     });
-  }, [navigation, streamInfo.sessionId, streamType, t]);
+  }, [flushCloudPlaytime, navigation, streamInfo.sessionId, streamType, t]);
 
   const sendNexusPress = React.useCallback(
     (durationMs: number) => {
@@ -932,11 +972,15 @@ function NanoStreamScreen({navigation, route}: any) {
             : `https://${rawPoster}`;
         }
 
+        if (streamType === 'cloud' && !lastCloudMeterCommitRef.current) {
+          lastCloudMeterCommitRef.current = Date.now();
+        }
         sessionStatsTracker.startSession({
           gameTitle,
           gamePoster,
           sessionId: route.params?.sessionId,
           streamType,
+          accountTier: route.params?.accountTier,
           codec: settings?.codec,
           resolution: settings?.resolution ? `${settings.resolution}p` : undefined,
         });
