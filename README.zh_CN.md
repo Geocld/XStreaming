@@ -167,6 +167,13 @@ XStreaming 的发展离不开这些 Hacker 们，他们贡献了大量能力，�
             <sub><b>rodrigogs</b></sub>
         </a>
     </td>
+    <td align="center">
+        <a href="https://github.com/shj4588">
+            <img src="https://avatars.githubusercontent.com/u/194918703?v=4" width="90;" alt="shj4588"/>
+            <br />
+            <sub><b>shj4588</b></sub>
+        </a>
+    </td>
   </tr>
 </table>
 <!-- readme: contributors -end -->
