@@ -901,8 +901,6 @@ function NanoStreamScreen({navigation, route}: any) {
       const resolution =
         videoWidth > 0 && videoHeight > 0
           ? `${videoWidth}x${videoHeight}`
-          : state.surfaceWidth && state.surfaceHeight
-          ? `${state.surfaceWidth}x${state.surfaceHeight}`
           : '';
 
       if (showPerformance) {
@@ -982,7 +980,7 @@ function NanoStreamScreen({navigation, route}: any) {
           streamType,
           accountTier: route.params?.accountTier,
           codec: settings?.codec,
-          resolution: settings?.resolution ? `${settings.resolution}p` : undefined,
+          resolution: settings?.resolution === 1081 ? '1080p HQ' : settings?.resolution ? `${settings.resolution}p` : undefined,
         });
 
         setLoadingText(t('connected'));

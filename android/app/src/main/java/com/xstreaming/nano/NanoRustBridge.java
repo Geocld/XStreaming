@@ -64,6 +64,8 @@ public final class NanoRustBridge {
     private String videoDecoderName;
     private int videoWidth = 1920;
     private int videoHeight = 1080;
+    private volatile int decodedWidth;
+    private volatile int decodedHeight;
     private long queuedVideoFrameCount = 0L;
     private long renderedVideoFrameCount = 0L;
     private long queuedVideoByteCount = 0L;
@@ -533,6 +535,9 @@ public final class NanoRustBridge {
         if (resolution == 720) {
             videoWidth = 1280;
             videoHeight = 720;
+        } else if (resolution == 1440) {
+            videoWidth = 2560;
+            videoHeight = 1440;
         } else {
             videoWidth = 1920;
             videoHeight = 1080;
@@ -574,6 +579,7 @@ public final class NanoRustBridge {
 
     private void releaseVideoDecoderLocked() {
         stopVideoOutputDrainLocked();
+        decodedWidth = decodedHeight = 0;
         MediaCodec codec = videoDecoder;
         videoDecoder = null;
         videoDecoderName = null;
@@ -653,7 +659,17 @@ public final class NanoRustBridge {
         }
         if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             try {
-                Log.i(TAG, "Video decoder output format changed: " + codec.getOutputFormat());
+                MediaFormat output = codec.getOutputFormat();
+                int width = output.getInteger(MediaFormat.KEY_WIDTH);
+                int height = output.getInteger(MediaFormat.KEY_HEIGHT);
+                if (output.containsKey("crop-right") && output.containsKey("crop-left")
+                        && output.containsKey("crop-bottom") && output.containsKey("crop-top")) {
+                    width = output.getInteger("crop-right") - output.getInteger("crop-left") + 1;
+                    height = output.getInteger("crop-bottom") - output.getInteger("crop-top") + 1;
+                }
+                decodedWidth = width;
+                decodedHeight = height;
+                Log.i(TAG, "Video decoder output format changed: " + output);
             } catch (Throwable ignored) {
             }
             return videoOutputDrainRunning;
@@ -1060,13 +1076,13 @@ public final class NanoRustBridge {
 
     public int getVideoWidth() {
         synchronized (videoDecoderLock) {
-            return videoWidth;
+            return decodedWidth;
         }
     }
 
     public int getVideoHeight() {
         synchronized (videoDecoderLock) {
-            return videoHeight;
+            return decodedHeight;
         }
     }
 

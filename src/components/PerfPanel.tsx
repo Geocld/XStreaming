@@ -2,6 +2,7 @@ import React from 'react';
 import {StyleSheet, View, NativeModules} from 'react-native';
 import {Text} from 'react-native-paper';
 import {useTranslation} from 'react-i18next';
+import {formatStreamResolution} from '../common/streamDimensions';
 import {getSettings} from '../store/settingStore';
 import {getXcloudRegionFlag} from '../common/settings/xcloud';
 
@@ -74,21 +75,12 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
     }
   };
 
-  let resolutionText = '';
-  if (performance.resolution) {
-    resolutionText = performance.resolution;
-    if (settings.resolution === 1081) {
-      if (settings.fsr) {
-        resolutionText = resolutionText + '(HQ + FSR)';
-      } else {
-        resolutionText = resolutionText + '(HQ)';
-      }
-    } else {
-      if (settings.fsr) {
-        resolutionText = resolutionText + '(FSR)';
-      }
-    }
-  }
+  const resolutionText = formatStreamResolution(
+    settings.resolution,
+    performance.resolution,
+    performance.fsrOutput,
+    settings.render_engine === 'web' && settings.fsr,
+  );
 
   return (
     <View
@@ -121,7 +113,11 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
         </View>
         <View>
           <Text style={styles.text}>
-            {fpsText} {isHorizon ? '| ' : ''}
+            {fpsText}
+            {framegen?.auto
+              ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
+              : ''}{' '}
+            {isHorizon ? '| ' : ''}
           </Text>
         </View>
         <View>

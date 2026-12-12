@@ -477,7 +477,7 @@ export default {
       'Após importar o Lossless.dll, gera quadros intermediários no streaming nativo para melhorar a fluidez. Aumenta a carga da GPU e pode ser incompatível ou instável em alguns dispositivos. Recomendado para dispositivos com Snapdragon 8 Gen ou superior; em Dimensity ou outros dispositivos, use com cuidado.',
     StreamInputFpsTitle: 'Taxa de quadros de entrada da interpolação',
     StreamInputFpsDesc:
-      'Após ativar a geração inteligente de quadros, definir esta opção como 30 FPS pode proporcionar melhor desempenho em alguns jogos executados nativamente a 30 FPS (como GTA 6).',
+      'Com a geração inteligente de quadros, o modo automático detecta conteúdo de 30 FPS duplicado em uma transmissão de 60 FPS. Também é possível selecionar 30 ou 60 FPS.',
     LosslessDllImportTitle: 'Importar Lossless.dll',
     LosslessDllImportDesc:
       'Prepare um arquivo de origem legal chamado Lossless.dll e importe-o uma única vez. Ele fica no armazenamento privado do aplicativo e não precisa ser importado a cada inicialização.',
