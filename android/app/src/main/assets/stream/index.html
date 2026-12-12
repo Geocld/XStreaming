@@ -21,6 +21,19 @@
     <meta name="format-detection" content="telephone=no" />
     <title>XStreaming</title>
     <style id="video-css"></style>
+    <script>
+      // The WebView player sends its own dimensions during the message handshake.
+      window.streamSize = {horizontal: 1920, vertical: 1080};
+      window.streamDimensions = function (fallback) {
+        try {
+          var injected = JSON.parse(window.ReactNativeWebView.injectedObjectJson());
+          window.streamSize = injected.streamDimensions || fallback;
+          return window.streamSize;
+        } catch (e) {
+          return fallback;
+        }
+      };
+    </script>
     <script type="module" crossorigin src="./assets/index-B_klBrEZ.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-BZYL1Efu.css">
     <script type="module">import.meta.url;import("_").catch(()=>1);(async function*(){})().next();if(location.protocol!="file:"){window.__vite_is_modern_browser=true}</script>

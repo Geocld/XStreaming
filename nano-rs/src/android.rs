@@ -333,7 +333,7 @@ impl AndroidBridge {
         request.video.height = self.resolution.max(1) as u32;
         request.video.width = match self.resolution {
             720 => 1280,
-            1080 | 1081 => 1920,
+            1440 => 2560,
             _ => 1920,
         };
 

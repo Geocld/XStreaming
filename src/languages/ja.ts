@@ -425,7 +425,7 @@ export default {
       'Lossless.dllをインポート後、ネイティブストリーミングで中間フレームを生成して滑らかさを向上します。GPU負荷が増え、一部の端末では非対応または動作が不安定になる場合があります。Snapdragon 8 Gen以降の端末での使用を推奨し、Dimensityやその他の端末では様子を見ながら使用してください。',
     StreamInputFpsTitle: 'フレーム補間の入力フレームレート',
     StreamInputFpsDesc:
-      'スマートフレーム生成を有効にすると、一部のネイティブ30 FPSゲーム（GTA 6など）では、30 FPSに設定することでパフォーマンスが向上します。',
+      'スマートフレーム生成が有効なとき、自動モードは60 FPS配信に含まれる30 FPS映像の重複フレームを検出します。30または60 FPSに固定することもできます。',
     LosslessDllImportTitle: 'Lossless.dllをインポート',
     LosslessDllImportDesc:
       '正規に入手したLossless.dllを一度インポートしてください。アプリ専用ストレージに保存されるため、起動のたびに再インポートする必要はありません。',

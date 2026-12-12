@@ -472,7 +472,7 @@ export default {
       '导入Lossless.dll后，为原生串流生成中间帧以提升流畅度。会增加 GPU 负载，部分设备可能不兼容或运行不稳定，建议骁龙8gen以上设备使用，天玑或其他设备请酌情使用。',
     StreamInputFpsTitle: '插帧输入帧率',
     StreamInputFpsDesc:
-      '开启智能插帧后，对于部分原生30FPS的游戏(如GTA6)，可以设置为30FPS以获得更好的性能表现。',
+      '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS。',
     LosslessDllImportTitle: '导入 Lossless.dll',
     LosslessDllImportDesc:
       '请自行准备合法来源且文件名为 Lossless.dll 的文件并导入一次。文件会保存在应用私有目录中，应用每次启动无需重复导入。',

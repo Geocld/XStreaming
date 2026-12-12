@@ -494,7 +494,7 @@ export default {
       'After importing Lossless.dll, generates intermediate frames for native streaming to improve smoothness. This increases GPU load and may be incompatible or unstable on some devices. Recommended for Snapdragon 8 Gen or newer devices; use with discretion on Dimensity or other devices.',
     StreamInputFpsTitle: 'Frame generation input frame rate',
     StreamInputFpsDesc:
-      'After enabling smart frame generation, setting this to 30 FPS can improve performance for some games that natively run at 30 FPS (such as GTA 6).',
+      'With smart frame generation enabled, Auto detects duplicated 30 FPS content in a 60 FPS stream. Select 30 or 60 FPS to override.',
     LosslessDllImportTitle: 'Import Lossless.dll',
     LosslessDllImportDesc:
       'Prepare a legally obtained file named Lossless.dll and import it once. It is stored in app-private storage and does not need to be imported again on each launch.',

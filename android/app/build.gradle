@@ -176,6 +176,8 @@ def nanoRustTargetMap = [
 ]
 
 def nanoRustHostTag = { ndkDir ->
+    if (System.getProperty("os.name").startsWith("Windows")) return "windows-x86_64"
+    if (System.getProperty("os.name").startsWith("Linux")) return "linux-x86_64"
     def armTag = file("${ndkDir}/toolchains/llvm/prebuilt/darwin-arm64")
     if (armTag.exists()) {
         return "darwin-arm64"
@@ -220,8 +222,9 @@ tasks.register("syncNanoRustJniLibs") {
             def prebuiltDir = file("${ndkDir}/toolchains/llvm/prebuilt/${hostTag}")
             def clangPrefix = nanoRustClangPrefix(targetTriple)
             def apiLevel = rootProject.ext.minSdkVersion
-            def clangPath = file("${prebuiltDir}/bin/${clangPrefix}${apiLevel}-clang")
-            def arPath = file("${prebuiltDir}/bin/llvm-ar")
+            def windows = hostTag == "windows-x86_64"
+            def clangPath = file("${prebuiltDir}/bin/${clangPrefix}${apiLevel}-clang${windows ? '.cmd' : ''}")
+            def arPath = file("${prebuiltDir}/bin/llvm-ar${windows ? '.exe' : ''}")
 
             if (!clangPath.exists()) {
                 throw new GradleException("NDK clang not found for ${abi}: ${clangPath}")
