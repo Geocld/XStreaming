@@ -3711,7 +3711,7 @@ export function NativeStreamScreenBase({
       const frameGenMode = getFrameGenQuickMode(settings);
       items.push({
         id: 'toggleStreamInputFps',
-        title: `🎞️ ${t('StreamInputFpsTitle')}: ${
+        title: `${t('StreamInputFpsTitle')}: ${
           frameGenMode === 'off' ? t('Disable') : `${frameGenMode} FPS`
         }`,
         active: frameGenMode !== 'off',

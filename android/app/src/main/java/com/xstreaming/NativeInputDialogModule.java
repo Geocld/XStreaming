@@ -994,6 +994,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             return "status";
         }
         if ("togglePerformance".equals(id)
+                || "toggleStreamInputFps".equals(id)
                 || "toggleVirtualGamepad".equals(id)
                 || "toggleRecording".equals(id)
                 || "takeScreenshot".equals(id)
@@ -1023,6 +1024,8 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
         switch (id) {
             case "togglePerformance":
                 return R.drawable.ic_bs_activity;
+            case "toggleStreamInputFps":
+                return R.drawable.ic_bs_fg;
             case "toggleVirtualGamepad":
                 return R.drawable.ic_bs_dpad;
             case "toggleRecording":
