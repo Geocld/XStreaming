@@ -116,9 +116,6 @@ const getFrameGenQuickMode = (settings: {
   return (settings.stream_fps || 60) <= 30 ? '30' : '60';
 };
 
-const nextFrameGenQuickMode = (mode: FrameGenQuickMode): FrameGenQuickMode =>
-  mode === 'off' ? '30' : mode === '30' ? '60' : 'off';
-
 let defaultMaping: any = GAMEPAD_MAPING;
 let triggerMax = 0.8;
 
@@ -3804,36 +3801,62 @@ export function NativeStreamScreenBase({
         setShowPerformance(!showPerformance);
         break;
       case 'toggleStreamInputFps': {
-        const nextMode = nextFrameGenQuickMode(getFrameGenQuickMode(settings));
-        // Match the settings page: do not enable frame generation without the
-        // imported DLL.
-        if (nextMode !== 'off') {
-          const dllImported =
-            typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
-              ? await FrameGenAssetModule.isLosslessDllImported().catch(
-                  () => false,
-                )
-              : undefined;
-          if (dllImported === false) {
-            ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
-            break;
+        const currentMode = getFrameGenQuickMode(settings);
+        const pickerResult = NativeInputDialog?.showPickerPopup
+          ? await NativeInputDialog.showPickerPopup({
+              title: t('StreamInputFpsTitle'),
+              items: [
+                {
+                  id: 'off',
+                  title: t('Disable'),
+                  active: currentMode === 'off',
+                },
+                {
+                  id: '30',
+                  title: '30 FPS',
+                  active: currentMode === '30',
+                },
+                {
+                  id: '60',
+                  title: '60 FPS',
+                  active: currentMode === '60',
+                },
+              ],
+            }).catch(() => null)
+          : null;
+
+        if (pickerResult?.action === 'select') {
+          const nextMode = (pickerResult.id as FrameGenQuickMode) || 'off';
+          // Match the settings page: do not enable frame generation without the
+          // imported DLL.
+          if (nextMode !== 'off') {
+            const dllImported =
+              typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
+                ? await FrameGenAssetModule.isLosslessDllImported().catch(
+                    () => false,
+                  )
+                : undefined;
+            if (dllImported === false) {
+              ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
+              setTimeout(() => openOptionsModalRef.current?.(), 80);
+              break;
+            }
           }
+          const nextSettings = {
+            ...getSettings(),
+            smart_frame_generation: nextMode !== 'off',
+            stream_fps: nextMode === '30' ? 30 : 60,
+          };
+          saveSettings(nextSettings);
+          setSettings(nextSettings);
+          ToastAndroid.show(
+            `${t('StreamInputFpsTitle')}: ${
+              nextMode === 'off' ? t('Disable') : `${nextMode} FPS`
+            }`,
+            ToastAndroid.SHORT,
+          );
         }
-        const nextSettings = {
-          ...getSettings(),
-          smart_frame_generation: nextMode !== 'off',
-          stream_fps: nextMode === '30' ? 30 : 60,
-        };
-        saveSettings(nextSettings);
-        setSettings(nextSettings);
-        ToastAndroid.show(
-          `${t('StreamInputFpsTitle')}: ${
-            nextMode === 'off' ? t('Disable') : `${nextMode} FPS`
-          }`,
-          ToastAndroid.SHORT,
-        );
-        // The native dialog closes on selection; reopen it with the updated
-        // label so the mode can be cycled without opening the menu again.
+        // Return to the in-stream controls sheet after picking or cancelling.
         setTimeout(() => openOptionsModalRef.current?.(), 80);
         break;
       }
