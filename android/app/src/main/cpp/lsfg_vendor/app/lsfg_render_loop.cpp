@@ -188,7 +188,7 @@ struct State {
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
     std::atomic<bool> hasPendingBacklog{false};
-    bool stopRequested = false;
+    std::atomic<bool> stopRequested{false};
 
     std::thread worker;
 
@@ -1862,8 +1862,8 @@ void blitThreadFunc() {
         State::BlitJob job{};
         {
             std::unique_lock<std::mutex> lock(g.blitMu);
-            g.blitCv.wait(lock, [] { return g.stopRequested || g.pendingBlit.valid; });
-            if (g.stopRequested && !g.pendingBlit.valid) {
+            g.blitCv.wait(lock, [] { return g.stopRequested.load(std::memory_order_acquire) || g.pendingBlit.valid; });
+            if (g.stopRequested.load(std::memory_order_acquire)) {
                 return;
             }
             job = g.pendingBlit;
@@ -1903,7 +1903,8 @@ void blitThreadFunc() {
                     runBlit(g.inSlot[job.newSlot]);
                     lastPostedAt = State::Clock::now();
                     deadline += step;
-                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed);
+                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
+                            || g.stopRequested.load(std::memory_order_acquire);
                     if (!hasBacklog && step > State::Clock::duration::zero()) {
                         deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
                     }
@@ -1926,7 +1927,8 @@ void blitThreadFunc() {
                     runBlit(o);
                     lastPostedAt = State::Clock::now();
                     deadline += step;
-                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed);
+                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
+                            || g.stopRequested.load(std::memory_order_acquire);
                     if (!hasBacklog && step > State::Clock::duration::zero()) {
                         deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
                     }
@@ -2051,8 +2053,8 @@ void workerThread() {
         State::PendingFrame pendingFrame{};
         {
             std::unique_lock<std::mutex> lock(g.mu);
-            g.pendingCv.wait(lock, []{ return g.stopRequested || !g.pending.empty(); });
-            if (g.stopRequested && g.pending.empty()) return;
+            g.pendingCv.wait(lock, []{ return g.stopRequested.load(std::memory_order_acquire) || !g.pending.empty(); });
+            if (g.stopRequested.load(std::memory_order_acquire)) return;
             pendingFrame = g.pending.front();
             g.pending.pop_front();
             g.hasPendingBacklog.store(!g.pending.empty(), std::memory_order_relaxed);
@@ -2597,7 +2599,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     }
 
     g.initialized = true;
-    g.stopRequested = false;
+    g.stopRequested.store(false, std::memory_order_release);
     g.hasPendingBacklog.store(false, std::memory_order_relaxed);
     g.hasPrevLumaGrid = false;
     g.prevLumaW = 0;
@@ -2741,10 +2743,14 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs) {
 void shutdownRenderLoop() {
     {
         std::lock_guard<std::mutex> lock(g.mu);
-        g.stopRequested = true;
+        g.stopRequested.store(true, std::memory_order_release);
+    }
+    {
+        std::lock_guard<std::mutex> blitLock(g.blitMu);
     }
     g.pendingCv.notify_all();
     g.blitCv.notify_all();
+    g.blitDoneCv.notify_all();
     if (g.worker.joinable()) g.worker.join();
     if (g.blitWorker.joinable()) g.blitWorker.join();
 

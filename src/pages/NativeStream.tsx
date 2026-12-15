@@ -310,6 +310,7 @@ export function NativeStreamScreenBase({
   const [isInPictureInPicture, setIsInPictureInPicture] = React.useState(false);
   const isInPictureInPictureRef = React.useRef(false);
   const [isRecording, setIsRecording] = React.useState(false);
+  const [recordingWithFg, setRecordingWithFg] = React.useState(false);
 
   React.useEffect(() => {
     return () => {
@@ -3850,18 +3851,22 @@ export function NativeStreamScreenBase({
           try {
             await gameRecorder.stopRecording();
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(
               t('Recording saved to Movies/XStreaming'),
               ToastAndroid.LONG,
             );
           } catch (err: any) {
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
           }
         } else {
           try {
+            const startedWithFg = !!settings.smart_frame_generation;
             await gameRecorder.startRecording(1920, 1080);
             setIsRecording(true);
+            setRecordingWithFg(startedWithFg);
             if (activeWebrtcClientRef.current) {
               activeWebrtcClientRef.current.requestVideoKeyframe(true);
               setTimeout(() => {
@@ -3874,6 +3879,7 @@ export function NativeStreamScreenBase({
             ToastAndroid.show(t('Recording started'), ToastAndroid.SHORT);
           } catch (err: any) {
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
           }
         }
@@ -4048,7 +4054,7 @@ export function NativeStreamScreenBase({
 
     const objectFit = video_format === 'Zoom' ? 'cover' : 'contain';
 
-    if (settings.smart_frame_generation) {
+    if (settings.smart_frame_generation || recordingWithFg) {
       return (
         <View style={containerStyle}>
           <RTCFrameGenView
@@ -4061,6 +4067,7 @@ export function NativeStreamScreenBase({
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
             videoFps={settings.stream_fps || 60}
+            bypass={!settings.smart_frame_generation}
           />
           <NativeTouchOverlay
             enabled={!!settings.native_touch && !isInPictureInPicture}

@@ -66,4 +66,9 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
     public void setVideoFps(RTCFrameGenVideoView view, int fps) {
         view.setVideoFps(fps);
     }
+
+    @ReactProp(name = "bypass", defaultBoolean = false)
+    public void setBypass(RTCFrameGenVideoView view, boolean bypass) {
+        view.setBypass(bypass);
+    }
 }

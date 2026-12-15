@@ -93,6 +93,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float fsrSharpness = 2f;
     private boolean logVerbose;
     private boolean framegenFp16;
+    private volatile boolean bypass;
     private volatile int videoFps = 60;
     // 30fps input mode: the host duplicates each 30fps game frame into two
     // 60fps stream frames (A A B B). Feeding both copies to LSFG makes it
@@ -165,6 +166,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         outputDisplayView = new VideoProcessingGLSurfaceView(
                 context,
                 false,
+                true,
                 outputVideoProcessor,
                 new VideoProcessingGLSurfaceView.SurfaceListener() {
                     @Override
@@ -187,6 +189,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(true);
         outputDisplayView.onResume();
         tryAddRendererToVideoTrack();
     }
@@ -194,6 +197,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onDetachedFromWindow() {
         try {
+            com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(false);
             removeRendererFromVideoTrack();
             releaseInputReader();
             teardownLsfg();
@@ -395,6 +399,19 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     public void setFramegenFp16(boolean enabled) {
         framegenFp16 = enabled;
+    }
+
+    public void setBypass(boolean bypass) {
+        if (this.bypass != bypass) {
+            this.bypass = bypass;
+            if (framegenActive) {
+                try {
+                    NativeBridge.setBypass(bypass);
+                } catch (Throwable t) {
+                    FrameGenLog.w(TAG, "setBypass failed", t);
+                }
+            }
+        }
     }
 
     public void setVideoFps(int fps) {
@@ -786,6 +803,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 // initContext reset antiArtifacts to its default (true); re-apply
                 // the 30fps-input policy after native context is ready.
                 applyAntiArtifactsPolicy();
+                try {
+                    NativeBridge.setBypass(bypass);
+                } catch (Throwable t) {
+                    FrameGenLog.w(TAG, "initial setBypass failed", t);
+                }
                 bindNativeOutputSurface();
                 setFramegenDisplayActive(false);
                 startFramegenDisplayMonitor();

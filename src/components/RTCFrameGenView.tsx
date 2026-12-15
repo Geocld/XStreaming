@@ -18,6 +18,7 @@ type Props = ViewProps & {
   logVerbose?: boolean;
   framegenFp16?: boolean;
   videoFps?: number;
+  bypass?: boolean;
 };
 
 const NativeRTCFrameGenVideoView = requireNativeComponent<Props>(
