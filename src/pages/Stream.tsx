@@ -1,4 +1,3 @@
-import {streamDimensions} from '../common/streamDimensions';
 import React from 'react';
 import {
   View,
@@ -2493,7 +2492,6 @@ function StreamScreen({ navigation, route }: any) {
           androidLayerType={'hardware'}
           injectedJavaScriptObject={{
             settings,
-            streamDimensions: streamDimensions(settings.resolution),
             streamType: route.params?.streamType,
             inputTouch: settings.native_touch,
           }}
