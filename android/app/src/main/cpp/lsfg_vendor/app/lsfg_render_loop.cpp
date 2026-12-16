@@ -107,9 +107,9 @@ struct State {
     // overlay reshapes (rare, mostly on orientation change), we recreate.
     uint32_t swapWinW = 0;
     uint32_t swapWinH = 0;
-    std::atomic<bool> bypass{false}; // skip framegen, blit raw input
+    std::atomic<int> outputMultiplier{1};
     // Auto-bypass triggered when framegen returns VK_ERROR_DEVICE_LOST during
-    // presentContext. Distinct from the user-controlled `bypass` so the user
+    // presentContext. Distinct from the user-controlled multiplier so the user
     // toggle isn't silently flipped by a recoverable driver event. Cleared on
     // every initRenderLoop / context recreation — if the next session
     // succeeds, framegen runs again. Stuck-on means the next presentContext
@@ -1933,8 +1933,9 @@ void workerThread() {
         // input — clean instead of ghosted.
         // During bypass LSFG's slot index stays fixed. Seed both slots
         // again when returning from a 60 FPS menu to a 30 FPS game.
-        const bool runFramegen = g.framegenCtxId >= 0
-                                 && !g.bypass.load(std::memory_order_relaxed)
+        // Snapshot once: submission, pacing and counters must agree for this pair.
+        const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
+        const bool runFramegen = g.framegenCtxId >= 0 && factor != 1
                                  && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
         if (runFramegen && needHistory) {
             if (!processRealFrameIntoSlot(src, g.inSlot[0]) ||
@@ -1981,13 +1982,16 @@ void workerThread() {
 
         needHistory = !runFramegen;
         if (runFramegen) {
+            const bool midpointOnly = factor == 2 && g.outputs.size() == 3;
+            const size_t first = midpointOnly ? 1 : 0;
+            const size_t count = midpointOnly ? 1 : g.outputs.size();
             // No semaphores in this minimal path — synchronous via queue idle.
             std::vector<int> outSems;  // empty
             try {
                 if (g.performanceMode)
-                    LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems);
+                    LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
                 else
-                    LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems);
+                    LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
             } catch (const std::exception &e) {
                 const char *what = e.what() != nullptr ? e.what() : "(null)";
                 LOGE("presentContext threw: %s", what);
@@ -2126,7 +2130,7 @@ void workerThread() {
                 // the floor on captureInterval is (multiplier+1) * 1e9 / cap.
                 const int capHz = g.targetFpsCapHz.load(std::memory_order_relaxed);
                 if (capHz > 0) {
-                    const int framesPerPair = g.multiplier + 1;
+                    const int framesPerPair = static_cast<int>(count) + 1;
                     const double capFloorNs =
                         static_cast<double>(framesPerPair) * 1'000'000'000.0
                         / static_cast<double>(capHz);
@@ -2167,11 +2171,11 @@ void workerThread() {
                 if (remainingBudget < State::Clock::duration::zero()) {
                     remainingBudget = State::Clock::duration::zero();
                 }
-                const auto slotCount = static_cast<int64_t>(g.outputs.size() + 1);
+                const auto slotCount = static_cast<int64_t>(count + 1);
                 const auto step = remainingBudget / slotCount;
                 auto deadline = now;
                 auto lastPostedAt = now;
-                for (size_t i = 0; i < g.outputs.size(); ++i) {
+                for (size_t i = 0; i < count; ++i) {
                     timedBlit(g.inSlot[newSlot]);
                     lastPostedAt = State::Clock::now();
                     deadline += step;
@@ -2211,20 +2215,20 @@ void workerThread() {
                 if (remainingBudget < State::Clock::duration::zero()) {
                     remainingBudget = State::Clock::duration::zero();
                 }
-                const auto slotCount = static_cast<int64_t>(g.outputs.size() + 1);
+                const auto slotCount = static_cast<int64_t>(count + 1);
                 const auto step = remainingBudget / slotCount;
                 auto deadline = now;
                 // Track the time of the most recent unlockAndPost so the
                 // vsync-aligned sleep knows whether a pending deadline would
                 // collide with the SurfaceFlinger slot we just used.
                 auto lastPostedAt = now;
-                for (auto &o : g.outputs) {
+                for (size_t i = 0; i < count; ++i) {
                     // Blit first, then sleep: the generated output is ready the
                     // moment waitIdle() returns, so delaying the first blit by
                     // `step` adds deterministic latency to every frame and the
                     // overlay looks jittery at steady state. Sleep paces the
                     // gap BEFORE the next blit instead.
-                    timedBlit(o);
+                    timedBlit(g.outputs[first + i]);
                     lastPostedAt = State::Clock::now();
                     deadline += step;
                     if (step > State::Clock::duration::zero()) {
@@ -2241,12 +2245,12 @@ void workerThread() {
                 }
                 timedBlit(g.inSlot[newSlot]);
             } else {
-                for (auto &o : g.outputs) timedBlit(o);
+                for (size_t i = 0; i < count; ++i) timedBlit(g.outputs[first + i]);
                 timedBlit(g.inSlot[newSlot]);
             }
 
             if (!suppressGeneratedFrames) {
-                g.generatedFrames.fetch_add(g.outputs.size(), std::memory_order_relaxed);
+                g.generatedFrames.fetch_add(count, std::memory_order_relaxed);
             }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
 
@@ -2400,9 +2404,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     g.shizukuPacingJitterNs.store(0, std::memory_order_relaxed);
     g.framesCopied = 0;
     g.presentsDone = 0;
-    // Don't reset g.bypass — the user toggle should persist across re-inits
-    // (e.g. when they change multiplier while bypass is on, the new context
-    // should also start in bypass).
+    g.outputMultiplier.store(totalMult, std::memory_order_relaxed);
     // DO reset the framegen auto-disable latch — that flag tracks a driver
     // error tied to the previous device handle, which is being recreated here.
     // Carrying it forward would silently keep framegen off forever after one
@@ -2726,8 +2728,8 @@ uint32_t getRecentPostIntervalsNs(int64_t *outIntervalsNs, uint32_t cap) {
     return written;
 }
 
-void setBypass(bool bypass) {
-    g.bypass.store(bypass, std::memory_order_relaxed);
+void setOutputMultiplier(int multiplier) {
+    g.outputMultiplier.store(multiplier, std::memory_order_relaxed);
 }
 
 void setAntiArtifacts(bool enabled) {

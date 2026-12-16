@@ -16,6 +16,17 @@ public final class FrameMultiplier {
         return aligned > 0 ? aligned : fastest;
     }
 
+    // A 4x context already has a shader pass at t=0.5. Keep it around
+    // across VRR changes and 30/60 FPS transitions instead of blanking the view.
+    public static int capacity(int requested, int selected, float refreshHz) {
+        if (requested == 0 && selected != 3 && select(0, 30, refreshHz) == 4) return 4;
+        return Math.max(2, selected);
+    }
+
+    public static boolean canReuse(int capacity, int selected) {
+        return selected == 1 || selected == capacity || (capacity == 4 && selected == 2);
+    }
+
     public static int select(int requested, int inputFps, float refreshHz) {
         if (requested >= 2 && requested <= 4) {
             return requested;

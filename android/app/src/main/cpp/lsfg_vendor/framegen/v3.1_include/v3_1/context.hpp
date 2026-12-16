@@ -64,7 +64,7 @@ namespace LSFG_3_1 {
         /// @throws LSFG::vulkan_error if the context fails to present.
         ///
         void present(Vulkan& vk,
-            int inSem, const std::vector<int>& outSem);
+            int inSem, const std::vector<int>& outSem, bool midpointOnly = false);
 
         // Trivially copyable, moveable and destructible
         Context(const Context&) = default;

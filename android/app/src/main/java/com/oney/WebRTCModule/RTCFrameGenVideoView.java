@@ -435,7 +435,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     }
 
     private void applyMultiplier(int multiplier) {
-        NativeBridge.setBypass(multiplier == 1);
+        NativeBridge.setOutputMultiplier(multiplier);
         currentMultiplier = multiplier;
         FrameGenStatsModule.reportMultiplier(multiplier);
         FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate);
@@ -801,6 +801,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
         final int generation = ++session;
         activeRefreshRate = currentRefreshRate();
         final int multiplier = selectedMultiplier();
+        final int capacity = FrameMultiplier.capacity(requestedMultiplier, multiplier,
+                Math.max(activeRefreshRate, requestedWindowRate));
         FrameGenLog.configure(getContext(), logVerbose);
         FrameGenLog.milestone(TAG, "FG bootstrap start " + width + "x" + height
                 + " outputReady=" + outputSurfaceReady
@@ -818,7 +820,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                         renderHeight,
                         false,
                         framegenFp16,
-                        Math.max(2, multiplier)
+                        capacity
                 );
                 enableLsfg = rc == 0;
                 if (!enableLsfg) {
@@ -851,7 +853,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     FrameGenLog.milestone(TAG, "FG input reader preparation failed");
                     return;
                 }
-                allocatedMultiplier = Math.max(2, multiplier);
+                allocatedMultiplier = capacity;
                 applyMultiplier(multiplier);
                 framegenActive = true;
                 // initContext reset antiArtifacts to its default (true); re-apply
@@ -905,7 +907,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (next != currentMultiplier && (requestedMultiplier != 0 || next == pendingMultiplier)) {
             // Pass-through works with any allocation. Retain the GPU context
             // while a 60 FPS menu temporarily replaces a 30 FPS game.
-            if (next > 1 && next != allocatedMultiplier) {
+            if (!FrameMultiplier.canReuse(allocatedMultiplier, next)) {
                 int width = inputReader.getWidth();
                 int height = inputReader.getHeight();
                 teardownLsfg();

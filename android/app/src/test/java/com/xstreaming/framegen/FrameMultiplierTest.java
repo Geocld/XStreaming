@@ -13,6 +13,18 @@ public class FrameMultiplierTest {
         assertEquals(0f, FrameMultiplier.preferredRate(0, Float.NaN), 0f);
     }
 
+    @Test public void reuseOnlyCompatibleInterpolationTimes() {
+        assertEquals(4, FrameMultiplier.capacity(0, 2, 119.88f));
+        assertEquals(2, FrameMultiplier.capacity(2, 2, 120));
+        assertEquals(2, FrameMultiplier.capacity(0, 1, 60));
+        assertEquals(3, FrameMultiplier.capacity(0, 3, 120));
+        for (int capacity = 2; capacity <= 4; capacity++) {
+            for (int next = 1; next <= 4; next++) {
+                assertEquals(capacity % next == 0, FrameMultiplier.canReuse(capacity, next));
+            }
+        }
+    }
+
     @Test public void autoFollowsDetectedCadenceAndActiveDisplay() {
         float[] rates = {59.94f, 90, 119.88f, 144, 180, 240};
         int[] at30 = {2, 3, 4, 4, 4, 4};

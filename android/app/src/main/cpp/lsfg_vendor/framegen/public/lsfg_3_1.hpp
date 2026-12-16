@@ -78,7 +78,7 @@ namespace LSFG_3_1 {
     /// @throws LSFG::vulkan_error if the context cannot be presented.
     ///
     __attribute__((visibility("default")))
-    void presentContext(int32_t id, int inSem, const std::vector<int>& outSem);
+    void presentContext(int32_t id, int inSem, const std::vector<int>& outSem, bool midpointOnly = false);
 
     ///
     /// Delete an LSFG context.

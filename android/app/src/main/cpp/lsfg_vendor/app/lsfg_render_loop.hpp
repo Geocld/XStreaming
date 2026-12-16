@@ -139,10 +139,8 @@ uint32_t getRecentPostIntervalsNs(int64_t *outIntervalsNs, uint32_t cap);
 // summary, without scraping logs.
 uint32_t getProfileWindowNs(int64_t *out, uint32_t cap);
 
-// Toggle frame-gen bypass. When true, the worker skips framegen entirely and
-// blits the latest captured frame straight to the output surface — useful for
-// A/B comparisons against the generated output. Safe to call from any thread.
-void setBypass(bool bypass);
+// 1 = bypass, 2 on a 4x context = midpoint only. Applied at a frame boundary.
+void setOutputMultiplier(int multiplier);
 
 // Toggle suppression of generated frames for high-delta frame pairs.
 void setAntiArtifacts(bool enabled);

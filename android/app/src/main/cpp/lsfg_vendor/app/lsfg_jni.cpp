@@ -253,9 +253,9 @@ Java_com_lsfg_android_session_NativeBridge_getProfileWindowNs(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_lsfg_android_session_NativeBridge_setBypass(
-        JNIEnv * /*env*/, jobject /*thiz*/, jboolean bypass) {
-    lsfg_android::setBypass(bypass == JNI_TRUE);
+Java_com_lsfg_android_session_NativeBridge_setOutputMultiplier(
+        JNIEnv * /*env*/, jobject /*thiz*/, jint multiplier) {
+    lsfg_android::setOutputMultiplier(multiplier);
 }
 
 extern "C" JNIEXPORT void JNICALL
