@@ -460,6 +460,9 @@ export default {
     SmartFrameGenerationTitle: 'Smart Frame Generation',
     SmartFrameGenerationDesc:
       'Generiert nach dem Import von Lossless.dll Zwischenbilder für flüssigeres natives Streaming. Dies erhöht die GPU-Last und kann auf einigen Geräten inkompatibel oder instabil sein. Empfohlen für Geräte mit Snapdragon 8 Gen oder neuer; auf Dimensity- oder anderen Geräten mit Bedacht verwenden.',
+    FrameGenMultiplier: 'Bildmultiplikator',
+    FrameGenMultiplierDesc:
+      'Automatisch je nach Spielbildrate und Bildschirmfrequenz, bei Bedarf auch ohne Zwischenbilder. Höhere Faktoren erhöhen die GPU-Last.',
     StreamInputFpsTitle: 'Eingabebildrate der Frame-Interpolation',
     StreamInputFpsDesc:
       'Bei aktivierter Frame-Generierung erkennt Automatisch doppelte Bilder von 30-FPS-Spielen im 60-FPS-Stream. Alternativ 30 oder 60 FPS auswählen.',

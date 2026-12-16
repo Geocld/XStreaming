@@ -384,6 +384,9 @@ export default {
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
       'Tras importar Lossless.dll, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, úsalo con precaución.',
+    FrameGenMultiplier: 'Multiplicador de fotogramas',
+    FrameGenMultiplierDesc:
+      'El modo automático usa los FPS del juego y la frecuencia de la pantalla, sin interpolar si no hace falta. Un factor mayor aumenta la carga de la GPU.',
     StreamInputFpsTitle:
       'Frecuencia de fotogramas de entrada de la interpolación',
     StreamInputFpsDesc:

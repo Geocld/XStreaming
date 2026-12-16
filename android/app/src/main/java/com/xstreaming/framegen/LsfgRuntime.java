@@ -118,7 +118,8 @@ public final class LsfgRuntime {
             int width,
             int height,
             boolean hdr,
-            boolean framegenFp16
+            boolean framegenFp16,
+            int multiplier
     ) {
         Context appContext = context.getApplicationContext();
         FrameGenLog.init(appContext);
@@ -132,7 +133,7 @@ public final class LsfgRuntime {
                 cacheDir.getAbsolutePath(),
                 width,
                 height,
-                2,
+                multiplier,
                 STREAM_FLOW_SCALE,
                 STREAM_USE_PERFORMANCE_MODE,
                 hdr,
@@ -165,7 +166,7 @@ public final class LsfgRuntime {
         );
         FrameGenLog.i(
                 TAG,
-                "initContext rc=" + rc
+                "initContext rc=" + rc + " multiplier=" + multiplier
                         + " video=" + width + "x" + height
                         + " hdr=" + hdr
                         + " fp16=" + framegenFp16

@@ -419,6 +419,9 @@ export default {
     SmartFrameGenerationTitle: '스마트 프레임 생성',
     SmartFrameGenerationDesc:
       'Lossless.dll을 가져온 후 네이티브 스트리밍에 중간 프레임을 생성해 부드러움을 향상합니다. GPU 부하가 증가하며 일부 기기에서는 호환되지 않거나 불안정할 수 있습니다. Snapdragon 8 Gen 이상 기기에서 사용을 권장하며, Dimensity나 기타 기기에서는 신중히 사용하세요.',
+    FrameGenMultiplier: '프레임 생성 배율',
+    FrameGenMultiplierDesc:
+      '자동 모드는 게임 프레임 속도와 화면 주사율에 따라 배율을 선택하고 필요 없을 때는 원본을 표시합니다. 배율이 높을수록 GPU 부하가 증가합니다.',
     StreamInputFpsTitle: '프레임 보간 입력 프레임 레이트',
     StreamInputFpsDesc:
       '스마트 프레임 생성 사용 시 자동 모드는 60 FPS 스트림에서 중복된 30 FPS 영상을 감지합니다. 30 또는 60 FPS를 직접 선택할 수도 있습니다.',

@@ -43,6 +43,18 @@ const display = [
     description: t('LosslessDllImportDesc'),
   },
   {
+    name: 'framegen_multiplier',
+    type: 'radio',
+    title: t('FrameGenMultiplier'),
+    description: t('FrameGenMultiplierDesc'),
+    data: [
+      {value: 0, text: t('Auto')},
+      {value: 2, text: '2×'},
+      {value: 3, text: '3×'},
+      {value: 4, text: '4×'},
+    ],
+  },
+  {
     name: 'stream_fps',
     type: 'radio',
     title: t('StreamInputFpsTitle'),

@@ -1765,6 +1765,7 @@ void blitOutputToWindow(const AhbImage &out, bool allowGpuPost = true) {
 void workerThread() {
     int64_t prevCaptureTimestampNs = 0;
     bool havePrevCaptureTimestamp = false;
+    bool needHistory = true;
 
     // EMA-smoothed capture interval. A single static clamp cannot serve both
     // slow sources (2 fps gif → want ~500 ms paced) and fast sources (60 fps
@@ -1926,7 +1927,12 @@ void workerThread() {
         // slots with the same pixels. That makes the optical flow for the first
         // present a no-op (same image on both inputs) and the output equals the
         // input — clean instead of ghosted.
-        if (g.framesCopied == 0) {
+        // During bypass LSFG's slot index stays fixed. Seed both slots
+        // again when returning from a 60 FPS menu to a 30 FPS game.
+        const bool runFramegen = g.framegenCtxId >= 0
+                                 && !g.bypass.load(std::memory_order_relaxed)
+                                 && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
+        if (runFramegen && needHistory) {
             if (!processRealFrameIntoSlot(src, g.inSlot[0]) ||
                     !processRealFrameIntoSlot(src, g.inSlot[1])) {
                 LOGW("bootstrap frame input processing failed");
@@ -1959,9 +1965,8 @@ void workerThread() {
         }
 
         g.framesCopied++;
-        bool suppressGeneratedFrames =
-            g.antiArtifacts.load(std::memory_order_relaxed)
-            && g.framesCopied > 1
+        bool suppressGeneratedFrames = runFramegen && !needHistory
+            && g.antiArtifacts.load(std::memory_order_relaxed)
             && shouldSuppressGeneratedFrames(g.inSlot[prevSlot], g.inSlot[newSlot]);
 
         destroyAhbImage(g.vk, src);
@@ -1970,9 +1975,7 @@ void workerThread() {
         // PROFILE: input copy phase done.
         const auto tCopyDone = State::Clock::now();
 
-        const bool runFramegen = g.framegenCtxId >= 0
-                                 && !g.bypass.load(std::memory_order_relaxed)
-                                 && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
+        needHistory = !runFramegen;
         if (runFramegen) {
             // No semaphores in this minimal path — synchronous via queue idle.
             std::vector<int> outSems;  // empty
@@ -2293,6 +2296,8 @@ void workerThread() {
             // the overlay still shows live frames at capture rate. The total-FPS
             // counter stays equal to the real-FPS counter because we don't
             // increment generatedFrames here.
+            havePrevCaptureTimestamp = false;
+            emaNs = 0.0;
             blitOutputToWindow(g.inSlot[newSlot]);
         }
     }
@@ -2301,7 +2306,7 @@ void workerThread() {
 } // namespace
 
 int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
-    std::lock_guard<std::mutex> lock(g.mu);
+    std::unique_lock<std::mutex> lock(g.mu);
     if (g.initialized) return kRenderLoopAlreadyInit;
 
     // multiplier in the prefs is the *total* output rate factor (2x = 60fps from 30fps);
@@ -2423,6 +2428,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.inSlot[i]);
         if (rc != kOk) {
             LOGE("createAhbImage(input %d) failed rc=%d", i, rc);
+            lock.unlock(); // shutdownRenderLoop acquires g.mu again
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }
@@ -2434,6 +2440,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.outputs[i]);
         if (rc != kOk) {
             LOGE("createAhbImage(output %d) failed rc=%d", i, rc);
+            lock.unlock(); // shutdownRenderLoop acquires g.mu again
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }

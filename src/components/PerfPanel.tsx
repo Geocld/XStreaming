@@ -114,6 +114,7 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
         <View>
           <Text style={styles.text}>
             {fpsText}
+            {framegen?.multiplier > 0 ? ` · LSFG ${framegen.multiplier}×` : ''}
             {framegen?.auto
               ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
               : ''}{' '}

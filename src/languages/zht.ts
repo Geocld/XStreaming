@@ -437,6 +437,9 @@ export default {
     SmartFrameGenerationTitle: '智慧插幀',
     SmartFrameGenerationDesc:
       '匯入 Lossless.dll 後，為原生串流產生中間幀以提升流暢度。會增加 GPU 負載，部分裝置可能不相容或運作不穩定，建議 Snapdragon 8 Gen 以上裝置使用，天璣或其他裝置請斟酌使用。',
+    FrameGenMultiplier: '插幀倍數',
+    FrameGenMultiplierDesc:
+      '自動依遊戲幀率和螢幕更新率選擇倍數。無需插幀時保留原幀。手動選擇 2×、3× 或 4× 會增加 GPU 負載。',
     StreamInputFpsTitle: '插幀輸入幀率',
     StreamInputFpsDesc:
       '開啟智慧插幀後，自動模式會辨識 60 FPS 串流中重複的 30 FPS 畫面。也可以手動選擇 30 或 60 FPS。',

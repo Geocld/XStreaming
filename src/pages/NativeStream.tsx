@@ -3037,6 +3037,7 @@ export function NativeStreamScreenBase({
             rawFps,
             generatedFps,
             totalFps,
+            multiplier: Number(stats?.multiplier) || 0,
             auto: stats?.auto === true,
             detectedFps: Number(stats?.detectedFps) || 0,
           },
@@ -3726,7 +3727,7 @@ export function NativeStreamScreenBase({
         title: t('Toggle Performance'),
         active: showPerformance,
       });
-      // Three-state frame-generation quick switch: off / 30fps / 60fps.
+      // Input cadence and frame multiplier are independent settings.
       // Reuses the settings-page values so both stay in sync.
       const frameGenMode = getFrameGenQuickMode(settings);
       items.push({
@@ -3740,6 +3741,16 @@ export function NativeStreamScreenBase({
         }`,
         active: frameGenMode !== 'off',
       });
+      if (frameGenMode !== 'off') {
+        const factor = settings.framegen_multiplier;
+        items.push({
+          id: 'toggleFrameMultiplier',
+          title: `LSFG · ${t('FrameGenMultiplier')}: ${
+            factor ? `${factor}×` : t('Auto')
+          }`,
+          active: !!factor,
+        });
+      }
       items.push({
         id: 'toggleVirtualGamepad',
         title: t('Toggle Virtual Gamepad'),
@@ -3826,6 +3837,19 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'toggleFrameMultiplier': {
+        const current = getSettings();
+        const factors = [0, 2, 3, 4];
+        const index = factors.indexOf(current.framegen_multiplier);
+        const nextSettings = {
+          ...current,
+          framegen_multiplier: factors[(index + 1) % factors.length],
+        };
+        saveSettings(nextSettings);
+        setSettings(nextSettings);
+        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        break;
+      }
       case 'toggleStreamInputFps': {
         const nextMode = nextFrameGenQuickMode(getFrameGenQuickMode(settings));
         // Match the settings page: do not enable frame generation without the
@@ -3970,6 +3994,7 @@ export function NativeStreamScreenBase({
     settings.power_on,
     settings.smart_frame_generation,
     settings.stream_fps,
+    settings.framegen_multiplier,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4088,6 +4113,7 @@ export function NativeStreamScreenBase({
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
+            framegenMultiplier={settings.framegen_multiplier ?? 0}
             videoFps={settings.stream_fps ?? 0}
           />
           <NativeTouchOverlay
