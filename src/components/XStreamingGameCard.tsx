@@ -8,7 +8,6 @@ import {
   Platform,
 } from 'react-native';
 import {Icon, useTheme} from 'react-native-paper';
-import {useGamepadConnectedState} from '../utils/useGamepadNavigation';
 
 interface Props {
   titleItem: any;
@@ -82,11 +81,8 @@ const XStreamingGameCard: React.FC<Props> = ({
   const primaryColor = theme.colors.primary;
   const playIconColor = theme.colors.onPrimary || '#FFFFFF';
 
-  const isGamepadConnected = useGamepadConnectedState();
   const shouldHidePlay =
-    hidePlayButton !== undefined
-      ? hidePlayButton
-      : (Platform.isTV || (isGamepadConnected && propFocused));
+    hidePlayButton !== undefined ? hidePlayButton : Platform.isTV;
 
   const {primary: primaryUrl, fallback: fallbackUrl} = React.useMemo(
     () => resolvePosterUrls(titleItem),
@@ -118,6 +114,10 @@ const XStreamingGameCard: React.FC<Props> = ({
   }, []);
 
   const activeUrl = !useFallback ? (primaryUrl || fallbackUrl) : (fallbackUrl || primaryUrl);
+  const imageSource = React.useMemo(
+    () => (activeUrl ? {uri: activeUrl, cache: 'force-cache' as const} : null),
+    [activeUrl],
+  );
 
   const handleImageError = React.useCallback(() => {
     if (!useFallback && fallbackUrl) {
@@ -189,14 +189,12 @@ const XStreamingGameCard: React.FC<Props> = ({
           ];
         }}>
         {/* Background poster image with caching & auto-retry */}
-        {activeUrl && !imageFailed ? (
+        {imageSource && !imageFailed ? (
           <Image
-            source={{
-              uri: activeUrl,
-              cache: 'force-cache',
-            }}
+            source={imageSource}
             style={[styles.posterImage, isLight && styles.posterImageLight]}
             resizeMode="cover"
+            resizeMethod={Platform.OS === 'android' ? 'resize' : 'auto'}
             fadeDuration={0}
             progressiveRenderingEnabled={true}
             onError={handleImageError}
@@ -324,11 +322,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingLeft: 2, // Optical center alignment for play triangle
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 2},
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
     overflow: 'hidden',
   },
   actionButtonPressed: {
