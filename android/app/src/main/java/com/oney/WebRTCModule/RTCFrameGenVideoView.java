@@ -29,6 +29,7 @@ import androidx.media3.common.util.UnstableApi;
 import com.facebook.react.bridge.ReactContext;
 import com.lsfg.android.session.NativeBridge;
 import com.xstreaming.framegen.FrameCadence;
+import com.xstreaming.framegen.FrameSampler;
 import com.xstreaming.framegen.FrameMultiplier;
 import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameGenStatsModule;
@@ -106,12 +107,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private volatile int requestedFps = 60;
     private int activeMode = 60;
     private volatile int videoFps = 60;
-    // 30fps input mode: the host duplicates each 30fps game frame into two
-    // 60fps stream frames (A A B B). Feeding both copies to LSFG makes it
-    // interpolate duplicate frames -> worse than no framegen. Drop every
-    // second stream frame so LSFG only sees real frames at a clean 30fps.
-    private volatile boolean dropAlternateFrames;
-    private volatile int inputFrameCounter;
+    // Only touched by the GL drawer, before exporting to the ImageReader.
+    private final FrameSampler sampler = new FrameSampler();
+    private boolean sampleAt30;
 
     // NativeBridge owns a single process-wide Vulkan context. Queue shutdown
     // behind any unfinished initialization, even when React replaces the view.
@@ -147,7 +145,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private Handler inputHandler;
     private int exportedFrameLogCount;
     private int drawLogCount;
-    private long lastStableTimestampNs = Long.MIN_VALUE;
     private Surface pendingExportSurface;
     private int pendingExportWidth;
     private int pendingExportHeight;
@@ -472,10 +469,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
         FrameGenStatsModule.reportAutoFps(cadence != null ? detected : -1);
         int fps = mode == 30 || detected == 30 ? 30 : 60;
         boolean drop = mode == 30 || (cadence != null && cadence.dropAlternate());
-        if (fps != videoFps || drop != dropAlternateFrames) {
+        sampleAt30 = drop;
+        if (fps != videoFps) {
             videoFps = fps;
-            inputFrameCounter = 0;
-            dropAlternateFrames = drop;
             if (framegenActive) applyAntiArtifactsPolicy();
         }
     }
@@ -726,8 +722,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 // Keep sampling here so a rebuild cannot look like a stream gap.
                 updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
                 if (framegenActive && pendingExportSurface == null) {
-                    exported = exportProcessor.draw(
-                            textureId, timeNs / 1000L, frameWidth, frameHeight, texMatrix);
+                    // Probe every decoded frame, but don't export a second full-size
+                    // texture for the same 30 FPS sample. Keep fallback drawing
+                    // until the first native output has actually been posted.
+                    exported = !sampler.accept(timeNs, sampleAt30)
+                            || exportProcessor.draw(textureId, timeNs / 1000L,
+                                    frameWidth, frameHeight, texMatrix);
                 }
             } catch (Throwable t) {
                 FrameGenLog.w(TAG, "Framegen export failed; fallback to default OES drawer", t);
@@ -996,8 +996,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         inputReader = builder.build();
         exportedFrameLogCount = 0;
         drawLogCount = 0;
-        lastStableTimestampNs = Long.MIN_VALUE;
-        inputFrameCounter = 0;
 
         inputReader.setOnImageAvailableListener(reader -> {
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
@@ -1027,41 +1025,20 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 }
 
                 while (!pendingImages.isEmpty()) {
-                    Image image = pendingImages.removeFirst();
-                    HardwareBuffer buffer = image.getHardwareBuffer();
-                    if (buffer != null) {
-                        // 30fps input mode: drop every second stream frame so LSFG
-                        // never sees the host's duplicated frames. Keep the first
-                        // of each pair; pair phase is irrelevant since duplicates
-                        // are identical. Only pushed frames advance the synthetic
-                        // timestamp, keeping a clean 30fps cadence (33.33ms step).
-                        boolean pushThisFrame = true;
-                        if (dropAlternateFrames) {
-                            pushThisFrame = (inputFrameCounter++ % 2) == 0;
-                        }
-                        if (!pushThisFrame) {
-                            buffer.close();
-                            image.close();
-                            continue;
-                        }
-                        long stableTimestampNs = nextStableTimestampNs();
+                    try (Image image = pendingImages.removeFirst();
+                         HardwareBuffer buffer = image.getHardwareBuffer()) {
+                        if (buffer == null || !framegenActive) continue;
+                        // EGL stamps the original GL draw time. Preserve gaps even
+                        // when ImageReader or the native FIFO discarded a frame.
+                        long timestampNs = image.getTimestamp();
                         if (exportedFrameLogCount < DEBUG_FRAME_LOG_LIMIT) {
                             FrameGenLog.milestone(TAG, "FG ImageReader frame #" + (exportedFrameLogCount + 1)
-                                    + " ts=" + image.getTimestamp()
-                                    + " stableTs=" + stableTimestampNs
-                                    + " size=" + image.getWidth() + "x" + image.getHeight()
-                                    + " dropped=" + (dropAlternateFrames ? (inputFrameCounter / 2) : 0));
+                                    + " ts=" + timestampNs
+                                    + " size=" + image.getWidth() + "x" + image.getHeight());
                         }
-                        try {
-                            if (framegenActive) {
-                                NativeBridge.pushFrame(buffer, stableTimestampNs);
-                                exportedFrameLogCount++;
-                            }
-                        } finally {
-                            buffer.close();
-                        }
+                        NativeBridge.pushFrame(buffer, timestampNs, 1_000_000_000L / videoFps);
+                        exportedFrameLogCount++;
                     }
-                    image.close();
                 }
             } catch (Throwable t) {
                 FrameGenLog.w(TAG, "pushFrame failed", t);
@@ -1101,17 +1078,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
             inputThread = null;
         }
         inputHandler = null;
-        lastStableTimestampNs = Long.MIN_VALUE;
-    }
-
-    private long nextStableTimestampNs() {
-        long frameIntervalNs = 1_000_000_000L / Math.max(1, videoFps);
-        if (lastStableTimestampNs == Long.MIN_VALUE) {
-            lastStableTimestampNs = System.nanoTime();
-            return lastStableTimestampNs;
-        }
-        lastStableTimestampNs += frameIntervalNs;
-        return lastStableTimestampNs;
     }
 
     private void attachOutputSurface(SurfaceTexture surfaceTexture) {

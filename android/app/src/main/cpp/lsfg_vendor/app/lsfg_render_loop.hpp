@@ -97,7 +97,7 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 // asynchronously. `timestampNs` should come from Image.getTimestamp() when
 // available so output pacing can follow the real capture cadence.
 // Safe to call from any thread.
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs);
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs);
 
 // Shut down everything. Idempotent.
 void shutdownRenderLoop();

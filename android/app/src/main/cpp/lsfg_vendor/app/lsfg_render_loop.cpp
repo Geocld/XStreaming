@@ -180,6 +180,7 @@ struct State {
         AHardwareBuffer *ahb = nullptr;
         Clock::time_point queuedAt{};
         int64_t captureTimestampNs = 0;
+        int64_t intervalNs = 0;
     };
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
@@ -1770,6 +1771,7 @@ void workerThread() {
     int64_t prevCaptureTimestampNs = 0;
     bool havePrevCaptureTimestamp = false;
     bool needHistory = true;
+    uint64_t gapCount = 0;
 
     // EMA-smoothed capture interval. A single static clamp cannot serve both
     // slow sources (2 fps gif → want ~500 ms paced) and fast sources (60 fps
@@ -1929,14 +1931,29 @@ void workerThread() {
 
         // Bootstrap: the very first capture has no predecessor, so seed BOTH
         // slots with the same pixels. That makes the optical flow for the first
-        // present a no-op (same image on both inputs) and the output equals the
-        // input — clean instead of ghosted.
+        // present start from identical inputs. Only the real image is shown
+        // until the feature history is ready.
         // During bypass LSFG's slot index stays fixed. Seed both slots
         // again when returning from a 60 FPS menu to a 30 FPS game.
         // Snapshot once: submission, pacing and counters must agree for this pair.
         const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
         const bool runFramegen = g.framegenCtxId >= 0 && factor != 1
                                  && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
+        // A missed game tick can double apparent motion. Advance LSFG's
+        // feature history as usual, but never display a prediction across
+        // this gap. Skipping dispatch leaves stale features in the next pair.
+        const auto interval = pendingFrame.intervalNs;
+        const bool gap = runFramegen && !needHistory && havePrevCaptureTimestamp
+            && interval > 0 && pendingFrame.captureTimestampNs > 0
+            && pendingFrame.captureTimestampNs - prevCaptureTimestampNs > interval + interval * 2 / 3;
+        // The first dispatch also seeds internal feature maps. Its synthetic
+        // outputs are undefined even when both input images are identical.
+        const bool realOnly = needHistory || gap;
+        if (gap && (++gapCount <= 5 || gapCount % 60 == 0)) {
+            LOGI("LSFG input gap %.1f ms, resuming from real frame (gaps=%llu)",
+                 (pendingFrame.captureTimestampNs - prevCaptureTimestampNs) / 1e6,
+                 static_cast<unsigned long long>(gapCount));
+        }
         if (runFramegen && needHistory) {
             if (!processRealFrameIntoSlot(src, g.inSlot[0]) ||
                     !processRealFrameIntoSlot(src, g.inSlot[1])) {
@@ -2078,7 +2095,11 @@ void workerThread() {
                 // posts every generated frame immediately. SurfaceFlinger then
                 // drops all of them and the user sees only the real frame.
                 double rawNs;
-                if (haveCaptureDelta) {
+                if (interval > 0) {
+                    // Use GL time for continuity and latency, not for pacing:
+                    // decoder jitter must not stretch the generated slots.
+                    rawNs = static_cast<double>(interval);
+                } else if (haveCaptureDelta) {
                     rawNs = static_cast<double>(
                         pendingFrame.captureTimestampNs - prevCaptureTimestampNs);
                 } else {
@@ -2159,7 +2180,9 @@ void workerThread() {
             prevCaptureTimestampNs = pendingFrame.captureTimestampNs;
             havePrevCaptureTimestamp = pendingFrame.captureTimestampNs > 0;
 
-            if (suppressGeneratedFrames && !g.outputs.empty()
+            if (realOnly) {
+                timedBlit(g.inSlot[newSlot]);
+            } else if (suppressGeneratedFrames && !g.outputs.empty()
                     && captureInterval != State::Clock::duration::zero()) {
                 // For stream input, dropping the whole generated half of the pair
                 // makes cadence visibly collapse (reads as flashing / stutter).
@@ -2249,7 +2272,7 @@ void workerThread() {
                 timedBlit(g.inSlot[newSlot]);
             }
 
-            if (!suppressGeneratedFrames) {
+            if (!realOnly && !suppressGeneratedFrames) {
                 g.generatedFrames.fetch_add(count, std::memory_order_relaxed);
             }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
@@ -2545,7 +2568,7 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h) {
     }
 }
 
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs) {
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
     if (ahb == nullptr) return;
     const uint32_t pushLogIndex = g.pushLogCount.load(std::memory_order_relaxed);
     if (pushLogIndex < 30) {
@@ -2587,6 +2610,7 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs) {
             .ahb = ahb,
             .queuedAt = State::Clock::now(),
             .captureTimestampNs = timestampNs,
+            .intervalNs = intervalNs,
         });
     }
     g.pendingCv.notify_one();
