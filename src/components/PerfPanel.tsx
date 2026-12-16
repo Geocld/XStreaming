@@ -2,6 +2,7 @@ import React from 'react';
 import {StyleSheet, View, NativeModules} from 'react-native';
 import {Text} from 'react-native-paper';
 import {useTranslation} from 'react-i18next';
+import {frameGenQualityKey} from '../common/frameGenQuality';
 import {formatStreamResolution} from '../common/streamDimensions';
 import {getSettings} from '../store/settingStore';
 import {getXcloudRegionFlag} from '../common/settings/xcloud';
@@ -115,6 +116,9 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           <Text style={styles.text}>
             {fpsText}
             {framegen?.multiplier > 0 ? ` · LSFG ${framegen.multiplier}×` : ''}
+            {framegen?.multiplier > 1
+              ? ` ${t(frameGenQualityKey(settings.framegen_quality))}`
+              : ''}
             {framegen?.auto
               ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
               : ''}{' '}

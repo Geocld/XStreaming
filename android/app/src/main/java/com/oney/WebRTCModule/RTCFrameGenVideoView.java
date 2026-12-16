@@ -30,6 +30,7 @@ import com.facebook.react.bridge.ReactContext;
 import com.lsfg.android.session.NativeBridge;
 import com.xstreaming.framegen.FrameCadence;
 import com.xstreaming.framegen.FrameMultiplier;
+import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameGenStatsModule;
 import com.xstreaming.framegen.FrameGenExportProcessor;
 import com.xstreaming.framegen.FrameGenLog;
@@ -117,6 +118,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private static final ExecutorService LSFG_WORKER = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int session;
+    private FrameGenQuality requestedQuality = FrameGenQuality.PERFORMANCE;
+    private FrameGenQuality activeQuality;
     private int requestedMultiplier;
     private int allocatedMultiplier;
     private int currentMultiplier;
@@ -423,6 +426,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     public void setFramegenFp16(boolean enabled) {
         framegenFp16 = enabled;
+    }
+
+    public void setFramegenQuality(int value) {
+        FrameGenQuality quality = FrameGenQuality.fromSetting(value);
+        if (requestedQuality == quality) return;
+        requestedQuality = quality;
+        // Allow recovery if this GPU could not initialize the previous preset.
+        if (framegenUnavailable && activeQuality != null) {
+            framegenUnavailable = false;
+            updateWindowRefreshRate();
+        }
     }
 
     public void setFramegenMultiplier(int multiplier) {
@@ -801,12 +815,14 @@ public class RTCFrameGenVideoView extends ViewGroup {
         final int generation = ++session;
         activeRefreshRate = currentRefreshRate();
         final int multiplier = selectedMultiplier();
+        final FrameGenQuality quality = requestedQuality;
+        activeQuality = quality;
         final int capacity = FrameMultiplier.capacity(requestedMultiplier, multiplier,
                 Math.max(activeRefreshRate, requestedWindowRate));
         FrameGenLog.configure(getContext(), logVerbose);
         FrameGenLog.milestone(TAG, "FG bootstrap start " + width + "x" + height
                 + " outputReady=" + outputSurfaceReady
-                + " fp16=" + framegenFp16);
+                + " quality=" + quality + " fp16=" + framegenFp16);
         final Context appContext = getContext().getApplicationContext();
         final int renderWidth = width;
         final int renderHeight = height;
@@ -820,7 +836,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
                         renderHeight,
                         false,
                         framegenFp16,
-                        capacity
+                        capacity,
+                        quality
                 );
                 enableLsfg = rc == 0;
                 if (!enableLsfg) {
@@ -836,6 +853,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
             mainHandler.post(() -> {
                 if (generation != session) return;
                 bootstrapInProgress = false;
+                if (quality != requestedQuality) {
+                    teardownLsfg();
+                    maybeStartFramegen(width, height);
+                    return;
+                }
                 if (!finalEnableLsfg) {
                     framegenUnavailable = true;
                     restoreWindowRefreshRate();
@@ -902,16 +924,19 @@ public class RTCFrameGenVideoView extends ViewGroup {
             NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / hz));
         }
         int next = selectedMultiplier();
+        // Flow scale and shader family are fixed at Vulkan initialization.
+        // Coalesce changes on the monitor tick, independently of cadence.
+        if (activeQuality != requestedQuality) {
+            restartFramegen();
+            return;
+        }
         // Wait for two consecutive samples before rebuilding GPU resources
         // in auto mode. A display mode switch can briefly report a lower Hz.
         if (next != currentMultiplier && (requestedMultiplier != 0 || next == pendingMultiplier)) {
             // Pass-through works with any allocation. Retain the GPU context
             // while a 60 FPS menu temporarily replaces a 30 FPS game.
             if (!FrameMultiplier.canReuse(allocatedMultiplier, next)) {
-                int width = inputReader.getWidth();
-                int height = inputReader.getHeight();
-                teardownLsfg();
-                maybeStartFramegen(width, height);
+                restartFramegen();
                 return;
             }
             applyMultiplier(next);
@@ -1246,6 +1271,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
         } catch (IllegalArgumentException | IllegalStateException e) {
             Log.w(TAG, "setFrameRate(" + refreshRate + "Hz) failed", e);
         }
+    }
+
+    private void restartFramegen() {
+        int width = inputReader.getWidth();
+        int height = inputReader.getHeight();
+        teardownLsfg();
+        maybeStartFramegen(width, height);
     }
 
     private void teardownLsfg() {

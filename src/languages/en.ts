@@ -492,6 +492,12 @@ export default {
     SmartFrameGenerationTitle: 'Smart frame generation',
     SmartFrameGenerationDesc:
       'After importing Lossless.dll, generates intermediate frames for native streaming to improve smoothness. This increases GPU load and may be incompatible or unstable on some devices. Recommended for Snapdragon 8 Gen or newer devices; use with discretion on Dimensity or other devices.',
+    FrameGenQualityTitle: 'Frame generation quality',
+    FrameGenPerformance: 'Performance',
+    FrameGenBalanced: 'Balanced',
+    FrameGenQuality: 'Quality',
+    FrameGenQualityDesc:
+      'Percentages indicate optical flow resolution. Quality uses standard LSFG and requires more GPU power. Switching briefly reloads LSFG.',
     FrameGenMultiplier: 'Frame multiplier',
     FrameGenMultiplierDesc:
       'Auto uses the game frame rate and display refresh rate, keeping original frames when interpolation is unnecessary. Higher multipliers increase GPU load.',

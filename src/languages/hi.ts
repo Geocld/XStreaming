@@ -434,6 +434,12 @@ export default {
     SmartFrameGenerationTitle: 'स्मार्ट फ्रेम जनरेशन',
     SmartFrameGenerationDesc:
       'Lossless.dll आयात करने के बाद, स्मूथनेस बढ़ाने के लिए नेटिव स्ट्रीमिंग में बीच के फ्रेम बनाता है। इससे GPU लोड बढ़ता है और कुछ डिवाइस पर यह असंगत या अस्थिर हो सकता है। Snapdragon 8 Gen या उससे बेहतर डिवाइस के लिए अनुशंसित; Dimensity या अन्य डिवाइस पर सावधानी से उपयोग करें।',
+    FrameGenQualityTitle: 'फ़्रेम जनरेशन की गुणवत्ता',
+    FrameGenPerformance: 'प्रदर्शन',
+    FrameGenBalanced: 'संतुलित',
+    FrameGenQuality: 'गुणवत्ता',
+    FrameGenQualityDesc:
+      'प्रतिशत ऑप्टिकल फ़्लो का रिज़ॉल्यूशन है। गुणवत्ता मोड में मानक LSFG से GPU पर अधिक भार पड़ता है। बदलने पर LSFG फिर लोड होता है।',
     FrameGenMultiplier: 'फ़्रेम गुणक',
     FrameGenMultiplierDesc:
       'ऑटो मोड गेम की फ़्रेम दर और स्क्रीन की रिफ़्रेश दर के अनुसार ज़रूरत पड़ने पर फ़्रेम बनाता है। अधिक गुणक से GPU का लोड बढ़ता है।',

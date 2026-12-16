@@ -1,3 +1,4 @@
+import {frameGenQualityKeys} from '../frameGenQuality';
 import i18next from '../../i18n';
 
 const {t} = i18next;
@@ -53,6 +54,16 @@ const display = [
       {value: 3, text: '3×'},
       {value: 4, text: '4×'},
     ],
+  },
+  {
+    name: 'framegen_quality',
+    type: 'radio',
+    title: t('FrameGenQualityTitle'),
+    description: t('FrameGenQualityDesc'),
+    data: frameGenQualityKeys.map((key, value) => ({
+      value,
+      text: `${t(key)} (${[70, 85, 100][value]}%)`,
+    })),
   },
   {
     name: 'stream_fps',

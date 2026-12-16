@@ -62,6 +62,11 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setFramegenFp16(enabled);
     }
 
+    @ReactProp(name = "framegenQuality", defaultInt = 0)
+    public void setFramegenQuality(RTCFrameGenVideoView view, int quality) {
+        view.setFramegenQuality(quality);
+    }
+
     @ReactProp(name = "framegenMultiplier", defaultInt = 0)
     public void setFramegenMultiplier(RTCFrameGenVideoView view, int multiplier) {
         view.setFramegenMultiplier(multiplier);

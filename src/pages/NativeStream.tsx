@@ -43,6 +43,7 @@ import CustomVirtualGamepad from '../components/CustomVirtualGamepad';
 import VirtualGamepadEditor, {
   ButtonConfig,
 } from '../components/VirtualGamepadEditor';
+import {frameGenQualityKey, frameGenQualityKeys} from '../common/frameGenQuality';
 import PerfPanel from '../components/PerfPanel';
 import RecordingIndicator from '../components/RecordingIndicator';
 import gameRecorder from '../utils/gameRecorder';
@@ -3750,6 +3751,13 @@ export function NativeStreamScreenBase({
           }`,
           active: !!factor,
         });
+        items.push({
+          id: 'toggleFrameQuality',
+          title: `LSFG · ${t('FrameGenQualityTitle')}: ${t(
+            frameGenQualityKey(settings.framegen_quality),
+          )}`,
+          active: settings.framegen_quality > 0,
+        });
       }
       items.push({
         id: 'toggleVirtualGamepad',
@@ -3837,6 +3845,21 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'toggleFrameQuality': {
+        const current = getSettings();
+        const nextSettings = {
+          ...current,
+          framegen_quality:
+            (frameGenQualityKeys.indexOf(
+              frameGenQualityKey(current.framegen_quality),
+            ) + 1) %
+            frameGenQualityKeys.length,
+        };
+        saveSettings(nextSettings);
+        setSettings(nextSettings);
+        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        break;
+      }
       case 'toggleFrameMultiplier': {
         const current = getSettings();
         const factors = [0, 2, 3, 4];
@@ -3995,6 +4018,7 @@ export function NativeStreamScreenBase({
     settings.smart_frame_generation,
     settings.stream_fps,
     settings.framegen_multiplier,
+    settings.framegen_quality,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4114,6 +4138,7 @@ export function NativeStreamScreenBase({
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
             framegenMultiplier={settings.framegen_multiplier ?? 0}
+            framegenQuality={settings.framegen_quality ?? 0}
             videoFps={settings.stream_fps ?? 0}
           />
           <NativeTouchOverlay

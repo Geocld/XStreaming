@@ -470,6 +470,12 @@ export default {
     SmartFrameGenerationTitle: '智能插帧',
     SmartFrameGenerationDesc:
       '导入Lossless.dll后，为原生串流生成中间帧以提升流畅度。会增加 GPU 负载，部分设备可能不兼容或运行不稳定，建议骁龙8gen以上设备使用，天玑或其他设备请酌情使用。',
+    FrameGenQualityTitle: '插帧质量',
+    FrameGenPerformance: '性能',
+    FrameGenBalanced: '均衡',
+    FrameGenQuality: '质量',
+    FrameGenQualityDesc:
+      '百分比为光流分辨率比例。质量档使用 LSFG 标准模式，GPU 负载更高。切换时会短暂重新加载。',
     FrameGenMultiplier: '插帧倍数',
     FrameGenMultiplierDesc:
       '自动根据游戏帧率和屏幕刷新率选择倍数。无需插帧时保留原帧。手动选择 2×、3× 或 4× 会增加 GPU 负载。',
