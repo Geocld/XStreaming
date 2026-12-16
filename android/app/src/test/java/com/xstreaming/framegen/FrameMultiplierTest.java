@@ -4,6 +4,15 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 public class FrameMultiplierTest {
+    @Test public void prefersEvenPacingFor120Fps() {
+        assertEquals(120f, FrameMultiplier.preferredRate(165, 60, 120, 90, 144), 0f);
+        assertEquals(119.88f, FrameMultiplier.preferredRate(119.88f, 144), 0f);
+        assertEquals(240f, FrameMultiplier.preferredRate(120, 240), 0f);
+        assertEquals(144f, FrameMultiplier.preferredRate(60, 144), 0f);
+        assertEquals(90f, FrameMultiplier.preferredRate(90, 60), 0f);
+        assertEquals(0f, FrameMultiplier.preferredRate(0, Float.NaN), 0f);
+    }
+
     @Test public void autoFollowsDetectedCadenceAndActiveDisplay() {
         float[] rates = {59.94f, 90, 119.88f, 144, 180, 240};
         int[] at30 = {2, 3, 4, 4, 4, 4};

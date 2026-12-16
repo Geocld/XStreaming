@@ -444,7 +444,11 @@ bool shouldSuppressGeneratedFrames(const AhbImage &prev, const AhbImage &cur) {
             const uint8_t *b = curBytes + y * curStride + x * 4;
             const int prevLuma = (77 * a[0] + 150 * a[1] + 29 * a[2]) >> 8;
             const int curLuma = (77 * b[0] + 150 * b[1] + 29 * b[2]) >> 8;
-            totalDelta += static_cast<uint32_t>(std::abs(curLuma - prevLuma));
+            // A small moving, high-contrast edge can dominate the sparse
+            // sample grid. Require at least a quarter of the image to change
+            // before suppressing interpolation, retaining the full-frame gate.
+            const auto delta = static_cast<uint32_t>(std::abs(curLuma - prevLuma));
+            totalDelta += std::min(delta, 4u * kLumaDeltaThreshold);
             samples++;
         }
     }

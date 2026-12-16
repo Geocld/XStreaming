@@ -1,6 +1,7 @@
 package com.oney.WebRTCModule;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -18,6 +19,8 @@ import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 
 import androidx.core.view.ViewCompat;
 import androidx.media3.common.util.GlUtil.GlException;
@@ -119,6 +122,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int currentMultiplier;
     private int pendingMultiplier;
     private float activeRefreshRate;
+    private Window refreshWindow;
+    private float previousWindowRate;
+    private float requestedWindowRate;
+    private int requestedModeId;
     private volatile boolean framegenActive;
     private boolean framegenDisplayActive;
     private boolean framegenUnavailable;
@@ -206,6 +213,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         framegenUnavailable = false;
+        updateWindowRefreshRate();
         outputDisplayView.onResume();
         tryAddRendererToVideoTrack();
     }
@@ -213,6 +221,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onDetachedFromWindow() {
         try {
+            restoreWindowRefreshRate();
             removeRendererFromVideoTrack();
             teardownLsfg();
             releaseInputReader();
@@ -452,7 +461,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
             videoFps = fps;
             inputFrameCounter = 0;
             dropAlternateFrames = drop;
-            applyAntiArtifactsPolicy();
+            if (framegenActive) applyAntiArtifactsPolicy();
         }
     }
 
@@ -526,6 +535,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 if (!initOk) {
                     inputRenderer.init(sharedContext, rendererEvents);
                     framegenUnavailable = true;
+                    restoreWindowRefreshRate();
                     FrameGenLog.w(TAG, "FG drawer init failed; fallback to default renderer");
                 } else {
                     FrameGenLog.milestone(TAG, "FG drawer initialized with recordable EGL config");
@@ -693,23 +703,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
             maybeStartFramegen(frameWidth, frameHeight);
             attachPendingExportSurfaceOnGlThread();
 
-            if (!framegenActive || pendingExportSurface != null) {
-                invokeFallbackDrawOes(args, viewportX, viewportY, viewportWidth, viewportHeight);
-                return;
-            }
-
             boolean exported = false;
             try {
                 ensureExportProcessorInitialized();
                 long timeNs = System.nanoTime();
+                // The WebRTC stream keeps running while Vulkan reallocates.
+                // Keep sampling here so a rebuild cannot look like a stream gap.
                 updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
-                exported = exportProcessor.draw(
-                        textureId,
-                        timeNs / 1000L,
-                        frameWidth,
-                        frameHeight,
-                        texMatrix
-                );
+                if (framegenActive && pendingExportSurface == null) {
+                    exported = exportProcessor.draw(
+                            textureId, timeNs / 1000L, frameWidth, frameHeight, texMatrix);
+                }
             } catch (Throwable t) {
                 FrameGenLog.w(TAG, "Framegen export failed; fallback to default OES drawer", t);
             }
@@ -832,6 +836,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 bootstrapInProgress = false;
                 if (!finalEnableLsfg) {
                     framegenUnavailable = true;
+                    restoreWindowRefreshRate();
                     setFramegenDisplayActive(false);
                     FrameGenLog.milestone(TAG, "FG bootstrap failed before input reader");
                     return;
@@ -840,6 +845,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                         || inputReader.getHeight() != renderHeight)
                         && !prepareInputReader(renderWidth, renderHeight)) {
                     framegenUnavailable = true;
+                    restoreWindowRefreshRate();
                     teardownLsfg();
                     setFramegenDisplayActive(false);
                     FrameGenLog.milestone(TAG, "FG input reader preparation failed");
@@ -1134,8 +1140,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 && outputSurfaceHeight == lastBoundOutputHeight) {
             return;
         }
-        float targetRefreshRate = resolveTargetRefreshRateHz();
-        requestMaxRefreshRate(outputSurface, targetRefreshRate);
+        if (Looper.myLooper() == Looper.getMainLooper()) updateWindowRefreshRate();
+        float targetRefreshRate = refreshWindow == null ? currentRefreshRate() : requestedWindowRate;
+        requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), targetRefreshRate);
         NativeBridge.setOutputSurface(outputSurface, outputSurfaceWidth, outputSurfaceHeight);
         activeRefreshRate = currentRefreshRate();
         NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / activeRefreshRate));
@@ -1159,41 +1166,83 @@ public class RTCFrameGenVideoView extends ViewGroup {
         return hz > 1f ? hz : 60f;
     }
 
-    private float resolveTargetRefreshRateHz() {
-        Display display = outputDisplayView.getDisplay();
-        if (display == null) {
-            return 0f;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Display.Mode[] modes = display.getSupportedModes();
-            if (modes != null && modes.length > 0) {
-                float maxRefreshRate = 0f;
-                for (Display.Mode mode : modes) {
-                    if (mode != null && mode.getRefreshRate() > maxRefreshRate) {
-                        maxRefreshRate = mode.getRefreshRate();
-                    }
-                }
-                if (maxRefreshRate > 0f) {
-                    return maxRefreshRate;
-                }
+    private Display.Mode preferredMode() {
+        Display display = getDisplay();
+        if (display == null) return null;
+        Display.Mode current = display.getMode();
+        Display.Mode[] modes = display.getSupportedModes();
+        float[] rates = new float[modes.length];
+        for (int i = 0; i < modes.length; i++) {
+            Display.Mode mode = modes[i];
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                rates[i] = mode.getRefreshRate();
             }
         }
-        return display.getRefreshRate();
+        float target = FrameMultiplier.preferredRate(rates);
+        for (int i = 0; i < modes.length; i++) {
+            if (rates[i] == target && target > 0) return modes[i];
+        }
+        return current;
     }
 
-    private void requestMaxRefreshRate(Surface surface, float refreshRate) {
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) updateWindowRefreshRate();
+        else restoreWindowRefreshRate();
+    }
+
+    private void updateWindowRefreshRate() {
+        if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE
+                || framegenUnavailable || refreshWindow != null) return;
+        Context context = getContext();
+        Activity activity = context instanceof ReactContext
+                ? ((ReactContext) context).getCurrentActivity()
+                : context instanceof Activity ? (Activity) context : null;
+        if (activity == null || activity.isDestroyed()) return;
+
+        // The native output Surface is an offscreen texture. Request the rate
+        // on the actual window even when input comes only from a gamepad.
+        Window window = activity.getWindow();
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        Display.Mode mode = preferredMode();
+        if (mode == null || mode.getRefreshRate() <= 60.5f
+                || attrs.preferredDisplayModeId != 0) return;
+        float target = mode.getRefreshRate();
+        requestedModeId = mode.getModeId();
+        previousWindowRate = attrs.preferredRefreshRate;
+        requestedWindowRate = target;
+        refreshWindow = window;
+        attrs.preferredRefreshRate = target;
+        attrs.preferredDisplayModeId = requestedModeId;
+        window.setAttributes(attrs);
+    }
+
+    private void restoreWindowRefreshRate() {
+        Window window = refreshWindow;
+        if (window == null) return;
+        refreshWindow = null;
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        boolean ownedRate = attrs.preferredRefreshRate == requestedWindowRate;
+        boolean ownedMode = attrs.preferredDisplayModeId == requestedModeId;
+        if (ownedRate) attrs.preferredRefreshRate = previousWindowRate;
+        if (ownedMode) attrs.preferredDisplayModeId = 0;
+        if (ownedMode || ownedRate) window.setAttributes(attrs);
+    }
+
+    private void requestOutputRefreshRate(Surface surface, float refreshRate) {
         if (surface == null || !surface.isValid()
-                || refreshRate <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return;
-        }
+                || refreshRate <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         try {
-            surface.setFrameRate(
-                    refreshRate,
-                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                    Surface.CHANGE_FRAME_RATE_ALWAYS
-            );
-        } catch (Throwable t) {
-            Log.w(TAG, "setFrameRate(" + refreshRate + "Hz) failed", t);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                        Surface.CHANGE_FRAME_RATE_ALWAYS);
+            } else {
+                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+            }
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Log.w(TAG, "setFrameRate(" + refreshRate + "Hz) failed", e);
         }
     }
 
