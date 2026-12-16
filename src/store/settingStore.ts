@@ -196,7 +196,7 @@ const defaultSettings: Settings = {
   show_menu: false,
   fsr: false,
   smart_frame_generation: false,
-  stream_fps: 60,
+  stream_fps: 0,
   coop: false,
   use_msal_login: false,
   enable_microphone: false,

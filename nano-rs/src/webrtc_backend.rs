@@ -61,12 +61,13 @@ struct PeerSharedState {
     video_frames_received: AtomicU64,
     video_frames_dropped: AtomicU64,
     video_jitter_us: AtomicU64,
+    dimensions: (u32, u32),
     max_touchpoints: u8,
     coop: bool,
 }
 
 impl PeerSharedState {
-    fn new(max_touchpoints: u8, coop: bool) -> Self {
+    fn new(dimensions: (u32, u32), max_touchpoints: u8, coop: bool) -> Self {
         Self {
             local_candidates: Mutex::new(Vec::new()),
             observed_tracks: Mutex::new(Vec::new()),
@@ -82,6 +83,12 @@ impl PeerSharedState {
             video_frames_received: AtomicU64::new(0),
             video_frames_dropped: AtomicU64::new(0),
             video_jitter_us: AtomicU64::new(0),
+            // 1081 selects the HQ client profile, not a pixel height.
+            dimensions: if dimensions.1 == 1081 {
+                (dimensions.0, 1080)
+            } else {
+                dimensions
+            },
             max_touchpoints,
             coop,
         }
@@ -146,6 +153,7 @@ pub struct PeerStatsBaseline {
 impl RealNanoPeerConnection {
     pub async fn new(
         plan: &PeerConnectionPlan,
+        dimensions: (u32, u32),
         max_touchpoints: u8,
         coop: bool,
         video_sink: Option<Arc<dyn VideoFrameSink + Send + Sync>>,
@@ -174,7 +182,7 @@ impl RealNanoPeerConnection {
                 .await
                 .map_err(|error| NanoError::PeerConnectionOwned(error.to_string()))?,
         );
-        let shared = Arc::new(PeerSharedState::new(max_touchpoints, coop));
+        let shared = Arc::new(PeerSharedState::new(dimensions, max_touchpoints, coop));
         let mut peer = Self {
             pc,
             shared,
@@ -626,8 +634,8 @@ impl RealNanoPeerConnection {
             Vec::new(),
             vec![frame],
             Vec::new(),
-            1920,
-            1080,
+            self.shared.dimensions.0,
+            self.shared.dimensions.1,
         );
         channel
             .send(&Bytes::from(packet.to_bytes(now_ms())))
@@ -772,7 +780,7 @@ async fn send_initial_message_bundle(
     channel: &RTCDataChannel,
     shared: &PeerSharedState,
 ) -> Result<(), NanoError> {
-    for message in initial_system_ui_messages(shared.max_touchpoints as u32) {
+    for message in initial_system_ui_messages(shared.max_touchpoints as u32, shared.dimensions) {
         channel
             .send_text(message.to_json())
             .await
@@ -812,7 +820,14 @@ async fn send_processed_frame(
         frame_decoded_time_ms: now_u32,
         frame_rendered_time_ms: now_u32,
     };
-    let packet = InputPacket::with_data(sequence, vec![frame], Vec::new(), Vec::new(), 1920, 1080);
+    let packet = InputPacket::with_data(
+        sequence,
+        vec![frame],
+        Vec::new(),
+        Vec::new(),
+        shared.dimensions.0,
+        shared.dimensions.1,
+    );
     channel
         .send(&Bytes::from(packet.to_bytes(now)))
         .await

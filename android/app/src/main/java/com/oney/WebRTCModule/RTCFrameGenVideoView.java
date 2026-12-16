@@ -24,6 +24,8 @@ import androidx.media3.common.util.UnstableApi;
 
 import com.facebook.react.bridge.ReactContext;
 import com.lsfg.android.session.NativeBridge;
+import com.xstreaming.framegen.FrameCadence;
+import com.xstreaming.framegen.FrameGenStatsModule;
 import com.xstreaming.framegen.FrameGenExportProcessor;
 import com.xstreaming.framegen.FrameGenLog;
 import com.xstreaming.framegen.LsfgRuntime;
@@ -93,6 +95,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float fsrSharpness = 2f;
     private boolean logVerbose;
     private boolean framegenFp16;
+    private volatile int requestedFps = 60;
+    private int activeMode = 60;
     private volatile int videoFps = 60;
     // 30fps input mode: the host duplicates each 30fps game frame into two
     // 60fps stream frames (A A B B). Feeding both copies to LSFG makes it
@@ -398,13 +402,25 @@ public class RTCFrameGenVideoView extends ViewGroup {
     }
 
     public void setVideoFps(int fps) {
-        if (fps > 0) {
-            videoFps = fps;
+        requestedFps = fps == 0 || fps == 30 ? fps : 60;
+    }
 
-            // Only drop frames in the explicit 30fps input mode. 60 (default)
-            // keeps the original pass-through behavior.
-            dropAlternateFrames = fps == 30;
+    private void updateInputCadence(int texture, float[] matrix, long timeNs, int width, int height) {
+        int mode = requestedFps;
+        if (mode != activeMode) {
+            exportProcessor.resetCadence();
+            activeMode = mode;
+        }
+        FrameCadence cadence = mode == 0
+                ? exportProcessor.observeCadence(texture, matrix, timeNs, width, height) : null;
+        int detected = cadence == null ? 0 : cadence.fps();
+        FrameGenStatsModule.reportAutoFps(cadence != null ? detected : -1);
+        int fps = mode == 30 || detected == 30 ? 30 : 60;
+        boolean drop = mode == 30 || (cadence != null && cadence.dropAlternate());
+        if (fps != videoFps || drop != dropAlternateFrames) {
+            videoFps = fps;
             inputFrameCounter = 0;
+            dropAlternateFrames = drop;
             applyAntiArtifactsPolicy();
         }
     }
@@ -420,7 +436,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         try {
             // 30fps input keeps only real frames -> disable the duplicate-frame
             // tuned anti-artifact gate; 60fps default keeps it on.
-            NativeBridge.setAntiArtifacts(!dropAlternateFrames);
+            NativeBridge.setAntiArtifacts(videoFps != 30);
         } catch (Throwable t) {
             FrameGenLog.w(TAG, "setAntiArtifacts failed", t);
         }
@@ -654,9 +670,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
             boolean exported = false;
             try {
                 ensureExportProcessorInitialized();
+                long timeNs = System.nanoTime();
+                updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
                 exported = exportProcessor.draw(
                         textureId,
-                        System.nanoTime() / 1000L,
+                        timeNs / 1000L,
                         frameWidth,
                         frameHeight,
                         texMatrix
@@ -1307,6 +1325,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         } catch (Throwable t) {
             Log.w(TAG, "Failed to release frame export processor", t);
         }
+        FrameGenStatsModule.reportAutoFps(-1);
         exportProcessorInitialized = false;
 
         if (fallbackDrawer != null) {

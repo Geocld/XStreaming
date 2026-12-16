@@ -59,7 +59,42 @@ public class FsrVideoProcessor implements VideoProcessor {
     private boolean mobileHasHdrToneMap;
     private boolean twoPassFailureLogged;
 
-    private boolean fsrEnabled = true;
+    private volatile boolean fsrEnabled = true;
+
+    // Only a completed FSR pass counts. The LSFG export surface is an intermediate
+    // texture and may be smaller than the final display surface.
+    private static final class Output {
+        final String size;
+        volatile long drawNs;
+
+        Output(int width, int height) {
+            size = width + "×" + height;
+        }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicReference<Output> activeOutput =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    private Output output;
+
+    @Nullable
+    public static String recentOutput() {
+        Output current = activeOutput.get();
+        return current != null && System.nanoTime() - current.drawNs < 1_500_000_000L
+                ? current.size : null;
+    }
+
+    private void reportOutput() {
+        output.drawNs = System.nanoTime();
+        if (activeOutput.get() != output) {
+            Log.i(TAG, "FSR draw " + activeShaderDir + " output " + output.size);
+            activeOutput.set(output);
+        }
+    }
+
+    private void clearOutput() {
+        if (output != null && activeOutput.get() == output) activeOutput.compareAndSet(output, null);
+    }
+
     private boolean hdrInputEnabled;
     private boolean usingPqWindow;
 
@@ -150,6 +185,8 @@ public class FsrVideoProcessor implements VideoProcessor {
             return;
         }
         Log.i(TAG, "setSurfaceSize(" + width + "," + height + ")");
+        clearOutput();
+        output = new Output(width, height);
         outputWidth = width;
         outputHeight = height;
         outputSize = new float[]{width, height};
@@ -184,6 +221,7 @@ public class FsrVideoProcessor implements VideoProcessor {
 
     @Override
     public void release() {
+        clearOutput();
         resetPrograms();
         deleteFramebuffer();
     }
@@ -415,6 +453,7 @@ public class FsrVideoProcessor implements VideoProcessor {
                 return drawPassthrough(frameTexture, transformMatrix);
             }
         }
+        reportOutput();
         return true;
     }
 
@@ -459,6 +498,7 @@ public class FsrVideoProcessor implements VideoProcessor {
         if (!checkGlError("Failed mobile FSR draw")) {
             return drawPassthrough(frameTexture, transformMatrix);
         }
+        reportOutput();
         return true;
     }
 
@@ -517,6 +557,7 @@ public class FsrVideoProcessor implements VideoProcessor {
     }
 
     private boolean drawPassthrough(int frameTexture, float[] transformMatrix) {
+        clearOutput();
         GlProgram program;
         try {
             program = ensurePassthroughProgram();

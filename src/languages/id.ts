@@ -498,7 +498,7 @@ export default {
       'Setelah mengimpor Lossless.dll, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; gunakan dengan bijak di perangkat Dimensity atau lainnya.',
     StreamInputFpsTitle: 'Laju frame input interpolasi',
     StreamInputFpsDesc:
-      'Setelah mengaktifkan pembuatan frame cerdas, mengaturnya ke 30 FPS dapat memberikan performa yang lebih baik untuk beberapa game yang berjalan secara native pada 30 FPS (seperti GTA 6).',
+      'Saat pembuatan frame cerdas aktif, mode otomatis mendeteksi konten 30 FPS yang digandakan dalam streaming 60 FPS. Anda juga dapat memilih 30 atau 60 FPS.',
     LosslessDllImportTitle: 'Impor Lossless.dll',
     LosslessDllImportDesc:
       'Siapkan file Lossless.dll dari sumber yang sah dan impor satu kali. File disimpan di penyimpanan privat aplikasi sehingga tidak perlu diimpor setiap kali aplikasi dijalankan.',

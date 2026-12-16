@@ -387,7 +387,7 @@ export default {
     StreamInputFpsTitle:
       'Frecuencia de fotogramas de entrada de la interpolación',
     StreamInputFpsDesc:
-      'Después de activar la generación inteligente de fotogramas, establecer esta opción en 30 FPS puede mejorar el rendimiento en algunos juegos que se ejecutan de forma nativa a 30 FPS (como GTA 6).',
+      'Con la generación inteligente de fotogramas, el modo automático detecta contenido de 30 FPS duplicado en una transmisión de 60 FPS. También puedes elegir 30 o 60 FPS.',
     LosslessDllImportTitle: 'Importar Lossless.dll',
     LosslessDllImportDesc:
       'Prepara un archivo de origen legal llamado Lossless.dll e impórtalo una sola vez. Se guarda en el almacenamiento privado de la aplicación y no tendrás que importarlo cada vez que la inicies.',
