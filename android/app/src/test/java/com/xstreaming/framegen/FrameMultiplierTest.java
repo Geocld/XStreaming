@@ -13,6 +13,17 @@ public class FrameMultiplierTest {
         assertEquals(0f, FrameMultiplier.preferredRate(0, Float.NaN), 0f);
     }
 
+    @Test public void alignsManualTripleToThirtyFpsContent() {
+        float[] modes = {60, 90, 120, 144, 165};
+        assertEquals(90f, FrameMultiplier.preferredRateFor(3, 30, modes), 0f);
+        assertEquals(89.91f, FrameMultiplier.preferredRateFor(3, 30, 89.91f, 120), 0f);
+        assertEquals(180f, FrameMultiplier.preferredRateFor(3, 30, 90, 120, 180), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(3, 30, 60, 120), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(3, 60, modes), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(0, 30, modes), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(4, 30, modes), 0f);
+    }
+
     @Test public void reuseOnlyCompatibleInterpolationTimes() {
         assertEquals(4, FrameMultiplier.capacity(0, 2, 119.88f));
         assertEquals(2, FrameMultiplier.capacity(2, 2, 120));

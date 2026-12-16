@@ -43,7 +43,11 @@ import CustomVirtualGamepad from '../components/CustomVirtualGamepad';
 import VirtualGamepadEditor, {
   ButtonConfig,
 } from '../components/VirtualGamepadEditor';
-import {frameGenQualityKey, frameGenQualityKeys} from '../common/frameGenQuality';
+import {
+  DEFAULT_FRAME_GEN_QUALITY,
+  frameGenQualityKey,
+  frameGenQualityKeys,
+} from '../common/frameGenQuality';
 import PerfPanel from '../components/PerfPanel';
 import RecordingIndicator from '../components/RecordingIndicator';
 import gameRecorder from '../utils/gameRecorder';
@@ -4138,7 +4142,9 @@ export function NativeStreamScreenBase({
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
             framegenMultiplier={settings.framegen_multiplier ?? 0}
-            framegenQuality={settings.framegen_quality ?? 0}
+            framegenQuality={
+              settings.framegen_quality ?? DEFAULT_FRAME_GEN_QUALITY
+            }
             videoFps={settings.stream_fps ?? 0}
           />
           <NativeTouchOverlay

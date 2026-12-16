@@ -14,8 +14,8 @@ public class FrameGenQualityTest {
         }
     }
 
-    @Test public void unknownValuesKeepOriginalPerformancePreset() {
-        assertSame(FrameGenQuality.PERFORMANCE, FrameGenQuality.fromSetting(-1));
-        assertSame(FrameGenQuality.PERFORMANCE, FrameGenQuality.fromSetting(3));
+    @Test public void unknownValuesUseBalancedPreset() {
+        assertSame(FrameGenQuality.BALANCED, FrameGenQuality.fromSetting(-1));
+        assertSame(FrameGenQuality.BALANCED, FrameGenQuality.fromSetting(3));
     }
 }

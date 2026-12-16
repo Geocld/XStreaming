@@ -118,7 +118,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private static final ExecutorService LSFG_WORKER = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private int session;
-    private FrameGenQuality requestedQuality = FrameGenQuality.PERFORMANCE;
+    private FrameGenQuality requestedQuality = FrameGenQuality.BALANCED;
     private FrameGenQuality activeQuality;
     private int requestedMultiplier;
     private int allocatedMultiplier;
@@ -126,6 +126,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int pendingMultiplier;
     private float activeRefreshRate;
     private Window refreshWindow;
+    private boolean tripleRateRequested;
     private float previousWindowRate;
     private float requestedWindowRate;
     private int requestedModeId;
@@ -918,6 +919,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
             return;
         }
 
+        if (refreshWindow != null && tripleRateRequested != prefersTripleRate()) {
+            updateWindowRefreshRate();
+        }
         float hz = currentRefreshRate();
         if (hz != activeRefreshRate) {
             activeRefreshRate = hz;
@@ -1193,6 +1197,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
         return hz > 1f ? hz : 60f;
     }
 
+    private boolean prefersTripleRate() {
+        return requestedMultiplier == 3 && (requestedFps == 0 ? videoFps : requestedFps) == 30;
+    }
+
     private Display.Mode preferredMode() {
         Display display = getDisplay();
         if (display == null) return null;
@@ -1206,7 +1214,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 rates[i] = mode.getRefreshRate();
             }
         }
-        float target = FrameMultiplier.preferredRate(rates);
+        float target = FrameMultiplier.preferredRateFor(requestedMultiplier,
+                requestedFps == 0 ? videoFps : requestedFps, rates);
         for (int i = 0; i < modes.length; i++) {
             if (rates[i] == target && target > 0) return modes[i];
         }
@@ -1222,7 +1231,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     private void updateWindowRefreshRate() {
         if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE
-                || framegenUnavailable || refreshWindow != null) return;
+                || framegenUnavailable) return;
+        boolean triple = prefersTripleRate();
+        if (refreshWindow != null && tripleRateRequested == triple) return;
         Context context = getContext();
         Activity activity = context instanceof ReactContext
                 ? ((ReactContext) context).getCurrentActivity()
@@ -1233,17 +1244,25 @@ public class RTCFrameGenVideoView extends ViewGroup {
         // on the actual window even when input comes only from a gamepad.
         Window window = activity.getWindow();
         WindowManager.LayoutParams attrs = window.getAttributes();
+        if (refreshWindow == null) {
+            if (attrs.preferredDisplayModeId != 0) return;
+            previousWindowRate = attrs.preferredRefreshRate;
+        } else if (window != refreshWindow || attrs.preferredDisplayModeId != requestedModeId
+                || attrs.preferredRefreshRate != requestedWindowRate) {
+            return;
+        }
         Display.Mode mode = preferredMode();
-        if (mode == null || mode.getRefreshRate() <= 60.5f
-                || attrs.preferredDisplayModeId != 0) return;
+        if (mode == null || mode.getRefreshRate() <= 60.5f) return;
+        tripleRateRequested = triple;
+        if (refreshWindow != null && requestedModeId == mode.getModeId()) return;
         float target = mode.getRefreshRate();
         requestedModeId = mode.getModeId();
-        previousWindowRate = attrs.preferredRefreshRate;
         requestedWindowRate = target;
         refreshWindow = window;
         attrs.preferredRefreshRate = target;
         attrs.preferredDisplayModeId = requestedModeId;
         window.setAttributes(attrs);
+        if (framegenActive) requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), target);
     }
 
     private void restoreWindowRefreshRate() {

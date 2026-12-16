@@ -1,3 +1,4 @@
+import { DEFAULT_FRAME_GEN_QUALITY } from '../common/frameGenQuality';
 import { storage } from './mmkv';
 import { debugFactory } from '../utils/debug';
 import { NativeModules, DeviceEventEmitter, Platform } from 'react-native';
@@ -199,7 +200,7 @@ const defaultSettings: Settings = {
   fsr: false,
   smart_frame_generation: false,
   framegen_multiplier: 0,
-  framegen_quality: 0,
+  framegen_quality: DEFAULT_FRAME_GEN_QUALITY,
   stream_fps: 0,
   coop: false,
   use_msal_login: false,

@@ -62,7 +62,7 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setFramegenFp16(enabled);
     }
 
-    @ReactProp(name = "framegenQuality", defaultInt = 0)
+    @ReactProp(name = "framegenQuality", defaultInt = 1)
     public void setFramegenQuality(RTCFrameGenVideoView view, int quality) {
         view.setFramegenQuality(quality);
     }

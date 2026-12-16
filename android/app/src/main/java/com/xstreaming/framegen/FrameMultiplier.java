@@ -16,6 +16,21 @@ public final class FrameMultiplier {
         return aligned > 0 ? aligned : fastest;
     }
 
+    // At 30 x 3 a 120 Hz panel repeats every third frame. Prefer a mode
+    // with equal presentation intervals, but keep auto targeting 120 Hz.
+    public static float preferredRateFor(int multiplier, int fps, float... rates) {
+        if (multiplier == 3 && fps == 30) {
+            float aligned = 0;
+            for (float rate : rates) {
+                if (Float.isFinite(rate) && rate > 1 && Math.round(rate) % 90 == 0) {
+                    aligned = Math.max(aligned, rate);
+                }
+            }
+            if (aligned > 0) return aligned;
+        }
+        return preferredRate(rates);
+    }
+
     // A 4x context already has a shader pass at t=0.5. Keep it around
     // across VRR changes and 30/60 FPS transitions instead of blanking the view.
     public static int capacity(int requested, int selected, float refreshHz) {

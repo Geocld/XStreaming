@@ -14,8 +14,8 @@ public enum FrameGenQuality {
     }
 
     public static FrameGenQuality fromSetting(int value) {
-        if (value == 1) return BALANCED;
+        if (value == 0) return PERFORMANCE;
         if (value == 2) return QUALITY;
-        return PERFORMANCE;
+        return BALANCED;
     }
 }
