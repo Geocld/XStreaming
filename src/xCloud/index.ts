@@ -1,3 +1,4 @@
+import {streamOs} from '../common/streamDimensions';
 import axios, {AxiosRequestConfig, AxiosResponse} from 'axios';
 import {getSettings} from '../store/settingStore';
 import {storage} from '../store/mmkv';
@@ -362,16 +363,7 @@ export default class XcloudApi {
       }
     }
 
-    let osName = 'android';
-
-    if (resolution === 1080) {
-      osName = 'windows';
-    } else if (resolution === 1081) {
-      // 1080p-HQ
-      osName = 'tizen';
-    } else {
-      osName = 'android';
-    }
+    const osName = streamOs(resolution);
     const _settings = getSettings();
     const deviceInfo = JSON.stringify({
       appInfo: {

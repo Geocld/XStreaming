@@ -128,7 +128,11 @@ pub fn default_supported_system_uis() -> Vec<i32> {
     vec![10, 19, 31, 27, 32, -44, 40, 41, -43]
 }
 
-pub fn initial_system_ui_messages(max_touchpoints: u32) -> Vec<MessageEnvelope> {
+pub fn initial_system_ui_messages(
+    max_touchpoints: u32,
+    dimensions: (u32, u32),
+) -> Vec<MessageEnvelope> {
+    let (width, height) = dimensions;
     let mut messages = Vec::new();
     messages.push(MessageEnvelope::message(
         "/streaming/systemUi/configuration",
@@ -183,18 +187,43 @@ pub fn initial_system_ui_messages(max_touchpoints: u32) -> Vec<MessageEnvelope> 
     messages.push(MessageEnvelope::message(
         "/streaming/characteristics/dimensionschanged",
         json_object(vec![
-            field("horizontal", "1920".to_owned()),
-            field("vertical", "1080".to_owned()),
-            field("preferredWidth", "1920".to_owned()),
-            field("preferredHeight", "1080".to_owned()),
+            field("horizontal", width.to_string()),
+            field("vertical", height.to_string()),
+            field("preferredWidth", width.to_string()),
+            field("preferredHeight", height.to_string()),
             field("safeAreaLeft", "0".to_owned()),
             field("safeAreaTop", "0".to_owned()),
-            field("safeAreaRight", "1920".to_owned()),
-            field("safeAreaBottom", "1080".to_owned()),
+            field("safeAreaRight", width.to_string()),
+            field("safeAreaBottom", height.to_string()),
             field("supportsCustomResolution", "true".to_owned()),
         ]),
         "6",
         "6",
     ));
     messages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dimensions_match_requested_video() {
+        for dimensions in [(1280, 720), (1920, 1080), (2560, 1440)] {
+            let messages = initial_system_ui_messages(1, dimensions);
+            let message = messages
+                .iter()
+                .find(|m| {
+                    m.target.as_deref() == Some("/streaming/characteristics/dimensionschanged")
+                })
+                .unwrap();
+            let content: serde_json::Value = serde_json::from_str(&message.content).unwrap();
+            for key in ["horizontal", "preferredWidth", "safeAreaRight"] {
+                assert_eq!(content[key], dimensions.0);
+            }
+            for key in ["vertical", "preferredHeight", "safeAreaBottom"] {
+                assert_eq!(content[key], dimensions.1);
+            }
+        }
+    }
 }

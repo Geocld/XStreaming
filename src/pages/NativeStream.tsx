@@ -104,7 +104,7 @@ const {
   AudioHapticsModule,
 } = NativeModules;
 
-type FrameGenQuickMode = 'off' | '30' | '60';
+type FrameGenQuickMode = 'off' | 'auto' | '30' | '60';
 
 const getFrameGenQuickMode = (settings: {
   smart_frame_generation?: boolean;
@@ -113,7 +113,8 @@ const getFrameGenQuickMode = (settings: {
   if (!settings.smart_frame_generation) {
     return 'off';
   }
-  return (settings.stream_fps || 60) <= 30 ? '30' : '60';
+  if (settings.stream_fps === 0) return 'auto';
+  return settings.stream_fps === 30 ? '30' : '60';
 };
 
 let defaultMaping: any = GAMEPAD_MAPING;
@@ -2919,7 +2920,7 @@ export function NativeStreamScreenBase({
         codec: activeSettings?.codec,
         resolution:
           activeSettings?.resolution === 1081
-            ? '1440p'
+            ? '1080p HQ'
             : activeSettings?.resolution
               ? `${activeSettings.resolution}p`
               : undefined,
@@ -2960,10 +2961,10 @@ export function NativeStreamScreenBase({
     const roundFps = (value: number) =>
       Number.isFinite(value) && value >= 0 ? Math.round(value * 10) / 10 : 0;
 
-    const mergeFrameGenStats = async (streamPerformance: any) => {
+    const mergeVideoStats = async (streamPerformance: any) => {
       if (
         !showPerformance ||
-        !smartFrameGenerationEnabled ||
+        (!smartFrameGenerationEnabled && !settings.fsr) ||
         !FrameGenStatsModule ||
         typeof FrameGenStatsModule.getStats !== 'function'
       ) {
@@ -2972,7 +2973,17 @@ export function NativeStreamScreenBase({
       }
 
       try {
-        const stats = await FrameGenStatsModule.getStats();
+        const stats = await FrameGenStatsModule.getStats(
+          smartFrameGenerationEnabled,
+        );
+        const videoStats = {
+          ...streamPerformance,
+          fsrOutput: settings.fsr ? stats?.fsrOutput : null,
+        };
+        if (!smartFrameGenerationEnabled) {
+          frameGenStatsSampleRef.current = null;
+          return videoStats;
+        }
         const currentSample = {
           timestampMs: Date.now(),
           generatedFrameCount: Number(stats?.generatedFrameCount) || 0,
@@ -2980,8 +2991,7 @@ export function NativeStreamScreenBase({
           uniqueCaptureCount: Number(stats?.uniqueCaptureCount) || 0,
         };
         const previousSample = frameGenStatsSampleRef.current;
-        const streamFps = Number(streamPerformance?.fps) || 0;
-        let rawFps = roundFps(streamFps);
+        let rawFps = 0;
         let generatedFps = 0;
         let totalFps = rawFps;
 
@@ -3005,20 +3015,23 @@ export function NativeStreamScreenBase({
             currentSample.postedFrameCount - previousSample.postedFrameCount;
 
           if (elapsedSeconds > 0) {
-            rawFps =
-              rawDelta > 0 ? roundFps(rawDelta / elapsedSeconds) : rawFps;
+            rawFps = roundFps(rawDelta / elapsedSeconds);
             generatedFps = roundFps(generatedDelta / elapsedSeconds);
-            totalFps =
-              totalDelta > 0
-                ? roundFps(totalDelta / elapsedSeconds)
-                : roundFps(rawFps + generatedFps);
+            totalFps = roundFps(totalDelta / elapsedSeconds);
           }
         }
 
         frameGenStatsSampleRef.current = currentSample;
+        if (!previousSample) return videoStats;
         return {
-          ...streamPerformance,
-          framegen: { rawFps, generatedFps, totalFps },
+          ...videoStats,
+          framegen: {
+            rawFps,
+            generatedFps,
+            totalFps,
+            auto: stats?.auto === true,
+            detectedFps: Number(stats?.detectedFps) || 0,
+          },
         };
       } catch (e) {
         frameGenStatsSampleRef.current = null;
@@ -3103,7 +3116,7 @@ export function NativeStreamScreenBase({
             res.playtimeFormatted = playtimeFormatted;
           }
           if (showPerformance) {
-            setPerformance(await mergeFrameGenStats(res));
+            setPerformance(await mergeVideoStats(res));
           }
           if (res && isReportEnabled) {
             sessionStatsTracker.recordSample({
@@ -3141,6 +3154,7 @@ export function NativeStreamScreenBase({
     flushCloudPlaytime,
     showPerformance,
     settings.smart_frame_generation,
+    settings.fsr,
     settings.show_session_report,
     webrtcClient,
   ]);
@@ -3710,7 +3724,11 @@ export function NativeStreamScreenBase({
       items.push({
         id: 'toggleStreamInputFps',
         title: `${t('StreamInputFpsTitle')}: ${
-          frameGenMode === 'off' ? t('Disable') : `${frameGenMode} FPS`
+          frameGenMode === 'auto'
+            ? t('Auto')
+            : frameGenMode === 'off'
+              ? t('Disable')
+              : `${frameGenMode} FPS`
         }`,
         active: frameGenMode !== 'off',
       });
@@ -3812,6 +3830,11 @@ export function NativeStreamScreenBase({
                   active: currentMode === 'off',
                 },
                 {
+                  id: 'auto',
+                  title: t('Auto'),
+                  active: currentMode === 'auto',
+                },
+                {
                   id: '30',
                   title: '30 FPS',
                   active: currentMode === '30',
@@ -3845,13 +3868,17 @@ export function NativeStreamScreenBase({
           const nextSettings = {
             ...getSettings(),
             smart_frame_generation: nextMode !== 'off',
-            stream_fps: nextMode === '30' ? 30 : 60,
+            stream_fps: nextMode === '30' ? 30 : nextMode === '60' ? 60 : 0,
           };
           saveSettings(nextSettings);
           setSettings(nextSettings);
           ToastAndroid.show(
             `${t('StreamInputFpsTitle')}: ${
-              nextMode === 'off' ? t('Disable') : `${nextMode} FPS`
+              nextMode === 'auto'
+                ? t('Auto')
+                : nextMode === 'off'
+                  ? t('Disable')
+                  : `${nextMode} FPS`
             }`,
             ToastAndroid.SHORT,
           );
@@ -4089,7 +4116,7 @@ export function NativeStreamScreenBase({
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
-            videoFps={settings.stream_fps || 60}
+            videoFps={settings.stream_fps ?? 0}
             bypass={!settings.smart_frame_generation}
           />
           <NativeTouchOverlay

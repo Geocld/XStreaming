@@ -157,6 +157,7 @@ async fn run_session(
     let peer_plan = build_peer_plan(session.blueprint(), &config);
     let peer = RealNanoPeerConnection::new(
         &peer_plan,
+        (config.request.video.width, config.request.video.height),
         config.max_touchpoints,
         config.coop,
         config.video_sink.clone(),

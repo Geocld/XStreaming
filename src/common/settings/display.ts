@@ -7,12 +7,13 @@ const display = [
     name: 'resolution',
     type: 'radio',
     title: t('Resolution'),
-    description: t('Set resolution, support 720P/1080P/1080P(HQ)'),
+    description: '720P / 1080P / 1080P (HQ) / 1440P (2K)',
     tips: t('resolutionTips'),
     data: [
       {value: 720, text: '720P'},
       {value: 1080, text: '1080P'},
-      {value: 1081, text: '1080P(HQ)/1440P'},
+      {value: 1081, text: '1080P (HQ)'},
+      {value: 1440, text: '1440P (2K)'},
     ],
   },
   {
@@ -47,6 +48,7 @@ const display = [
     title: t('StreamInputFpsTitle'),
     description: t('StreamInputFpsDesc'),
     data: [
+      {value: 0, text: t('Auto') + ' (30 / 60)'},
       {value: 60, text: '60 FPS'},
       {value: 30, text: '30 FPS'},
     ],

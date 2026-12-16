@@ -44,6 +44,9 @@ public final class FrameGenExportProcessor implements VideoProcessor {
     private int skippedFrameLogCount;
     private int exportedFrameLogCount;
     private boolean fsrEnabled;
+    private boolean es3, probeFailed;
+    private CadenceProbe probe;
+    private int probeWidth, probeHeight;
     private boolean hdrToneMappingEnabled;
 
     public FrameGenExportProcessor(Context context) {
@@ -53,6 +56,8 @@ public final class FrameGenExportProcessor implements VideoProcessor {
 
     @Override
     public void initialize(int glMajorVersion, int glMinorVersion, String extensions) {
+        resetCadence();
+        es3 = glMajorVersion >= 3;
         releaseProgram();
         destroyExportEglSurface();
         exportConfig = null;
@@ -155,6 +160,7 @@ public final class FrameGenExportProcessor implements VideoProcessor {
 
     @Override
     public void release() {
+        resetCadence();
         destroyExportEglSurface();
         releaseProgram();
         fsrVideoProcessor.release();
@@ -163,6 +169,46 @@ public final class FrameGenExportProcessor implements VideoProcessor {
         exportDisplay = EGL14.EGL_NO_DISPLAY;
         exportContext = EGL14.EGL_NO_CONTEXT;
         lastSubmittedTimestampUs = Long.MIN_VALUE;
+    }
+
+    private void drawTexture(GlProgram program, int frameTexture, float[] transformMatrix) throws GlException {
+        program.use();
+        program.setSamplerTexIdUniform("inputTexture", frameTexture, 0);
+        program.setFloatsUniform("uTexTransform", transformMatrix);
+        program.setFloatUniform("uHdrToneMap", 0f);
+        program.bindAttributesAndUniforms();
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    public void resetCadence() {
+        if (probe != null) probe.release();
+        probe = null;
+        probeFailed = false;
+    }
+
+    @Nullable
+    public FrameCadence observeCadence(int texture, float[] matrix, long timeNs, int width, int height) {
+        if (probeWidth != width || probeHeight != height) {
+            resetCadence();
+            probeWidth = width;
+            probeHeight = height;
+        }
+        if (probeFailed) return null;
+        if (probe == null) probe = new CadenceProbe();
+        try {
+            probe.begin(es3);
+            drawTexture(ensurePassthroughProgram(), texture, matrix);
+            probe.capture(timeNs);
+            GlUtil.checkGlError();
+            return probe.cadence;
+        } catch (GlException | IOException | RuntimeException e) {
+            probeFailed = true;
+            FrameGenLog.w(TAG, "Auto FPS unavailable, keeping all input frames", e);
+            return null;
+        } finally {
+            probe.end();
+            GLES20.glViewport(0, 0, previewWidth, previewHeight);
+        }
     }
 
     private boolean ensureExportEglSurface() {
@@ -180,15 +226,10 @@ public final class FrameGenExportProcessor implements VideoProcessor {
             return false;
         }
 
-        // android.opengl.EGLContext is a Java wrapper object. On some stacks
-        // eglGetCurrentContext() can hand back a different wrapper instance
-        // for the same native EGLContext handle, which makes `==` unstable and
-        // forces us to destroy/recreate the export window surface every frame.
-        // The processor lifecycle already resets this state on real context
-        // recreation, so for the steady-state stream path reusing the live
-        // surface whenever the EGLDisplay matches is the safer behavior.
+        // EGL14 may return a new Java wrapper for the same native handle on every frame.
         if (exportEglSurface != EGL14.EGL_NO_SURFACE
-                && currentDisplay == exportDisplay) {
+                && currentDisplay.equals(exportDisplay)
+                && currentContext.equals(exportContext)) {
             return true;
         }
 
@@ -261,12 +302,7 @@ public final class FrameGenExportProcessor implements VideoProcessor {
                 GlProgram program = ensurePassthroughProgram();
                 GLES20.glClearColor(0f, 0f, 0f, 1f);
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-                program.use();
-                program.setSamplerTexIdUniform("inputTexture", frameTexture, 0);
-                program.setFloatsUniform("uTexTransform", transformMatrix);
-                program.setFloatUniform("uHdrToneMap", 0f);
-                program.bindAttributesAndUniforms();
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+                drawTexture(program, frameTexture, transformMatrix);
                 GlUtil.checkGlError();
             }
             EGLExt.eglPresentationTimeANDROID(currentDisplay, exportEglSurface, frameTimestampUs * 1000L);

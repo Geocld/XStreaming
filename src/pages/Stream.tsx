@@ -1704,7 +1704,7 @@ function StreamScreen({ navigation, route }: any) {
             codec: settings?.codec,
             resolution:
               settings?.resolution === 1081
-                ? '1440p'
+                ? '1080p HQ'
                 : settings?.resolution
                   ? `${settings.resolution}p`
                   : undefined,

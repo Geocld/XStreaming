@@ -7,8 +7,16 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.WritableMap;
 import com.lsfg.android.session.NativeBridge;
+import com.xstreaming.fsr.FsrVideoProcessor;
 
 public class FrameGenStatsModule extends ReactContextBaseJavaModule {
+    // Like the native counters, this describes the single active LSFG session.
+    private static volatile int autoFps = -1;
+
+    public static void reportAutoFps(int fps) {
+        autoFps = fps;
+    }
+
     public FrameGenStatsModule(ReactApplicationContext reactContext) {
         super(reactContext);
     }
@@ -19,8 +27,16 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
-    public void getStats(Promise promise) {
+    public void getStats(boolean includeFrameGen, Promise promise) {
         WritableMap stats = Arguments.createMap();
+        stats.putString("fsrOutput", FsrVideoProcessor.recentOutput());
+        if (!includeFrameGen) {
+            promise.resolve(stats);
+            return;
+        }
+        int fps = autoFps;
+        stats.putBoolean("auto", fps >= 0);
+        stats.putInt("detectedFps", Math.max(0, fps));
         try {
             stats.putDouble("generatedFrameCount", NativeBridge.getGeneratedFrameCount());
             stats.putDouble("postedFrameCount", NativeBridge.getPostedFrameCount());
