@@ -6,6 +6,15 @@ import static org.junit.Assert.*;
 public class FrameSamplerTest {
     private final FrameSampler sampler = new FrameSampler();
 
+    @Test public void lateDuplicateCannotReplaceTheNextUniqueFrame() {
+        // A A B B C C with a one-vsync delay on each second copy.
+        for (int i = 0; i < 120; i++) {
+            long gameTick = i * 1_000_000_000L / 30;
+            assertTrue(sampler.accept(gameTick, true));
+            assertFalse(sampler.accept(gameTick + 25_000_000L, true));
+        }
+    }
+
     @Test public void toleratesJitterAndMissingDuplicate() {
         for (int i = 0; i < 120; i++) {
             if (i == 11) continue;
