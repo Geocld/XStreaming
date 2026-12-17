@@ -495,7 +495,13 @@ export default {
       'Aktifkan teknologi AMD FSR (FidelityFX Super Resolution) untuk meningkatkan ketajaman visual gambar tanpa menambah konsumsi bandwidth. Fitur ini meningkatkan beban prosesor dan grafis; gunakan dengan bijak.',
     SmartFrameGenerationTitle: 'Pembuatan frame cerdas',
     SmartFrameGenerationDesc:
-      'Setelah mengimpor Lossless.dll, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; gunakan dengan bijak di perangkat Dimensity atau lainnya.',
+      'Setelah mengimpor Lossless.dll, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Fitur ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; pertimbangkan mesin pembuatan frame WFG pada perangkat Dimensity atau lainnya.',
+    FrameGenBackendTitle: 'Mesin pembuatan frame',
+    FrameGenBackendDesc:
+      'LSFG digunakan secara bawaan. WFG Seimbang dan WFG Cepat menggunakan output tetap 2× dan tidak memerlukan Lossless.dll.',
+    FrameGenBackendLsfg: 'LSFG (bawaan)',
+    FrameGenBackendWfgBalance: 'WFG Seimbang',
+    FrameGenBackendWfgFast: 'WFG Cepat',
     FrameGenQualityTitle: 'Kualitas pembuatan frame',
     FrameGenPerformance: 'Performa',
     FrameGenBalanced: 'Seimbang',
@@ -504,7 +510,7 @@ export default {
       'Persentase menunjukkan resolusi aliran optik. Kualitas memakai LSFG standar dan menambah beban GPU. Perubahan memuat ulang LSFG.',
     FrameGenMultiplier: 'Pengali frame',
     FrameGenMultiplierDesc:
-      'Mode otomatis menyesuaikan FPS game dan laju penyegaran layar, tanpa interpolasi jika tidak diperlukan. Pengali tinggi menambah beban GPU.',
+      'Mode otomatis memilih pengali berdasarkan FPS game dan laju penyegaran layar, serta mempertahankan frame asli jika interpolasi tidak diperlukan.',
     StreamInputFpsTitle: 'Laju frame input interpolasi',
     StreamInputFpsDesc:
       'Saat pembuatan frame cerdas aktif, mode otomatis mendeteksi konten 30 FPS yang digandakan dalam streaming 60 FPS. Anda juga dapat memilih 30 atau 60 FPS.',
@@ -512,7 +518,7 @@ export default {
     LosslessDllImportDesc:
       'Siapkan file Lossless.dll dari sumber yang sah dan impor satu kali. File disimpan di penyimpanan privat aplikasi sehingga tidak perlu diimpor setiap kali aplikasi dijalankan.',
     ImportLosslessDll: 'Impor DLL',
-    LosslessDllImported: 'Lossless.dll sudah diimpor dan interpolasi frame siap digunakan.',
+    LosslessDllImported: 'Lossless.dll sudah diimpor dan interpolasi frame LSFG siap digunakan.',
     LosslessDllNotImported: 'Lossless.dll belum diimpor.',
     LosslessDllImportSuccess: 'Lossless.dll berhasil diimpor.',
     LosslessDllImportFailed: 'Gagal mengimpor Lossless.dll',

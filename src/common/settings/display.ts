@@ -1,4 +1,5 @@
 import {frameGenQualityKeys} from '../frameGenQuality';
+import {FRAME_GEN_BACKENDS, frameGenBackendKey} from '../frameGenBackend';
 import i18next from '../../i18n';
 
 const {t} = i18next;
@@ -36,6 +37,16 @@ const display = [
       {value: false, text: t('Disable')},
       {value: true, text: t('Enable')},
     ],
+  },
+  {
+    name: 'framegen_backend',
+    type: 'radio',
+    title: t('FrameGenBackendTitle'),
+    description: t('FrameGenBackendDesc'),
+    data: FRAME_GEN_BACKENDS.map(value => ({
+      value,
+      text: t(frameGenBackendKey(value)),
+    })),
   },
   {
     name: 'smart_frame_generation_dll',
@@ -186,8 +197,8 @@ const display = [
     title: t('Show performance'),
     description: t('Always display the performance panel'),
     data: [
-      {value: true, text: t('Enable')},
       {value: false, text: t('Disable')},
+      {value: true, text: t('Enable')},
     ],
   },
   {

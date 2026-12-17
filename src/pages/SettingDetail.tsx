@@ -22,6 +22,7 @@ import RNRestart from 'react-native-restart';
 import Slider from '@react-native-community/slider';
 import {useSelector} from 'react-redux';
 import {getSettings, saveSettings} from '../store/settingStore';
+import {isWfgBackend} from '../common/frameGenBackend';
 import {clearStreamToken} from '../store/streamTokenStore';
 import {clearWebToken} from '../store/webTokenStore';
 import {clearXcloudData} from '../store/xcloudStore';
@@ -229,6 +230,7 @@ function SettingDetailScreen({navigation, route}) {
     if (
       currentMetas?.name === 'smart_frame_generation' &&
       (value === true || value === 'true') &&
+      !isWfgBackend(settings.framegen_backend) &&
       !losslessDllImported
     ) {
       Alert.alert(t('Warning'), t('LosslessDllNotImported'));
@@ -400,6 +402,7 @@ function SettingDetailScreen({navigation, route}) {
   const isOptionDisabled = (item: {value: any}) =>
     currentMetas?.name === 'smart_frame_generation' &&
     item.value === true &&
+    !isWfgBackend(settings.framegen_backend) &&
     !losslessDllImported;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
   const saveButtonIndex = isSliderType

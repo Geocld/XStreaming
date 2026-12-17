@@ -76,3 +76,17 @@ if(EXISTS "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp")
     endif()
     target_link_libraries(lsfg-android PRIVATE ${LSFG_LINK_LIBS})
 endif()
+
+set(XSTREAMING_WFG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/wfg")
+if(EXISTS "${XSTREAMING_WFG_DIR}/upstream/src/vkr_dis.c")
+    find_package(Python3 3.7 REQUIRED COMPONENTS Interpreter)
+    find_program(WFG_GLSLC glslc HINTS
+        "${ANDROID_NDK}/shader-tools/linux-x86_64"
+        "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+        "${ANDROID_NDK}/shader-tools/windows-x86_64"
+    )
+    if(NOT WFG_GLSLC)
+        message(FATAL_ERROR "NDK shader-tools or PATH glslc is required to build WFG shaders")
+    endif()
+    include("${XSTREAMING_WFG_DIR}/wfg.cmake")
+endif()

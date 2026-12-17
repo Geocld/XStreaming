@@ -422,7 +422,13 @@ export default {
     FSR_desc: 'FSRで画質向上',
     SmartFrameGenerationTitle: 'スマートフレーム生成',
     SmartFrameGenerationDesc:
-      'Lossless.dllをインポート後、ネイティブストリーミングで中間フレームを生成して滑らかさを向上します。GPU負荷が増え、一部の端末では非対応または動作が不安定になる場合があります。Snapdragon 8 Gen以降の端末での使用を推奨し、Dimensityやその他の端末では様子を見ながら使用してください。',
+      'Lossless.dllをインポート後、ネイティブストリーミングで中間フレームを生成して滑らかさを向上します。この機能はGPU負荷を増加させ、一部の端末では非対応または動作が不安定になる場合があります。Snapdragon 8 Gen以降の端末での使用を推奨し、Dimensityやその他の端末ではWFGフレーム生成エンジンの使用を検討してください。',
+    FrameGenBackendTitle: 'フレーム生成エンジン',
+    FrameGenBackendDesc:
+      '既定では LSFG を使用します。WFG バランスと WFG 高速は 2× 固定で、Lossless.dll は不要です。',
+    FrameGenBackendLsfg: 'LSFG（既定）',
+    FrameGenBackendWfgBalance: 'WFG バランス',
+    FrameGenBackendWfgFast: 'WFG 高速',
     FrameGenQualityTitle: 'フレーム生成品質',
     FrameGenPerformance: 'パフォーマンス',
     FrameGenBalanced: 'バランス',
@@ -431,7 +437,7 @@ export default {
       '割合はオプティカルフローの解像度です。品質優先では標準の LSFG を使用し、GPU 負荷が増えます。変更時は LSFG を再読み込みします。',
     FrameGenMultiplier: 'フレーム生成倍率',
     FrameGenMultiplierDesc:
-      '自動ではゲームの FPS と画面のリフレッシュレートに合わせて倍率を選択し、補間が不要な場合は元のフレームを表示します。高倍率ほど GPU 負荷が増えます。',
+      '自動ではゲームの FPS と画面のリフレッシュレートに合わせて倍率を選択し、補間が不要な場合は元のフレームを表示します。',
     StreamInputFpsTitle: 'フレーム補間の入力フレームレート',
     StreamInputFpsDesc:
       'スマートフレーム生成が有効なとき、自動モードは60 FPS配信に含まれる30 FPS映像の重複フレームを検出します。30または60 FPSに固定することもできます。',
@@ -439,7 +445,7 @@ export default {
     LosslessDllImportDesc:
       '正規に入手したLossless.dllを一度インポートしてください。アプリ専用ストレージに保存されるため、起動のたびに再インポートする必要はありません。',
     ImportLosslessDll: 'DLLをインポート',
-    LosslessDllImported: 'Lossless.dllがインポートされ、フレーム補間を利用できます。',
+    LosslessDllImported: 'Lossless.dllがインポートされ、LSFGフレーム補間を利用できます。',
     LosslessDllNotImported: 'Lossless.dllはまだインポートされていません。',
     LosslessDllImportSuccess: 'Lossless.dllをインポートしました。',
     LosslessDllImportFailed: 'Lossless.dllをインポートできませんでした',

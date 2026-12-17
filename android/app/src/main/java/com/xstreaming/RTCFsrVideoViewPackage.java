@@ -6,7 +6,9 @@ import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.uimanager.ViewManager;
 import com.oney.WebRTCModule.RTCFsrVideoViewManager;
 import com.oney.WebRTCModule.RTCFrameGenVideoViewManager;
+import com.oney.WebRTCModule.RTCWfgVideoViewManager;
 import com.xstreaming.framegen.FrameGenStatsModule;
+import com.xstreaming.wfg.WfgStatsModule;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -17,6 +19,7 @@ public class RTCFsrVideoViewPackage implements ReactPackage {
     public List<NativeModule> createNativeModules(ReactApplicationContext reactContext) {
         List<NativeModule> modules = new ArrayList<>();
         modules.add(new FrameGenStatsModule(reactContext));
+        modules.add(new WfgStatsModule(reactContext));
         return modules;
     }
 
@@ -25,6 +28,7 @@ public class RTCFsrVideoViewPackage implements ReactPackage {
         List<ViewManager> managers = new ArrayList<>();
         managers.add(new RTCFsrVideoViewManager());
         managers.add(new RTCFrameGenVideoViewManager());
+        managers.add(new RTCWfgVideoViewManager());
         return managers;
     }
 }

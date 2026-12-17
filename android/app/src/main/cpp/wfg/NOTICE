@@ -1,0 +1,25 @@
+WinNative WFG — Android frame generation backend.
+
+Upstream: https://github.com/WinNative-Emu/WinNative/tree/72d145bccff348f71b1c8baf90a180ccaa474464/app/src/main/cpp/wfg
+Pinned commit: 72d145bccff348f71b1c8baf90a180ccaa474464
+License: MIT
+Copyright (c) 2026 qwertypower (DEVAR Entertainment LLC)
+
+Copied verbatim from the pinned upstream subtree:
+- upstream/LICENSE
+- upstream/include/
+- upstream/src/
+
+XStreaming-specific adjacent files are not upstream WFG files:
+- build_wfg.py: private SPIR-V and Vulkan dispatch header generation
+- hud.glsl: build-time HUD protection injected without modifying upstream shaders
+- wfg.cmake: independent wfg-android target
+- wfg_dispatch.c: target-private dispatch state
+
+No WinNative application, compositor, parent build files, or Vulkan loader are copied.
+This notice and the upstream MIT license apply to the WFG subtree only. They do
+not relicense LSFG, XStreaming, or the complete APK.
+
+The upstream license also identifies algorithm/reference-code attribution for
+Dense Inverse Search optical flow and Farneback optical flow, with OpenCV under
+the Apache License 2.0. See upstream/LICENSE for the complete supplied notice.

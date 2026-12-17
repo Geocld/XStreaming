@@ -474,7 +474,13 @@ export default {
       'Ative o FSR (FidelityFX Super Resolution) para melhorar a nitidez da imagem sem aumentar o uso da internet. Isso aumenta o uso do processador e da placa gráfica e pode causar aquecimento em alguns dispositivos. Use com cuidado.',
     SmartFrameGenerationTitle: 'Geração inteligente de quadros',
     SmartFrameGenerationDesc:
-      'Após importar o Lossless.dll, gera quadros intermediários no streaming nativo para melhorar a fluidez. Aumenta a carga da GPU e pode ser incompatível ou instável em alguns dispositivos. Recomendado para dispositivos com Snapdragon 8 Gen ou superior; em Dimensity ou outros dispositivos, use com cuidado.',
+      'Após importar o Lossless.dll, gera quadros intermediários no streaming nativo para melhorar a fluidez. Este recurso aumenta a carga da GPU e pode ser incompatível ou instável em alguns dispositivos. Recomendado para dispositivos com Snapdragon 8 Gen ou superior; em Dimensity ou outros dispositivos, considere usar o motor de geração de quadros WFG.',
+    FrameGenBackendTitle: 'Motor de geração de quadros',
+    FrameGenBackendDesc:
+      'LSFG é usado por padrão. WFG Equilibrado e WFG Rápido usam 2× fixo e não exigem Lossless.dll.',
+    FrameGenBackendLsfg: 'LSFG (padrão)',
+    FrameGenBackendWfgBalance: 'WFG Equilibrado',
+    FrameGenBackendWfgFast: 'WFG Rápido',
     FrameGenQualityTitle: 'Qualidade da geração',
     FrameGenPerformance: 'Desempenho',
     FrameGenBalanced: 'Equilibrado',
@@ -483,7 +489,7 @@ export default {
       'A porcentagem indica a resolução do fluxo óptico. Qualidade usa LSFG padrão e exige mais da GPU. A mudança recarrega o LSFG.',
     FrameGenMultiplier: 'Multiplicador de quadros',
     FrameGenMultiplierDesc:
-      'O modo automático considera os FPS do jogo e a taxa da tela, sem interpolar quando desnecessário. Fatores maiores exigem mais da GPU.',
+      'O modo automático seleciona o fator com base nos FPS do jogo e na taxa de atualização da tela, mantendo os quadros originais quando a interpolação não é necessária.',
     StreamInputFpsTitle: 'Taxa de quadros de entrada da interpolação',
     StreamInputFpsDesc:
       'Com a geração inteligente de quadros, o modo automático detecta conteúdo de 30 FPS duplicado em uma transmissão de 60 FPS. Também é possível selecionar 30 ou 60 FPS.',
@@ -491,7 +497,7 @@ export default {
     LosslessDllImportDesc:
       'Prepare um arquivo de origem legal chamado Lossless.dll e importe-o uma única vez. Ele fica no armazenamento privado do aplicativo e não precisa ser importado a cada inicialização.',
     ImportLosslessDll: 'Importar DLL',
-    LosslessDllImported: 'Lossless.dll foi importado e a interpolação de quadros está pronta para uso.',
+    LosslessDllImported: 'Lossless.dll foi importado e a interpolação de quadros LSFG está pronta para uso.',
     LosslessDllNotImported: 'Lossless.dll ainda não foi importado.',
     LosslessDllImportSuccess: 'Lossless.dll importado com sucesso.',
     LosslessDllImportFailed: 'Falha ao importar Lossless.dll',

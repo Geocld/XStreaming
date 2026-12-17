@@ -433,7 +433,13 @@ export default {
     FSR_desc: 'FSR के साथ बेहतर स्पष्टता पाएं।',
     SmartFrameGenerationTitle: 'स्मार्ट फ्रेम जनरेशन',
     SmartFrameGenerationDesc:
-      'Lossless.dll आयात करने के बाद, स्मूथनेस बढ़ाने के लिए नेटिव स्ट्रीमिंग में बीच के फ्रेम बनाता है। इससे GPU लोड बढ़ता है और कुछ डिवाइस पर यह असंगत या अस्थिर हो सकता है। Snapdragon 8 Gen या उससे बेहतर डिवाइस के लिए अनुशंसित; Dimensity या अन्य डिवाइस पर सावधानी से उपयोग करें।',
+      'Lossless.dll आयात करने के बाद, स्मूथनेस बढ़ाने के लिए नेटिव स्ट्रीमिंग में बीच के फ्रेम बनाता है। इस सुविधा से GPU लोड बढ़ता है और कुछ डिवाइस पर यह असंगत या अस्थिर हो सकता है। Snapdragon 8 Gen या उससे बेहतर डिवाइस के लिए अनुशंसित; Dimensity या अन्य डिवाइस पर WFG फ़्रेम जनरेशन इंजन का उपयोग करने पर विचार करें।',
+    FrameGenBackendTitle: 'फ़्रेम जनरेशन इंजन',
+    FrameGenBackendDesc:
+      'डिफ़ॉल्ट रूप से LSFG का उपयोग होता है। WFG संतुलित और WFG तेज़ निश्चित 2× आउटपुट का उपयोग करते हैं और उन्हें Lossless.dll की आवश्यकता नहीं होती।',
+    FrameGenBackendLsfg: 'LSFG (डिफ़ॉल्ट)',
+    FrameGenBackendWfgBalance: 'WFG संतुलित',
+    FrameGenBackendWfgFast: 'WFG तेज़',
     FrameGenQualityTitle: 'फ़्रेम जनरेशन की गुणवत्ता',
     FrameGenPerformance: 'प्रदर्शन',
     FrameGenBalanced: 'संतुलित',
@@ -442,7 +448,7 @@ export default {
       'प्रतिशत ऑप्टिकल फ़्लो का रिज़ॉल्यूशन है। गुणवत्ता मोड में मानक LSFG से GPU पर अधिक भार पड़ता है। बदलने पर LSFG फिर लोड होता है।',
     FrameGenMultiplier: 'फ़्रेम गुणक',
     FrameGenMultiplierDesc:
-      'ऑटो मोड गेम की फ़्रेम दर और स्क्रीन की रिफ़्रेश दर के अनुसार ज़रूरत पड़ने पर फ़्रेम बनाता है। अधिक गुणक से GPU का लोड बढ़ता है।',
+      'ऑटो मोड गेम की फ़्रेम दर और स्क्रीन की रिफ़्रेश दर के अनुसार गुणक चुनता है और इंटरपोलेशन की आवश्यकता न होने पर मूल फ़्रेम बनाए रखता है।',
     StreamInputFpsTitle: 'फ्रेम इंटरपोलेशन इनपुट फ्रेम दर',
     StreamInputFpsDesc:
       'स्मार्ट फ़्रेम जनरेशन चालू होने पर ऑटो मोड 60 FPS स्ट्रीम में दोहराए गए 30 FPS फ़्रेम पहचानता है। आप 30 या 60 FPS भी चुन सकते हैं।',
@@ -450,7 +456,7 @@ export default {
     LosslessDllImportDesc:
       'कानूनी रूप से प्राप्त Lossless.dll फ़ाइल तैयार करके इसे एक बार आयात करें। यह ऐप के निजी स्टोरेज में सुरक्षित रहती है, इसलिए हर बार ऐप शुरू करने पर दोबारा आयात की आवश्यकता नहीं है।',
     ImportLosslessDll: 'DLL आयात करें',
-    LosslessDllImported: 'Lossless.dll आयात हो चुकी है और फ्रेम इंटरपोलेशन उपयोग के लिए तैयार है।',
+    LosslessDllImported: 'Lossless.dll आयात हो चुकी है और LSFG फ़्रेम इंटरपोलेशन उपयोग के लिए तैयार है।',
     LosslessDllNotImported: 'Lossless.dll अभी आयात नहीं हुई है।',
     LosslessDllImportSuccess: 'Lossless.dll सफलतापूर्वक आयात हुई।',
     LosslessDllImportFailed: 'Lossless.dll आयात नहीं हो सकी',

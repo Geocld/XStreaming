@@ -383,7 +383,13 @@ export default {
     FSR_desc: 'Mejora la imagen con FSR.',
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
-      'Tras importar Lossless.dll, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, úsalo con precaución.',
+      'Tras importar Lossless.dll, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Esta función aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, considera usar el motor de generación WFG.',
+    FrameGenBackendTitle: 'Motor de generación de fotogramas',
+    FrameGenBackendDesc:
+      'LSFG se usa de forma predeterminada. WFG Equilibrado y WFG Rápido usan 2× fijo y no requieren Lossless.dll.',
+    FrameGenBackendLsfg: 'LSFG (predeterminado)',
+    FrameGenBackendWfgBalance: 'WFG Equilibrado',
+    FrameGenBackendWfgFast: 'WFG Rápido',
     FrameGenQualityTitle: 'Calidad de generación',
     FrameGenPerformance: 'Rendimiento',
     FrameGenBalanced: 'Equilibrado',
@@ -392,7 +398,7 @@ export default {
       'El porcentaje indica la resolución del flujo óptico. Calidad usa LSFG estándar y requiere más GPU. Al cambiar se recarga LSFG.',
     FrameGenMultiplier: 'Multiplicador de fotogramas',
     FrameGenMultiplierDesc:
-      'El modo automático usa los FPS del juego y la frecuencia de la pantalla, sin interpolar si no hace falta. Un factor mayor aumenta la carga de la GPU.',
+      'El modo automático selecciona el factor según los FPS del juego y la frecuencia de la pantalla, y conserva los fotogramas originales cuando no hace falta interpolar.',
     StreamInputFpsTitle:
       'Frecuencia de fotogramas de entrada de la interpolación',
     StreamInputFpsDesc:
@@ -401,7 +407,7 @@ export default {
     LosslessDllImportDesc:
       'Prepara un archivo de origen legal llamado Lossless.dll e impórtalo una sola vez. Se guarda en el almacenamiento privado de la aplicación y no tendrás que importarlo cada vez que la inicies.',
     ImportLosslessDll: 'Importar DLL',
-    LosslessDllImported: 'Lossless.dll se importó y la interpolación de fotogramas ya está lista para usar.',
+    LosslessDllImported: 'Lossless.dll se importó y la interpolación de fotogramas LSFG ya está lista para usar.',
     LosslessDllNotImported: 'Lossless.dll aún no se ha importado.',
     LosslessDllImportSuccess: 'Lossless.dll se importó correctamente.',
     LosslessDllImportFailed: 'No se pudo importar Lossless.dll',

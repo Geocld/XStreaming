@@ -35,6 +35,17 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const rawFramegenFps = Number(framegen?.rawFps);
   const generatedFramegenFps = Number(framegen?.generatedFps);
   const totalFramegenFps = Number(framegen?.totalFps);
+  const isWfgFramegen =
+    framegen?.backend === 'wfg_balance' || framegen?.backend === 'wfg_fast';
+  const framegenModeText = isWfgFramegen
+    ? ` · ${t(
+        framegen.backend === 'wfg_fast'
+          ? 'FrameGenBackendWfgFast'
+          : 'FrameGenBackendWfgBalance',
+      )} · 2×`
+    : framegen?.multiplier > 0
+      ? ` · LSFG ${framegen.multiplier}×`
+      : '';
   const formatFps = (fps: number) =>
     Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) : '-1';
   const fpsText =
@@ -115,11 +126,11 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
         <View>
           <Text style={styles.text}>
             {fpsText}
-            {framegen?.multiplier > 0 ? ` · LSFG ${framegen.multiplier}×` : ''}
-            {framegen?.multiplier > 1
+            {framegenModeText}
+            {!isWfgFramegen && framegen?.multiplier > 1
               ? ` ${t(frameGenQualityKey(settings.framegen_quality))}`
               : ''}
-            {framegen?.auto
+            {!isWfgFramegen && framegen?.auto
               ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
               : ''}{' '}
             {isHorizon ? '| ' : ''}
