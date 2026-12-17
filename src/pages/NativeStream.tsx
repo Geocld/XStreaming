@@ -117,15 +117,6 @@ const getFrameGenQuickMode = (settings: {
   return settings.stream_fps === 30 ? '30' : '60';
 };
 
-const nextFrameGenQuickMode = (mode: FrameGenQuickMode): FrameGenQuickMode =>
-  mode === 'off'
-    ? 'auto'
-    : mode === 'auto'
-      ? '30'
-      : mode === '30'
-        ? '60'
-        : 'off';
-
 let defaultMaping: any = GAMEPAD_MAPING;
 let triggerMax = 0.8;
 
@@ -317,6 +308,7 @@ export function NativeStreamScreenBase({
   const [isInPictureInPicture, setIsInPictureInPicture] = React.useState(false);
   const isInPictureInPictureRef = React.useRef(false);
   const [isRecording, setIsRecording] = React.useState(false);
+  const [recordingWithFg, setRecordingWithFg] = React.useState(false);
 
   React.useEffect(() => {
     return () => {
@@ -3731,7 +3723,7 @@ export function NativeStreamScreenBase({
       const frameGenMode = getFrameGenQuickMode(settings);
       items.push({
         id: 'toggleStreamInputFps',
-        title: `🎞️ ${t('StreamInputFpsTitle')}: ${
+        title: `${t('StreamInputFpsTitle')}: ${
           frameGenMode === 'auto'
             ? t('Auto')
             : frameGenMode === 'off'
@@ -3827,40 +3819,71 @@ export function NativeStreamScreenBase({
         setShowPerformance(!showPerformance);
         break;
       case 'toggleStreamInputFps': {
-        const nextMode = nextFrameGenQuickMode(getFrameGenQuickMode(settings));
-        // Match the settings page: do not enable frame generation without the
-        // imported DLL.
-        if (nextMode !== 'off') {
-          const dllImported =
-            typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
-              ? await FrameGenAssetModule.isLosslessDllImported().catch(
-                  () => false,
-                )
-              : undefined;
-          if (dllImported === false) {
-            ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
-            break;
+        const currentMode = getFrameGenQuickMode(settings);
+        const pickerResult = NativeInputDialog?.showPickerPopup
+          ? await NativeInputDialog.showPickerPopup({
+              title: t('StreamInputFpsTitle'),
+              items: [
+                {
+                  id: 'off',
+                  title: t('Disable'),
+                  active: currentMode === 'off',
+                },
+                {
+                  id: 'auto',
+                  title: t('Auto'),
+                  active: currentMode === 'auto',
+                },
+                {
+                  id: '30',
+                  title: '30 FPS',
+                  active: currentMode === '30',
+                },
+                {
+                  id: '60',
+                  title: '60 FPS',
+                  active: currentMode === '60',
+                },
+              ],
+            }).catch(() => null)
+          : null;
+
+        if (pickerResult?.action === 'select') {
+          const nextMode = (pickerResult.id as FrameGenQuickMode) || 'off';
+          // Match the settings page: do not enable frame generation without the
+          // imported DLL.
+          if (nextMode !== 'off') {
+            const dllImported =
+              typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
+                ? await FrameGenAssetModule.isLosslessDllImported().catch(
+                    () => false,
+                  )
+                : undefined;
+            if (dllImported === false) {
+              ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
+              setTimeout(() => openOptionsModalRef.current?.(), 80);
+              break;
+            }
           }
+          const nextSettings = {
+            ...getSettings(),
+            smart_frame_generation: nextMode !== 'off',
+            stream_fps: nextMode === '30' ? 30 : nextMode === '60' ? 60 : 0,
+          };
+          saveSettings(nextSettings);
+          setSettings(nextSettings);
+          ToastAndroid.show(
+            `${t('StreamInputFpsTitle')}: ${
+              nextMode === 'auto'
+                ? t('Auto')
+                : nextMode === 'off'
+                  ? t('Disable')
+                  : `${nextMode} FPS`
+            }`,
+            ToastAndroid.SHORT,
+          );
         }
-        const nextSettings = {
-          ...getSettings(),
-          smart_frame_generation: nextMode !== 'off',
-          stream_fps: nextMode === '30' ? 30 : nextMode === '60' ? 60 : 0,
-        };
-        saveSettings(nextSettings);
-        setSettings(nextSettings);
-        ToastAndroid.show(
-          `${t('StreamInputFpsTitle')}: ${
-            nextMode === 'auto'
-              ? t('Auto')
-              : nextMode === 'off'
-                ? t('Disable')
-                : `${nextMode} FPS`
-          }`,
-          ToastAndroid.SHORT,
-        );
-        // The native dialog closes on selection; reopen it with the updated
-        // label so the mode can be cycled without opening the menu again.
+        // Return to the in-stream controls sheet after picking or cancelling.
         setTimeout(() => openOptionsModalRef.current?.(), 80);
         break;
       }
@@ -3878,18 +3901,22 @@ export function NativeStreamScreenBase({
           try {
             await gameRecorder.stopRecording();
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(
               t('Recording saved to Movies/XStreaming'),
               ToastAndroid.LONG,
             );
           } catch (err: any) {
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
           }
         } else {
           try {
+            const startedWithFg = !!settings.smart_frame_generation;
             await gameRecorder.startRecording(1920, 1080);
             setIsRecording(true);
+            setRecordingWithFg(startedWithFg);
             if (activeWebrtcClientRef.current) {
               activeWebrtcClientRef.current.requestVideoKeyframe(true);
               setTimeout(() => {
@@ -3902,6 +3929,7 @@ export function NativeStreamScreenBase({
             ToastAndroid.show(t('Recording started'), ToastAndroid.SHORT);
           } catch (err: any) {
             setIsRecording(false);
+            setRecordingWithFg(false);
             ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
           }
         }
@@ -4076,7 +4104,7 @@ export function NativeStreamScreenBase({
 
     const objectFit = video_format === 'Zoom' ? 'cover' : 'contain';
 
-    if (settings.smart_frame_generation) {
+    if (settings.smart_frame_generation || recordingWithFg) {
       return (
         <View style={containerStyle}>
           <RTCFrameGenView
@@ -4089,6 +4117,7 @@ export function NativeStreamScreenBase({
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
             videoFps={settings.stream_fps ?? 0}
+            bypass={!settings.smart_frame_generation}
           />
           <NativeTouchOverlay
             enabled={!!settings.native_touch && !isInPictureInPicture}
