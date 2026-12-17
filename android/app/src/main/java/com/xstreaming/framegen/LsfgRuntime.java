@@ -15,8 +15,6 @@ public final class LsfgRuntime {
     private static final String TAG = "LsfgRuntime";
     private static final String DLL_FILENAME = "Lossless.dll";
 
-    private static final float STREAM_FLOW_SCALE = 0.70f;
-    private static final boolean STREAM_USE_PERFORMANCE_MODE = true;
     private static final boolean STREAM_USE_ANTI_ARTIFACTS = true;
     private static final int STREAM_TARGET_FPS_CAP = 0;
     private static final float STREAM_EMA_ALPHA = 0.2f;
@@ -118,7 +116,9 @@ public final class LsfgRuntime {
             int width,
             int height,
             boolean hdr,
-            boolean framegenFp16
+            boolean framegenFp16,
+            int multiplier,
+            FrameGenQuality quality
     ) {
         Context appContext = context.getApplicationContext();
         FrameGenLog.init(appContext);
@@ -132,9 +132,9 @@ public final class LsfgRuntime {
                 cacheDir.getAbsolutePath(),
                 width,
                 height,
-                2,
-                STREAM_FLOW_SCALE,
-                STREAM_USE_PERFORMANCE_MODE,
+                multiplier,
+                quality.flowScale,
+                quality.performanceMode,
                 hdr,
                 STREAM_USE_ANTI_ARTIFACTS,
                 framegenFp16,
@@ -165,13 +165,13 @@ public final class LsfgRuntime {
         );
         FrameGenLog.i(
                 TAG,
-                "initContext rc=" + rc
+                "initContext rc=" + rc + " multiplier=" + multiplier
                         + " video=" + width + "x" + height
                         + " hdr=" + hdr
                         + " fp16=" + framegenFp16
-                        + " perf=" + STREAM_USE_PERFORMANCE_MODE
+                        + " perf=" + quality.performanceMode
                         + " antiArtifacts=" + STREAM_USE_ANTI_ARTIFACTS
-                        + " flowScale=" + STREAM_FLOW_SCALE
+                        + " flowScale=" + quality.flowScale
                         + " queue=" + STREAM_QUEUE_DEPTH
                         + " gpuPost=" + useGpuPostProcess
         );

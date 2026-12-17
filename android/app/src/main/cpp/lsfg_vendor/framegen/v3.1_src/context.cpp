@@ -128,7 +128,7 @@ Context::Context(Vulkan& vk,
 }
 
 void Context::present(Vulkan& vk,
-        int inSem, const std::vector<int>& outSem) {
+        int inSem, const std::vector<int>& outSem, bool midpointOnly) {
     auto& data = this->data.at(this->frameIdx % 8);
 
     // 3. wait for completion of previous frame in this slot
@@ -140,7 +140,13 @@ void Context::present(Vulkan& vk,
 
     // 1. create mipmaps and process input image
     if (inSem >= 0) data.inSemaphore = Core::Semaphore(vk.device, inSem);
-    for (size_t i = 0; i < vk.generationCount; i++)
+    // Once the previous use of this slot has completed, synchronize only
+    // the passes we submit. In a 4x context pass 1 is exactly halfway.
+    const bool half = midpointOnly && vk.generationCount == 3;
+    const size_t count = half ? 1 : vk.generationCount;
+    data.internalSemaphores.resize(count);
+    data.completionFences.resize(count);
+    for (size_t i = 0; i < count; i++)
         data.internalSemaphores.at(i) = Core::Semaphore(vk.device);
 
     data.cmdBuffer1 = Core::CommandBuffer(vk.device, vk.commandPool);
@@ -169,11 +175,12 @@ void Context::present(Vulkan& vk,
         data.internalSemaphores, std::nullopt);
 
     // 2. generate intermediary frames
-    for (size_t pass = 0; pass < vk.generationCount; pass++) {
-        auto& internalSemaphore = data.internalSemaphores.at(pass);
+    for (size_t iPass = 0; iPass < count; iPass++) {
+        const size_t pass = half ? 1 : iPass;
+        auto& internalSemaphore = data.internalSemaphores.at(iPass);
         auto& outSemaphore = data.outSemaphores.at(pass);
         if (inSem >= 0) outSemaphore = Core::Semaphore(vk.device, outSem.empty() ? -1 : outSem.at(pass));
-        auto& completionFence = data.completionFences.at(pass);
+        auto& completionFence = data.completionFences.at(iPass);
         completionFence = Core::Fence(vk.device);
 
         auto& buf2 = data.cmdBuffers2.at(pass);
@@ -200,10 +207,10 @@ void Context::present(Vulkan& vk,
 #ifdef __ANDROID__
         {
             std::vector<VkImageMemoryBarrier2> releaseBarriers;
-            releaseBarriers.reserve(pass + 1 == vk.generationCount ? 3 : 1);
+            releaseBarriers.reserve(iPass + 1 == count ? 3 : 1);
             add_external_release(releaseBarriers, vk, this->generate.getOutImages().at(pass),
                 VK_ACCESS_2_SHADER_WRITE_BIT);
-            if (pass + 1 == vk.generationCount) {
+            if (iPass + 1 == count) {
                 add_external_release(releaseBarriers, vk, this->inImg_0, VK_ACCESS_2_SHADER_READ_BIT);
                 add_external_release(releaseBarriers, vk, this->inImg_1, VK_ACCESS_2_SHADER_READ_BIT);
             }

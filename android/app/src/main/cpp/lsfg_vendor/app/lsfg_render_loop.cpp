@@ -111,9 +111,10 @@ struct State {
     // overlay reshapes (rare, mostly on orientation change), we recreate.
     uint32_t swapWinW = 0;
     uint32_t swapWinH = 0;
-    std::atomic<bool> bypass{false}; // skip framegen, blit raw input
+    std::atomic<bool> bypass{false}; // recording can bypass any selected multiplier
+    std::atomic<int> outputMultiplier{1};
     // Auto-bypass triggered when framegen returns VK_ERROR_DEVICE_LOST during
-    // presentContext. Distinct from the user-controlled `bypass` so the user
+    // presentContext. Distinct from the user-controlled multiplier so the user
     // toggle isn't silently flipped by a recoverable driver event. Cleared on
     // every initRenderLoop / context recreation — if the next session
     // succeeds, framegen runs again. Stuck-on means the next presentContext
@@ -184,6 +185,7 @@ struct State {
         AHardwareBuffer *ahb = nullptr;
         Clock::time_point queuedAt{};
         int64_t captureTimestampNs = 0;
+        int64_t intervalNs = 0;
     };
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
@@ -194,7 +196,8 @@ struct State {
 
     struct BlitJob {
         bool valid = false;
-        bool runFramegen = false;
+        size_t firstOutput = 0;
+        size_t outputCount = 0;
         bool suppressGeneratedFrames = false;
         int newSlot = 0;
         Clock::duration captureInterval{};
@@ -464,7 +467,9 @@ bool shouldSuppressGeneratedFrames(const AhbImage & /*prev*/, const AhbImage &cu
             const size_t idx = static_cast<size_t>(gy) * kGridX + gx;
             if (canCompare) {
                 const int prevLuma = g.prevLumaGrid[idx];
-                totalDelta += static_cast<uint32_t>(std::abs(static_cast<int>(curLuma) - prevLuma));
+                // Cap outliers so a small high-contrast edge cannot suppress a whole pair.
+                const auto delta = static_cast<uint32_t>(std::abs(static_cast<int>(curLuma) - prevLuma));
+                totalDelta += std::min(delta, 4u * kLumaDeltaThreshold);
                 samples++;
             }
             g.prevLumaGrid[idx] = curLuma;
@@ -1863,7 +1868,9 @@ void blitThreadFunc() {
         {
             std::unique_lock<std::mutex> lock(g.blitMu);
             g.blitCv.wait(lock, [] { return g.stopRequested.load(std::memory_order_acquire) || g.pendingBlit.valid; });
-            if (g.stopRequested.load(std::memory_order_acquire)) {
+            // Drain an already queued job before exit: the worker may still
+            // be waiting for its slot to be released during a mode switch.
+            if (g.stopRequested.load(std::memory_order_acquire) && !g.pendingBlit.valid) {
                 return;
             }
             job = g.pendingBlit;
@@ -1886,68 +1893,29 @@ void blitThreadFunc() {
             }
         };
 
-        if (job.runFramegen) {
-            if (job.suppressGeneratedFrames && !g.outputs.empty()
-                    && job.captureInterval != State::Clock::duration::zero()) {
-                releaseOutputs();
-                const auto now = State::Clock::now();
-                auto remainingBudget = job.captureInterval - (now - job.frameWorkStartedAt);
-                if (remainingBudget < State::Clock::duration::zero()) {
-                    remainingBudget = State::Clock::duration::zero();
+        if (job.outputCount > 0) {
+            // A suppressed pair repeats the real frame at the selected rate.
+            // The first frame and a gap have zero intermediate slots.
+            const auto now = State::Clock::now();
+            const auto budget = std::max(State::Clock::duration::zero(),
+                                         job.captureInterval - (now - job.frameWorkStartedAt));
+            const auto step = budget / static_cast<int64_t>(job.outputCount + 1);
+            auto deadline = now;
+            for (size_t i = 0; i < job.outputCount; ++i) {
+                runBlit(job.suppressGeneratedFrames ? g.inSlot[job.newSlot]
+                                                    : g.outputs[job.firstOutput + i]);
+                deadline += step;
+                const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
+                        || g.stopRequested.load(std::memory_order_acquire);
+                if (!hasBacklog && step > State::Clock::duration::zero()) {
+                    deadline = sleepUntilVsyncAligned(deadline, State::Clock::now(), step);
                 }
-                const auto slotCount = static_cast<int64_t>(g.outputs.size() + 1);
-                const auto step = remainingBudget / slotCount;
-                auto deadline = now;
-                auto lastPostedAt = now;
-                for (size_t i = 0; i < g.outputs.size(); ++i) {
-                    runBlit(g.inSlot[job.newSlot]);
-                    lastPostedAt = State::Clock::now();
-                    deadline += step;
-                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
-                            || g.stopRequested.load(std::memory_order_acquire);
-                    if (!hasBacklog && step > State::Clock::duration::zero()) {
-                        deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
-                    }
-                }
-                runBlit(g.inSlot[job.newSlot]);
-            } else if (job.suppressGeneratedFrames || g.outputs.empty()) {
-                releaseOutputs();
-                runBlit(g.inSlot[job.newSlot]);
-            } else if (job.captureInterval != State::Clock::duration::zero()) {
-                const auto now = State::Clock::now();
-                auto remainingBudget = job.captureInterval - (now - job.frameWorkStartedAt);
-                if (remainingBudget < State::Clock::duration::zero()) {
-                    remainingBudget = State::Clock::duration::zero();
-                }
-                const auto slotCount = static_cast<int64_t>(g.outputs.size() + 1);
-                const auto step = remainingBudget / slotCount;
-                auto deadline = now;
-                auto lastPostedAt = now;
-                for (auto &o : g.outputs) {
-                    runBlit(o);
-                    lastPostedAt = State::Clock::now();
-                    deadline += step;
-                    const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
-                            || g.stopRequested.load(std::memory_order_acquire);
-                    if (!hasBacklog && step > State::Clock::duration::zero()) {
-                        deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
-                    }
-                }
-                // Release g.outputs as soon as generated frames are blitted so
-                // workerThread can overlap the next frame's presentContext().
-                releaseOutputs();
-                runBlit(g.inSlot[job.newSlot]);
-            } else {
-                for (auto &o : g.outputs) {
-                    runBlit(o);
-                }
-                releaseOutputs();
-                runBlit(g.inSlot[job.newSlot]);
             }
-        } else {
-            releaseOutputs();
-            runBlit(g.inSlot[job.newSlot]);
         }
+        // The next dispatch may overwrite the intermediate outputs while we
+        // post the real frame. Its input slot stays busy until the post finishes.
+        releaseOutputs();
+        runBlit(g.inSlot[job.newSlot]);
 
         g.lastBlitWorkNs.store(blitWorkNs, std::memory_order_relaxed);
         {
@@ -1965,6 +1933,8 @@ void workerThread() {
     adpf.init(8'333'333L);
     int64_t prevCaptureTimestampNs = 0;
     bool havePrevCaptureTimestamp = false;
+    bool needHistory = true;
+    uint64_t gapCount = 0;
 
     // EMA-smoothed capture interval. A single static clamp cannot serve both
     // slow sources (2 fps gif → want ~500 ms paced) and fast sources (60 fps
@@ -2127,7 +2097,7 @@ void workerThread() {
         // from two frames ago before overwriting them via Vulkan transfer.
         {
             std::unique_lock<std::mutex> blitLock(g.blitMu);
-            if (g.framesCopied == 0) {
+            if (needHistory) {
                 g.blitDoneCv.wait(blitLock, [] { return !g.blitSlotBusy[0] && !g.blitSlotBusy[1]; });
             } else {
                 g.blitDoneCv.wait(blitLock, [newSlot] { return !g.blitSlotBusy[newSlot]; });
@@ -2136,9 +2106,31 @@ void workerThread() {
 
         // Bootstrap: the very first capture has no predecessor, so seed BOTH
         // slots with the same pixels. That makes the optical flow for the first
-        // present a no-op (same image on both inputs) and the output equals the
-        // input — clean instead of ghosted.
-        if (g.framesCopied == 0) {
+        // present start from identical inputs. Only the real image is shown
+        // until the feature history is ready.
+        // During bypass LSFG's slot index stays fixed. Seed both slots
+        // again when returning from a 60 FPS menu to a 30 FPS game.
+        // Snapshot once: submission, pacing and counters must agree for this pair.
+        const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
+        const bool runFramegen = g.framegenCtxId >= 0 && factor != 1
+                                 && !g.bypass.load(std::memory_order_relaxed)
+                                 && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
+        // A missed game tick can double apparent motion. Advance LSFG's
+        // feature history as usual, but never display a prediction across
+        // this gap. Skipping dispatch leaves stale features in the next pair.
+        const auto interval = pendingFrame.intervalNs;
+        const bool gap = runFramegen && !needHistory && havePrevCaptureTimestamp
+            && interval > 0 && pendingFrame.captureTimestampNs > 0
+            && pendingFrame.captureTimestampNs - prevCaptureTimestampNs > interval + interval * 2 / 3;
+        // The first dispatch also seeds internal feature maps. Its synthetic
+        // outputs are undefined even when both input images are identical.
+        const bool realOnly = needHistory || gap;
+        if (gap && (++gapCount <= 5 || gapCount % 60 == 0)) {
+            LOGI("LSFG input gap %.1f ms, resuming from real frame (gaps=%llu)",
+                 (pendingFrame.captureTimestampNs - prevCaptureTimestampNs) / 1e6,
+                 static_cast<unsigned long long>(gapCount));
+        }
+        if (runFramegen && needHistory) {
             if (!processRealFrameIntoSlot(src, g.inSlot[0]) ||
                     !processRealFrameIntoSlot(src, g.inSlot[1])) {
                 LOGW("bootstrap frame input processing failed");
@@ -2171,9 +2163,9 @@ void workerThread() {
         }
 
         g.framesCopied++;
-        bool suppressGeneratedFrames =
-            g.antiArtifacts.load(std::memory_order_relaxed)
-            && g.framesCopied > 1
+        const bool checkLuma = runFramegen && g.antiArtifacts.load(std::memory_order_relaxed);
+        if (!checkLuma || realOnly) g.hasPrevLumaGrid = false;
+        const bool suppressGeneratedFrames = checkLuma
             && shouldSuppressGeneratedFrames(g.inSlot[prevSlot], g.inSlot[newSlot]);
 
         destroyAhbImage(g.vk, src);
@@ -2182,10 +2174,11 @@ void workerThread() {
         // PROFILE: input copy phase done.
         const auto tCopyDone = State::Clock::now();
 
-        const bool runFramegen = g.framegenCtxId >= 0
-                                 && !g.bypass.load(std::memory_order_relaxed)
-                                 && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
+        needHistory = !runFramegen;
         if (runFramegen) {
+            const bool midpointOnly = factor == 2 && g.outputs.size() == 3;
+            const size_t first = midpointOnly ? 1 : 0;
+            const size_t count = midpointOnly ? 1 : g.outputs.size();
             // Ensure blitThread has finished reading g.outputs before presentContext
             // overwrites them. Because copy ran concurrently, blitOutputsBusy is
             // normally already false here.
@@ -2197,9 +2190,9 @@ void workerThread() {
             std::vector<int> outSems;  // empty
             try {
                 if (g.performanceMode)
-                    LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems);
+                    LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
                 else
-                    LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems);
+                    LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
             } catch (const std::exception &e) {
                 const char *what = e.what() != nullptr ? e.what() : "(null)";
                 LOGE("presentContext threw: %s", what);
@@ -2272,7 +2265,11 @@ void workerThread() {
                 // posts every generated frame immediately. SurfaceFlinger then
                 // drops all of them and the user sees only the real frame.
                 double rawNs;
-                if (haveCaptureDelta) {
+                if (interval > 0) {
+                    // Use GL time for continuity and latency, not for pacing:
+                    // decoder jitter must not stretch the generated slots.
+                    rawNs = static_cast<double>(interval);
+                } else if (haveCaptureDelta) {
                     rawNs = static_cast<double>(
                         pendingFrame.captureTimestampNs - prevCaptureTimestampNs);
                 } else {
@@ -2324,7 +2321,7 @@ void workerThread() {
                 // the floor on captureInterval is (multiplier+1) * 1e9 / cap.
                 const int capHz = g.targetFpsCapHz.load(std::memory_order_relaxed);
                 if (capHz > 0) {
-                    const int framesPerPair = g.multiplier + 1;
+                    const int framesPerPair = static_cast<int>(count) + 1;
                     const double capFloorNs =
                         static_cast<double>(framesPerPair) * 1'000'000'000.0
                         / static_cast<double>(capHz);
@@ -2353,8 +2350,11 @@ void workerThread() {
             prevCaptureTimestampNs = pendingFrame.captureTimestampNs;
             havePrevCaptureTimestamp = pendingFrame.captureTimestampNs > 0;
 
-            if (!suppressGeneratedFrames && !g.outputs.empty()) {
-                g.generatedFrames.fetch_add(g.outputs.size(), std::memory_order_relaxed);
+            // Only publish outputs actually rendered for this pair. The caller
+            // can change the multiplier while the blit thread is still pacing it.
+            const size_t outputCount = realOnly ? 0 : count;
+            if (!suppressGeneratedFrames && outputCount > 0) {
+                g.generatedFrames.fetch_add(outputCount, std::memory_order_relaxed);
             }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
 
@@ -2363,13 +2363,14 @@ void workerThread() {
                 g.blitDoneCv.wait(blitLock, [] { return !g.blitBusy; });
                 g.pendingBlit = State::BlitJob{
                     .valid = true,
-                    .runFramegen = true,
+                    .firstOutput = first,
+                    .outputCount = outputCount,
                     .suppressGeneratedFrames = suppressGeneratedFrames,
                     .newSlot = newSlot,
                     .captureInterval = captureInterval,
                     .frameWorkStartedAt = frameWorkStartedAt,
                 };
-                g.blitOutputsBusy = !suppressGeneratedFrames && !g.outputs.empty();
+                g.blitOutputsBusy = !suppressGeneratedFrames && outputCount > 0;
                 g.blitSlotBusy[newSlot] = true;
                 g.blitBusy = true;
             }
@@ -2422,13 +2423,14 @@ void workerThread() {
         } else {
             // Bypass mode (user toggled the switch) OR framegen unavailable
             // (createContext failed): blit the raw capture straight through.
+            havePrevCaptureTimestamp = false;
+            emaInit = false;
+            emaNs = 0.0;
             {
                 std::unique_lock<std::mutex> blitLock(g.blitMu);
                 g.blitDoneCv.wait(blitLock, [] { return !g.blitBusy; });
                 g.pendingBlit = State::BlitJob{
                     .valid = true,
-                    .runFramegen = false,
-                    .suppressGeneratedFrames = true,
                     .newSlot = newSlot,
                     .captureInterval = State::Clock::duration::zero(),
                     .frameWorkStartedAt = frameWorkStartedAt,
@@ -2446,7 +2448,7 @@ void workerThread() {
 } // namespace
 
 int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
-    std::lock_guard<std::mutex> lock(g.mu);
+    std::unique_lock<std::mutex> lock(g.mu);
     if (g.initialized) return kRenderLoopAlreadyInit;
 
     // multiplier in the prefs is the *total* output rate factor (2x = 60fps from 30fps);
@@ -2536,9 +2538,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     g.shizukuPacingJitterNs.store(0, std::memory_order_relaxed);
     g.framesCopied = 0;
     g.presentsDone = 0;
-    // Don't reset g.bypass — the user toggle should persist across re-inits
-    // (e.g. when they change multiplier while bypass is on, the new context
-    // should also start in bypass).
+    g.outputMultiplier.store(totalMult, std::memory_order_relaxed);
     // DO reset the framegen auto-disable latch — that flag tracks a driver
     // error tied to the previous device handle, which is being recreated here.
     // Carrying it forward would silently keep framegen off forever after one
@@ -2572,6 +2572,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.inSlot[i]);
         if (rc != kOk) {
             LOGE("createAhbImage(input %d) failed rc=%d", i, rc);
+            lock.unlock(); // shutdownRenderLoop acquires g.mu again
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }
@@ -2583,6 +2584,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.outputs[i]);
         if (rc != kOk) {
             LOGE("createAhbImage(output %d) failed rc=%d", i, rc);
+            lock.unlock(); // shutdownRenderLoop acquires g.mu again
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }
@@ -2692,7 +2694,7 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h) {
     }
 }
 
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs) {
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
     if (ahb == nullptr) return;
     const uint32_t pushLogIndex = g.pushLogCount.load(std::memory_order_relaxed);
     if (pushLogIndex < 30) {
@@ -2734,6 +2736,7 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs) {
             .ahb = ahb,
             .queuedAt = State::Clock::now(),
             .captureTimestampNs = timestampNs,
+            .intervalNs = intervalNs,
         });
         g.hasPendingBacklog.store(true, std::memory_order_relaxed);
     }
@@ -2888,6 +2891,10 @@ uint32_t getRecentPostIntervalsNs(int64_t *outIntervalsNs, uint32_t cap) {
 
 void setBypass(bool bypass) {
     g.bypass.store(bypass, std::memory_order_relaxed);
+}
+
+void setOutputMultiplier(int multiplier) {
+    g.outputMultiplier.store(multiplier, std::memory_order_relaxed);
 }
 
 void setAntiArtifacts(bool enabled) {

@@ -496,6 +496,15 @@ export default {
     SmartFrameGenerationTitle: 'Pembuatan frame cerdas',
     SmartFrameGenerationDesc:
       'Setelah mengimpor Lossless.dll, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; gunakan dengan bijak di perangkat Dimensity atau lainnya.',
+    FrameGenQualityTitle: 'Kualitas pembuatan frame',
+    FrameGenPerformance: 'Performa',
+    FrameGenBalanced: 'Seimbang',
+    FrameGenQuality: 'Kualitas',
+    FrameGenQualityDesc:
+      'Persentase menunjukkan resolusi aliran optik. Kualitas memakai LSFG standar dan menambah beban GPU. Perubahan memuat ulang LSFG.',
+    FrameGenMultiplier: 'Pengali frame',
+    FrameGenMultiplierDesc:
+      'Mode otomatis menyesuaikan FPS game dan laju penyegaran layar, tanpa interpolasi jika tidak diperlukan. Pengali tinggi menambah beban GPU.',
     StreamInputFpsTitle: 'Laju frame input interpolasi',
     StreamInputFpsDesc:
       'Saat pembuatan frame cerdas aktif, mode otomatis mendeteksi konten 30 FPS yang digandakan dalam streaming 60 FPS. Anda juga dapat memilih 30 atau 60 FPS.',

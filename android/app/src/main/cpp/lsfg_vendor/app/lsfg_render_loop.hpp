@@ -97,7 +97,7 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 // asynchronously. `timestampNs` should come from Image.getTimestamp() when
 // available so output pacing can follow the real capture cadence.
 // Safe to call from any thread.
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs);
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs);
 
 // Shut down everything. Idempotent.
 void shutdownRenderLoop();
@@ -143,6 +143,9 @@ uint32_t getProfileWindowNs(int64_t *out, uint32_t cap);
 // blits the latest captured frame straight to the output surface — useful for
 // A/B comparisons against the generated output. Safe to call from any thread.
 void setBypass(bool bypass);
+
+// 1 = bypass, 2 on a 4x context = midpoint only. Applied at a frame boundary.
+void setOutputMultiplier(int multiplier);
 
 // Toggle suppression of generated frames for high-delta frame pairs.
 void setAntiArtifacts(bool enabled);

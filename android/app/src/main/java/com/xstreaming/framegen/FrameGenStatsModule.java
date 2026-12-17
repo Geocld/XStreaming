@@ -12,6 +12,11 @@ import com.xstreaming.fsr.FsrVideoProcessor;
 public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     // Like the native counters, this describes the single active LSFG session.
     private static volatile int autoFps = -1;
+    private static volatile int multiplier;
+
+    public static void reportMultiplier(int value) {
+        multiplier = value;
+    }
 
     public static void reportAutoFps(int fps) {
         autoFps = fps;
@@ -34,6 +39,7 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
             promise.resolve(stats);
             return;
         }
+        stats.putInt("multiplier", multiplier);
         int fps = autoFps;
         stats.putBoolean("auto", fps >= 0);
         stats.putInt("detectedFps", Math.max(0, fps));

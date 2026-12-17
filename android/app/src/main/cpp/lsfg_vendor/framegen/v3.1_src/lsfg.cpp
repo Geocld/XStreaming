@@ -63,7 +63,7 @@ int32_t LSFG_3_1::createContext(
     return id;
 }
 
-void LSFG_3_1::presentContext(int32_t id, int inSem, const std::vector<int>& outSem) {
+void LSFG_3_1::presentContext(int32_t id, int inSem, const std::vector<int>& outSem, bool midpointOnly) {
     if (!instance.has_value() || !device.has_value())
         throw LSFG::vulkan_error(VK_ERROR_INITIALIZATION_FAILED, "LSFG not initialized");
 
@@ -71,7 +71,7 @@ void LSFG_3_1::presentContext(int32_t id, int inSem, const std::vector<int>& out
     if (it == contexts.end())
         throw LSFG::vulkan_error(VK_ERROR_UNKNOWN, "Context not found");
 
-    it->second.present(*device, inSem, outSem);
+    it->second.present(*device, inSem, outSem, midpointOnly);
 }
 
 void LSFG_3_1::deleteContext(int32_t id) {

@@ -475,6 +475,15 @@ export default {
     SmartFrameGenerationTitle: 'Geração inteligente de quadros',
     SmartFrameGenerationDesc:
       'Após importar o Lossless.dll, gera quadros intermediários no streaming nativo para melhorar a fluidez. Aumenta a carga da GPU e pode ser incompatível ou instável em alguns dispositivos. Recomendado para dispositivos com Snapdragon 8 Gen ou superior; em Dimensity ou outros dispositivos, use com cuidado.',
+    FrameGenQualityTitle: 'Qualidade da geração',
+    FrameGenPerformance: 'Desempenho',
+    FrameGenBalanced: 'Equilibrado',
+    FrameGenQuality: 'Qualidade',
+    FrameGenQualityDesc:
+      'A porcentagem indica a resolução do fluxo óptico. Qualidade usa LSFG padrão e exige mais da GPU. A mudança recarrega o LSFG.',
+    FrameGenMultiplier: 'Multiplicador de quadros',
+    FrameGenMultiplierDesc:
+      'O modo automático considera os FPS do jogo e a taxa da tela, sem interpolar quando desnecessário. Fatores maiores exigem mais da GPU.',
     StreamInputFpsTitle: 'Taxa de quadros de entrada da interpolação',
     StreamInputFpsDesc:
       'Com a geração inteligente de quadros, o modo automático detecta conteúdo de 30 FPS duplicado em uma transmissão de 60 FPS. Também é possível selecionar 30 ou 60 FPS.',
