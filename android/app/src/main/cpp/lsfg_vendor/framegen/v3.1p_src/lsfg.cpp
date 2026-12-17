@@ -115,6 +115,10 @@ int32_t LSFG_3_1P::createContextFromAHB(
 #endif // __ANDROID__
 
 #ifdef __ANDROID__
+bool LSFG_3_1P::waitOutput(int32_t id, uint32_t submission) {
+    return device && contexts.at(id).waitOutput(*device, submission);
+}
+
 void LSFG_3_1P::waitIdle() {
     if (!device.has_value()) return;
     vkDeviceWaitIdle(device->device.handle());

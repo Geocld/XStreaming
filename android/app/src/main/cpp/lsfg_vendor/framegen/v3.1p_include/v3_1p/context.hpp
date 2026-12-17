@@ -62,6 +62,15 @@ namespace LSFG_3_1P {
         void present(Vulkan& vk,
             int inSem, const std::vector<int>& outSem, bool midpointOnly = false);
 
+#ifdef __ANDROID__
+        // Fences are indexed by submission order, including the single
+        // midpoint dispatch that writes image 1 in a 4x context.
+        bool waitOutput(const Vulkan& vk, uint32_t submission) const {
+            const auto& last = data.at((frameIdx - 1) % data.size());
+            return last.completionFences.at(submission).wait(vk.device);
+        }
+#endif
+
         // Trivially copyable, moveable and destructible
         Context(const Context&) = default;
         Context& operator=(const Context&) = default;

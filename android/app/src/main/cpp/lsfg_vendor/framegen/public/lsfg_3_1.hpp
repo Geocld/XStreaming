@@ -95,11 +95,11 @@ namespace LSFG_3_1 {
     void finalize();
 
 #ifdef __ANDROID__
-    /// Block until framegen's internal Vulkan device is idle. Used by the
-    /// Android wrapper to sync between its own device (which writes input
-    /// AHBs) and framegen's device (which reads them) — without an explicit
-    /// shared semaphore this is the only safe way to avoid a write-after-read
-    /// race on the shared AHardwareBuffer storage.
+    /// Wait for an output of the most recent successful presentContext.
+    /// Call on the submitting thread before the next presentContext.
+    __attribute__((visibility("default")))
+    bool waitOutput(int32_t id, uint32_t submission);
+
     __attribute__((visibility("default")))
     void waitIdle();
 #endif

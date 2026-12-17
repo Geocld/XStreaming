@@ -207,6 +207,9 @@ struct State {
     std::condition_variable blitCv;
     std::condition_variable blitDoneCv;
     BlitJob pendingBlit{};
+    // Protected by blitMu. One job owns the shared output images at a time.
+    size_t readyOutputs = 0;
+    bool outputFailed = false;
     bool blitBusy = false;
     bool blitOutputsBusy = false;
     bool blitSlotBusy[2] = {false, false};
@@ -1580,7 +1583,7 @@ void blitOutputToWindow(const AhbImage &out, bool allowGpuPost = true) {
 
     // Synchronization is handled by the producer side before calling into this
     // blit path:
-    // - generated outputs: LSFG_3_1::waitIdle() / LSFG_3_1P::waitIdle()
+    // - generated outputs: per-pass completion fences on the LSFG device
     // - raw current frame: copyAhbImage() waits for the transfer queue submit
     // Doing an extra vkDeviceWaitIdle() here stalls the whole Android-side
     // Vulkan session on every posted frame and injects visible pacing jitter.
@@ -1883,6 +1886,14 @@ void blitThreadFunc() {
             const auto realDeadline = job.queuedAt + job.captureInterval;
             const auto step = job.captureInterval / static_cast<int64_t>(job.outputCount + 1);
             for (size_t i = 0; i < job.outputCount; ++i) {
+                // The worker publishes the job after fence 0. Later passes
+                // may still be writing. Even on shutdown drain the last
+                // fence before touching the real frame or releasing slots.
+                if (i != 0) {
+                    std::unique_lock<std::mutex> lock(g.blitMu);
+                    g.blitCv.wait(lock, [i] { return g.readyOutputs > i || g.outputFailed; });
+                    if (g.outputFailed) break;
+                }
                 const auto now = State::Clock::now();
                 const auto elapsed = std::chrono::duration_cast<ns>(now - job.queuedAt).count();
                 if (expiredSlot(elapsed, interval, i, job.outputCount)
@@ -1939,16 +1950,17 @@ void workerThread() {
     // Rolling accumulators over a 60-frame window. The 4 segments are:
     //   copy     — importAhbImage + processRealFrameIntoSlot (input prep)
     //   present  — LSFG_3_1::presentContext (framegen submit; usually <1 ms)
-    //   waitIdle — LSFG_3_1::waitIdle (cross-device sync; biggest single cost)
+    //   waitIdle — host time waiting on all submitted output fences
     //   blit     — output blit loop (CPU memcpy + ANativeWindow_unlockAndPost,
     //              one per generated + real frame)
-    //   total    — frameWorkStartedAt → end of blit loop
+    //   total    — frameWorkStartedAt to last fence and blit job handoff
     // pacing sleep_until() time is intentionally NOT included — that's the
     // worker idling on purpose to honor the next vsync, not work.
     struct ProfileAccum {
         int64_t copyNs    = 0;
         int64_t presentNs = 0;
         int64_t waitIdleNs= 0;
+        int64_t firstReadyNs = 0;
         int64_t blitNs    = 0;
         int64_t totalNs   = 0;
         int64_t queueNs   = 0;
@@ -2181,7 +2193,7 @@ void workerThread() {
                 std::unique_lock<std::mutex> blitLock(g.blitMu);
                 g.blitDoneCv.wait(blitLock, [] { return !g.blitOutputsBusy; });
             }
-            // No semaphores in this minimal path — synchronous via queue idle.
+            // Each submitted pass has its own host-visible completion fence.
             std::vector<int> outSems;  // empty
             try {
                 if (g.performanceMode)
@@ -2209,15 +2221,26 @@ void workerThread() {
             // PROFILE: presentContext returned (CPU-side; the GPU work is
             // still pending on framegen's queue).
             const auto tPresentDone = State::Clock::now();
-            // Wait for framegen's GPU work to actually finish before we (a)
-            // overwrite the input AHB on the next pushFrame and (b) read the
-            // output AHB for the blit. Framegen and our session use different
-            // VkDevices, so vkDeviceWaitIdle on either is necessary — without
-            // an explicit shared semaphore this is the only correct sync.
-            if (g.performanceMode) LSFG_3_1P::waitIdle();
-            else                   LSFG_3_1::waitIdle();
-            // PROFILE: cross-device sync complete; outputs ready to read.
-            const auto tWaitIdleDone = State::Clock::now();
+            // The LSFG device releases each output AHB in its own submission.
+            // Its last submission also releases both inputs. Never copy the next
+            // input until that fence signals, even for a suppressed pair.
+            auto waitOutput = [](size_t index) {
+                try {
+                    if (g.performanceMode
+                            ? LSFG_3_1P::waitOutput(g.framegenCtxId, index)
+                            : LSFG_3_1::waitOutput(g.framegenCtxId, index)) return true;
+                } catch (const std::exception& e) {
+                    LOGE("LSFG output fence %zu failed: %s", index, e.what());
+                }
+                if (g.performanceMode) LSFG_3_1P::waitIdle();
+                else LSFG_3_1::waitIdle();
+                g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
+                return false;
+            };
+            const bool publishPasses = !realOnly && !suppressGeneratedFrames;
+            if (!waitOutput(publishPasses ? 0 : count - 1)) continue;
+            const auto firstReady = State::Clock::now();
+            auto fenceTime = firstReady - tPresentDone;
 
             // Accumulator for the actual time spent inside blitOutputToWindow
             // calls — excludes pacing sleep_until() time, which is idle, not
@@ -2337,11 +2360,28 @@ void workerThread() {
                     .captureInterval = captureInterval,
                     .queuedAt = pendingFrame.queuedAt,
                 };
-                g.blitOutputsBusy = !suppressGeneratedFrames && outputCount > 0;
+                g.readyOutputs = 1;
+                g.outputFailed = false;
+                g.blitOutputsBusy = publishPasses;
                 g.blitSlotBusy[newSlot] = true;
                 g.blitBusy = true;
             }
             g.blitCv.notify_one();
+
+            // Blit the first output concurrently with the remaining dispatches.
+            // The worker remains the only thread accessing the LSFG context.
+            for (size_t i = 1; publishPasses && i < count; ++i) {
+                const auto start = State::Clock::now();
+                const bool ok = waitOutput(i);
+                fenceTime += State::Clock::now() - start;
+                {
+                    std::lock_guard<std::mutex> lock(g.blitMu);
+                    if (ok) g.readyOutputs = i + 1;
+                    else g.outputFailed = true;
+                }
+                g.blitCv.notify_one();
+                if (!ok) break;
+            }
 
             // PROFILE: accumulate this frame's segments and emit a summary
             // every kProfileWindow frames.
@@ -2349,11 +2389,12 @@ void workerThread() {
             using ns = std::chrono::nanoseconds;
             prof.copyNs     += std::chrono::duration_cast<ns>(tCopyDone     - frameWorkStartedAt).count();
             prof.presentNs  += std::chrono::duration_cast<ns>(tPresentDone  - tCopyDone).count();
-            prof.waitIdleNs += std::chrono::duration_cast<ns>(tWaitIdleDone - tPresentDone).count();
+            prof.waitIdleNs += std::chrono::duration_cast<ns>(fenceTime).count();
+            prof.firstReadyNs += std::chrono::duration_cast<ns>(firstReady - frameWorkStartedAt).count();
             prof.blitNs     += blitWorkNsThisFrame;
             prof.totalNs    += std::chrono::duration_cast<ns>(tFrameEnd - frameWorkStartedAt).count();
             const int64_t actualWorkNs =
-                std::chrono::duration_cast<ns>(tWaitIdleDone - frameWorkStartedAt).count();
+                std::chrono::duration_cast<ns>(tPresentDone - frameWorkStartedAt + fenceTime).count();
             adpf.report(actualWorkNs);
             prof.samples++;
             if (prof.samples >= kProfileWindow) {
@@ -2364,11 +2405,12 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
                      avgWaitIdleMs,
+                     (prof.firstReadyNs / n) / 1'000'000.0,
                      (prof.blitNs / n)     / 1'000'000.0,
                      avgWallEndMs,
                      avgQueueMs,

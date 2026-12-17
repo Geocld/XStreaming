@@ -82,7 +82,11 @@ namespace LSFG_3_1P {
     void finalize();
 
 #ifdef __ANDROID__
-    /// Block until framegen's internal Vulkan device is idle. See LSFG_3_1::waitIdle.
+    /// Wait for an output of the most recent successful presentContext.
+    /// Call on the submitting thread before the next presentContext.
+    __attribute__((visibility("default")))
+    bool waitOutput(int32_t id, uint32_t submission);
+
     __attribute__((visibility("default")))
     void waitIdle();
 #endif
