@@ -219,7 +219,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 }
 
                 String category = resolveOptionCategory(id, customCategory);
-                int iconRes = resolveOptionIconRes(id, label);
+                int iconRes = resolveOptionIconRes(id, label, customIcon);
                 parsedItems.add(new OptionItem(i, id, label, iconRes, category, active));
             }
 
@@ -861,6 +861,184 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
         });
     }
 
+    @ReactMethod
+    public void showPickerPopup(ReadableMap options, Promise promise) {
+        UiThreadUtil.runOnUiThread(() -> {
+            Activity activity = getCurrentActivity();
+            if (activity == null || activity.isFinishing()) {
+                promise.reject("NO_ACTIVITY", "Current activity is not available");
+                return;
+            }
+
+            dismissCurrent("cancel", "");
+            currentPromise = promise;
+            currentInput = null;
+
+            ReadableArray items = options != null && options.hasKey("items") && !options.isNull("items")
+                    ? options.getArray("items")
+                    : null;
+            if (items == null || items.size() == 0) {
+                resolveCurrentOption("cancel", -1, "");
+                return;
+            }
+
+            String title = getString(options, "title", "");
+            List<OptionItem> parsedItems = new ArrayList<>();
+            for (int i = 0; i < items.size(); i++) {
+                if (items.getType(i) != com.facebook.react.bridge.ReadableType.Map) {
+                    continue;
+                }
+                ReadableMap item = items.getMap(i);
+                String id = getString(item, "id", String.valueOf(i));
+                String label = getString(item, "title", id);
+                boolean active = getBoolean(item, "active", false);
+                parsedItems.add(new OptionItem(i, id, label, 0, "tool", active));
+            }
+            if (parsedItems.isEmpty()) {
+                resolveCurrentOption("cancel", -1, "");
+                return;
+            }
+
+            Dialog dialog = new Dialog(activity);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            currentDialog = dialog;
+
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 14));
+            GradientDrawable cardBg = new GradientDrawable();
+            cardBg.setColor(Color.parseColor("#161B22"));
+            cardBg.setCornerRadius(dp(activity, 16));
+            cardBg.setStroke(dp(activity, 1), Color.argb(36, 255, 255, 255));
+            card.setBackground(cardBg);
+
+            LinearLayout header = new LinearLayout(activity);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            headerParams.bottomMargin = dp(activity, 10);
+
+            TextView titleView = new TextView(activity);
+            titleView.setText(title);
+            titleView.setTextColor(Color.WHITE);
+            titleView.setTextSize(14);
+            titleView.setTypeface(Typeface.DEFAULT_BOLD);
+            titleView.setSingleLine(true);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            header.addView(titleView, new LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+            ));
+
+            TextView closeBtn = new TextView(activity);
+            closeBtn.setText("✕");
+            closeBtn.setTextColor(Color.parseColor("#9CA3AF"));
+            closeBtn.setTextSize(13);
+            closeBtn.setGravity(Gravity.CENTER);
+            GradientDrawable closeBg = new GradientDrawable();
+            closeBg.setColor(Color.argb(24, 255, 255, 255));
+            closeBg.setCornerRadius(dp(activity, 14));
+            closeBtn.setBackground(closeBg);
+            closeBtn.setOnClickListener(v -> {
+                resolveCurrentOption("cancel", -1, "");
+                dialog.dismiss();
+            });
+            header.addView(closeBtn, new LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28)));
+            card.addView(header, headerParams);
+
+            List<View> rowViews = new ArrayList<>();
+            View initialFocusView = null;
+            for (int i = 0; i < parsedItems.size(); i++) {
+                OptionItem item = parsedItems.get(i);
+                View row = createCompactItemView(activity, item, false, () -> {
+                    resolveCurrentOption("select", item.originalIndex, item.id);
+                    dialog.dismiss();
+                });
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                );
+                if (i < parsedItems.size() - 1) {
+                    rowParams.bottomMargin = dp(activity, 6);
+                }
+                card.addView(row, rowParams);
+                rowViews.add(row);
+                if (item.active && initialFocusView == null) {
+                    initialFocusView = row;
+                }
+            }
+
+            dialog.setContentView(card);
+            dialog.setCancelable(true);
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.setOnCancelListener(d -> resolveCurrentOption("cancel", -1, ""));
+            dialog.setOnDismissListener(d -> {
+                if (currentDialog == dialog) {
+                    currentDialog = null;
+                }
+                resolveCurrentOption("cancel", -1, "");
+            });
+
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                window.setDimAmount(0.55f);
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.width = dp(activity, 300);
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+                lp.gravity = Gravity.CENTER;
+                window.setAttributes(lp);
+            }
+
+            final View focusTarget = initialFocusView != null ? initialFocusView : rowViews.get(0);
+            dialog.setOnShowListener(d -> {
+                if (focusTarget != null) {
+                    focusTarget.requestFocus();
+                }
+            });
+
+            dialog.setOnKeyListener((d, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) {
+                    return false;
+                }
+                View cur = dialog.getCurrentFocus();
+                int idx = rowViews.indexOf(cur);
+                if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    int prev = idx > 0 ? idx - 1 : rowViews.size() - 1;
+                    rowViews.get(prev).requestFocus();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    int next = (idx >= 0 && idx < rowViews.size() - 1) ? idx + 1 : 0;
+                    rowViews.get(next).requestFocus();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                        || keyCode == KeyEvent.KEYCODE_ENTER
+                        || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                        || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                    if (cur != null) {
+                        cur.performClick();
+                        return true;
+                    }
+                }
+                if (keyCode == KeyEvent.KEYCODE_BACK
+                        || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                    resolveCurrentOption("cancel", -1, "");
+                    dialog.dismiss();
+                    return true;
+                }
+                return false;
+            });
+
+            dialog.show();
+        });
+    }
+
     private View createCompactItemView(Activity activity, OptionItem item, boolean isDanger, Runnable onClick) {
         LinearLayout btn = new LinearLayout(activity);
         btn.setOrientation(LinearLayout.HORIZONTAL);
@@ -901,15 +1079,17 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             }
         });
 
-        ImageView iconView = new ImageView(activity);
-        iconView.setImageResource(item.iconRes);
-        int iconColor = isDanger ? Color.parseColor("#FCA5A5") : Color.parseColor("#9CA3AF");
-        iconView.setColorFilter(iconColor);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-                dp(activity, 16),
-                dp(activity, 16)
-        );
-        btn.addView(iconView, iconParams);
+        if (item.iconRes != 0) {
+            ImageView iconView = new ImageView(activity);
+            iconView.setImageResource(item.iconRes);
+            int iconColor = isDanger ? Color.parseColor("#FCA5A5") : Color.parseColor("#9CA3AF");
+            iconView.setColorFilter(iconColor);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
+                    dp(activity, 16),
+                    dp(activity, 16)
+            );
+            btn.addView(iconView, iconParams);
+        }
 
         TextView labelView = new TextView(activity);
         labelView.setText(item.label);
@@ -923,7 +1103,9 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f
         );
-        labelParams.leftMargin = dp(activity, 8);
+        if (item.iconRes != 0) {
+            labelParams.leftMargin = dp(activity, 8);
+        }
         btn.addView(labelView, labelParams);
 
         if (item.active) {
@@ -994,6 +1176,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             return "status";
         }
         if ("togglePerformance".equals(id)
+                || "toggleStreamInputFps".equals(id)
                 || "toggleVirtualGamepad".equals(id)
                 || "toggleRecording".equals(id)
                 || "takeScreenshot".equals(id)
@@ -1016,13 +1199,18 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
         return "general";
     }
 
-    private int resolveOptionIconRes(String id, String label) {
+    private int resolveOptionIconRes(String id, String label, String customIcon) {
+        if ("fg".equals(customIcon)) {
+            return R.drawable.ic_bs_fg;
+        }
         if (id == null) {
             return R.drawable.ic_bs_sliders;
         }
         switch (id) {
             case "togglePerformance":
                 return R.drawable.ic_bs_activity;
+            case "toggleStreamInputFps":
+                return R.drawable.ic_bs_fg;
             case "toggleVirtualGamepad":
                 return R.drawable.ic_bs_dpad;
             case "toggleRecording":

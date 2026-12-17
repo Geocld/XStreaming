@@ -1,16 +1,20 @@
 package com.xstreaming.gl;
 
 import com.xstreaming.fsr.VideoProcessor;
+import com.xstreaming.recording.GameRecorder;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
+import android.opengl.EGLExt;
+import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 
 import androidx.annotation.NonNull;
@@ -18,6 +22,9 @@ import androidx.media3.common.util.GlUtil;
 import androidx.media3.common.util.GlUtil.GlException;
 import androidx.media3.common.util.UnstableApi;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -173,6 +180,19 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         private int surfaceWidth = -1;
         private int surfaceHeight = -1;
 
+        private android.opengl.EGLSurface recorderEglSurface = EGL14.EGL_NO_SURFACE;
+        private Surface boundRecorderSurface;
+        private int recorderWidth;
+        private int recorderHeight;
+        private long lastRecorderPtsNs = -1L;
+        private int recorderProgram;
+        private int recorderPosLoc = -1;
+        private int recorderTexLoc = -1;
+        private int recorderMatrixLoc = -1;
+        private int recorderSamplerLoc = -1;
+        private FloatBuffer recorderQuadBuffer;
+        private FloatBuffer recorderTexBuffer;
+
         void setFrameSize(int width, int height) {
             frameWidth = width;
             frameHeight = height;
@@ -218,7 +238,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
             }
             maybeUpdateInputSurfaceDefaultSize();
 
-            if (frameAvailable.compareAndSet(true, false)) {
+            boolean hasNewFrame = frameAvailable.compareAndSet(true, false);
+            if (hasNewFrame) {
                 SurfaceTexture surfaceTexture = inputSurfaceTexture;
                 if (surfaceTexture != null) {
                     surfaceTexture.updateTexImage();
@@ -237,6 +258,13 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
                 );
             } catch (GlException e) {
                 throw new RuntimeException(e);
+            }
+
+            if (hasNewFrame && textureId != 0 && GameRecorder.getInstance().isSurfaceRecordingActive()) {
+                renderToRecorderSurface();
+            } else if (recorderEglSurface != EGL14.EGL_NO_SURFACE
+                    && !GameRecorder.getInstance().isSurfaceRecordingActive()) {
+                destroyRecorderSurface();
             }
         }
 
@@ -264,7 +292,212 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         }
 
         void release() {
+            destroyRecorderSurface();
+            releaseRecorderProgram();
             destroyInputSurfaceTexture(true);
+        }
+
+        private void renderToRecorderSurface() {
+            Surface targetSurface = GameRecorder.getInstance().getEncoderInputSurface();
+            if (targetSurface == null || !targetSurface.isValid()) {
+                destroyRecorderSurface();
+                return;
+            }
+            android.opengl.EGLDisplay display = EGL14.eglGetCurrentDisplay();
+            android.opengl.EGLContext context = EGL14.eglGetCurrentContext();
+            if (display == EGL14.EGL_NO_DISPLAY || context == EGL14.EGL_NO_CONTEXT) {
+                return;
+            }
+
+            if (recorderEglSurface == EGL14.EGL_NO_SURFACE || boundRecorderSurface != targetSurface) {
+                destroyRecorderSurface();
+                android.opengl.EGLConfig config = resolveCurrentEglConfig(display, context);
+                if (config == null) {
+                    return;
+                }
+                recorderEglSurface = EGL14.eglCreateWindowSurface(
+                        display, config, targetSurface, new int[]{EGL14.EGL_NONE}, 0);
+                if (recorderEglSurface == EGL14.EGL_NO_SURFACE) {
+                    Log.w(TAG, "eglCreateWindowSurface failed for recorder: 0x"
+                            + Integer.toHexString(EGL14.eglGetError()));
+                    return;
+                }
+                boundRecorderSurface = targetSurface;
+                int[] dims = new int[1];
+                EGL14.eglQuerySurface(display, recorderEglSurface, EGL14.EGL_WIDTH, dims, 0);
+                recorderWidth = dims[0];
+                EGL14.eglQuerySurface(display, recorderEglSurface, EGL14.EGL_HEIGHT, dims, 0);
+                recorderHeight = dims[0];
+            }
+
+            if (!ensureRecorderProgram()) {
+                return;
+            }
+
+            android.opengl.EGLSurface prevDraw = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW);
+            android.opengl.EGLSurface prevRead = EGL14.eglGetCurrentSurface(EGL14.EGL_READ);
+            int[] prevViewport = new int[4];
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0);
+
+            if (!EGL14.eglMakeCurrent(display, recorderEglSurface, recorderEglSurface, context)) {
+                Log.w(TAG, "eglMakeCurrent failed for recorder: 0x"
+                        + Integer.toHexString(EGL14.eglGetError()));
+                return;
+            }
+
+            try {
+                int w = recorderWidth > 0 ? recorderWidth : Math.max(1, frameWidth);
+                int h = recorderHeight > 0 ? recorderHeight : Math.max(1, frameHeight);
+                GLES20.glViewport(0, 0, w, h);
+                GLES20.glUseProgram(recorderProgram);
+
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId);
+                GLES20.glUniform1i(recorderSamplerLoc, 0);
+                GLES20.glUniformMatrix4fv(recorderMatrixLoc, 1, false, transformMatrix, 0);
+
+                recorderQuadBuffer.position(0);
+                GLES20.glEnableVertexAttribArray(recorderPosLoc);
+                GLES20.glVertexAttribPointer(recorderPosLoc, 2, GLES20.GL_FLOAT, false, 0, recorderQuadBuffer);
+
+                recorderTexBuffer.position(0);
+                GLES20.glEnableVertexAttribArray(recorderTexLoc);
+                GLES20.glVertexAttribPointer(recorderTexLoc, 2, GLES20.GL_FLOAT, false, 0, recorderTexBuffer);
+
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+
+                GLES20.glDisableVertexAttribArray(recorderPosLoc);
+                GLES20.glDisableVertexAttribArray(recorderTexLoc);
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0);
+                GLES20.glUseProgram(0);
+
+                long startNs = GameRecorder.getInstance().getRecordStartNs();
+                long relNs = startNs > 0 ? Math.max(0L, System.nanoTime() - startNs) : 0L;
+                // Spread bunched (generated + real) frame pairs evenly (~16.67ms apart)
+                // in the recorded MP4 without delaying live on-screen presentation.
+                long minStepNs = 16_666_667L;
+                long ptsNs = (lastRecorderPtsNs >= 0)
+                        ? Math.max(relNs, lastRecorderPtsNs + minStepNs)
+                        : relNs;
+                if (ptsNs > relNs + 50_000_000L) {
+                    ptsNs = Math.max(relNs, lastRecorderPtsNs + 1_000_000L);
+                }
+                lastRecorderPtsNs = ptsNs;
+                EGLExt.eglPresentationTimeANDROID(display, recorderEglSurface, ptsNs);
+                EGL14.eglSwapBuffers(display, recorderEglSurface);
+            } finally {
+                EGL14.eglMakeCurrent(display, prevDraw, prevRead, context);
+                GLES20.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+            }
+        }
+
+        private android.opengl.EGLConfig resolveCurrentEglConfig(
+                android.opengl.EGLDisplay display,
+                android.opengl.EGLContext context
+        ) {
+            int[] configId = new int[1];
+            if (!EGL14.eglQueryContext(display, context, EGL14.EGL_CONFIG_ID, configId, 0)) {
+                return null;
+            }
+            int[] attribs = new int[]{
+                    EGL14.EGL_CONFIG_ID, configId[0],
+                    EGL14.EGL_NONE
+            };
+            android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
+            int[] numConfigs = new int[1];
+            if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, numConfigs, 0)
+                    || numConfigs[0] <= 0) {
+                return null;
+            }
+            return configs[0];
+        }
+
+        private boolean ensureRecorderProgram() {
+            if (recorderProgram != 0) {
+                return true;
+            }
+            final String vs =
+                    "attribute vec2 aPosition;\n"
+                    + "attribute vec2 aTexCoord;\n"
+                    + "uniform mat4 uTexMatrix;\n"
+                    + "varying vec2 vTexCoord;\n"
+                    + "void main() {\n"
+                    + "  gl_Position = vec4(aPosition, 0.0, 1.0);\n"
+                    + "  vTexCoord = (uTexMatrix * vec4(aTexCoord, 0.0, 1.0)).xy;\n"
+                    + "}\n";
+            final String fs =
+                    "#extension GL_OES_EGL_image_external : require\n"
+                    + "precision mediump float;\n"
+                    + "uniform samplerExternalOES sTexture;\n"
+                    + "varying vec2 vTexCoord;\n"
+                    + "void main() {\n"
+                    + "  gl_FragColor = texture2D(sTexture, vTexCoord);\n"
+                    + "}\n";
+            int vShader = compileShader(GLES20.GL_VERTEX_SHADER, vs);
+            int fShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fs);
+            if (vShader == 0 || fShader == 0) {
+                return false;
+            }
+            int prog = GLES20.glCreateProgram();
+            GLES20.glAttachShader(prog, vShader);
+            GLES20.glAttachShader(prog, fShader);
+            GLES20.glLinkProgram(prog);
+            GLES20.glDeleteShader(vShader);
+            GLES20.glDeleteShader(fShader);
+
+            int[] linked = new int[1];
+            GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linked, 0);
+            if (linked[0] == 0) {
+                GLES20.glDeleteProgram(prog);
+                return false;
+            }
+            recorderProgram = prog;
+            recorderPosLoc = GLES20.glGetAttribLocation(prog, "aPosition");
+            recorderTexLoc = GLES20.glGetAttribLocation(prog, "aTexCoord");
+            recorderMatrixLoc = GLES20.glGetUniformLocation(prog, "uTexMatrix");
+            recorderSamplerLoc = GLES20.glGetUniformLocation(prog, "sTexture");
+
+            float[] quad = {-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f};
+            float[] tex = {0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f};
+            recorderQuadBuffer = ByteBuffer.allocateDirect(quad.length * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer().put(quad);
+            recorderTexBuffer = ByteBuffer.allocateDirect(tex.length * 4)
+                    .order(ByteOrder.nativeOrder()).asFloatBuffer().put(tex);
+            return true;
+        }
+
+        private int compileShader(int type, String source) {
+            int shader = GLES20.glCreateShader(type);
+            GLES20.glShaderSource(shader, source);
+            GLES20.glCompileShader(shader);
+            int[] compiled = new int[1];
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compiled, 0);
+            if (compiled[0] == 0) {
+                GLES20.glDeleteShader(shader);
+                return 0;
+            }
+            return shader;
+        }
+
+        private void destroyRecorderSurface() {
+            if (recorderEglSurface != EGL14.EGL_NO_SURFACE) {
+                android.opengl.EGLDisplay display = EGL14.eglGetCurrentDisplay();
+                if (display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglDestroySurface(display, recorderEglSurface);
+                }
+                recorderEglSurface = EGL14.EGL_NO_SURFACE;
+            }
+            boundRecorderSurface = null;
+            recorderWidth = 0;
+            recorderHeight = 0;
+            lastRecorderPtsNs = -1L;
+        }
+
+        private void releaseRecorderProgram() {
+            if (recorderProgram != 0) {
+                GLES20.glDeleteProgram(recorderProgram);
+                recorderProgram = 0;
+            }
         }
 
         private void maybeUpdateInputSurfaceDefaultSize() {

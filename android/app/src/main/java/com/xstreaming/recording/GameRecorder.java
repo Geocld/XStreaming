@@ -10,6 +10,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
+import android.view.Surface;
 
 import androidx.annotation.Nullable;
 
@@ -33,10 +34,15 @@ public class GameRecorder {
 
     private MediaMuxer mMuxer;
     private MediaCodec mAudioEncoder;
+    private MediaCodec mVideoEncoder;
+    private Surface mEncoderInputSurface;
+    private Thread mVideoDrainThread;
     private int mVideoTrackIndex = -1;
     private int mAudioTrackIndex = -1;
     private boolean mMuxerStarted = false;
     private volatile boolean mIsRecording = false;
+    private volatile boolean mFrameGenActive = false;
+    private volatile boolean mUseSurfaceEncoder = false;
     private volatile boolean mFirstKeyframeReceived = false;
     private long mRecordRequestedNs = -1L;
 
@@ -89,6 +95,23 @@ public class GameRecorder {
 
     public boolean isRecording() {
         return mIsRecording;
+    }
+
+    public void setFrameGenActive(boolean active) {
+        mFrameGenActive = active;
+    }
+
+    public boolean isSurfaceRecordingActive() {
+        return mIsRecording && mUseSurfaceEncoder && mEncoderInputSurface != null;
+    }
+
+    @Nullable
+    public Surface getEncoderInputSurface() {
+        return mEncoderInputSurface;
+    }
+
+    public long getRecordStartNs() {
+        return mRecordStartNs;
     }
 
     @Nullable
@@ -152,12 +175,24 @@ public class GameRecorder {
 
             initAudioEncoderLocked(mAudioSampleRate, mAudioChannelCount);
 
-            if (mCachedSps != null && mCachedPps != null) {
+            mUseSurfaceEncoder = mFrameGenActive;
+            if (mUseSurfaceEncoder) {
+                if (!initSurfaceVideoEncoderLocked(mRecordWidth, mRecordHeight)) {
+                    stopMuxerLocked();
+                    cleanupLocked();
+                    mUseSurfaceEncoder = false;
+                    if (mCallback != null) {
+                        mCallback.onError("Failed to initialize surface video encoder");
+                    }
+                    return;
+                }
+            } else if (mCachedSps != null && mCachedPps != null) {
                 initTracksAndStartMuxerLocked();
             }
 
+            mRecordStartNs = System.nanoTime();
             mIsRecording = true;
-            Log.i(TAG, "Recording started: " + mCurrentFilePath);
+            Log.i(TAG, "Recording started: " + mCurrentFilePath + " surfaceMode=" + mUseSurfaceEncoder);
 
             if (mCallback != null) {
                 mCallback.onStarted(mCurrentFilePath);
@@ -180,7 +215,23 @@ public class GameRecorder {
             final RecordCallback cb = callback != null ? callback : mCallback;
 
             if (mWorkerHandler != null) {
+                final boolean wasSurfaceMode = mUseSurfaceEncoder;
+                final MediaCodec videoEncoderToStop = mVideoEncoder;
+                final Thread drainThreadToJoin = mVideoDrainThread;
                 mWorkerHandler.post(() -> {
+                    if (wasSurfaceMode && videoEncoderToStop != null) {
+                        try {
+                            videoEncoderToStop.signalEndOfInputStream();
+                        } catch (Throwable ignored) {
+                        }
+                        if (drainThreadToJoin != null) {
+                            try {
+                                drainThreadToJoin.join(2000);
+                            } catch (InterruptedException ignored) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
+                    }
                     synchronized (mLock) {
                         drainAudioEncoderLocked(true);
                         stopMuxerLocked();
@@ -237,7 +288,7 @@ public class GameRecorder {
     }
 
     public void feedVideoFrame(ByteBuffer buffer, long ptsUs, boolean isKeyframe, int width, int height) {
-        if (!mIsRecording || buffer == null) {
+        if (!mIsRecording || mUseSurfaceEncoder || buffer == null) {
             return;
         }
 
@@ -459,6 +510,130 @@ public class GameRecorder {
         }
     }
 
+    private MediaFormat createAudioMuxFormat() {
+        MediaFormat audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, mAudioSampleRate, mAudioChannelCount);
+        audioFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+        audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
+        audioFormat.setInteger(MediaFormat.KEY_CHANNEL_COUNT, mAudioChannelCount);
+        audioFormat.setInteger(MediaFormat.KEY_SAMPLE_RATE, mAudioSampleRate);
+        byte[] csd0 = getAacCsd0(mAudioSampleRate, mAudioChannelCount);
+        audioFormat.setByteBuffer("csd-0", ByteBuffer.wrap(csd0));
+        return audioFormat;
+    }
+
+    private boolean initSurfaceVideoEncoderLocked(int width, int height) {
+        try {
+            int alignedW = (width > 0 ? width : 1920) & ~1;
+            int alignedH = (height > 0 ? height : 1080) & ~1;
+            MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedW, alignedH);
+            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, 24_000_000);
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, 60);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+
+            mVideoEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            mVideoEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            mEncoderInputSurface = mVideoEncoder.createInputSurface();
+            mVideoEncoder.start();
+
+            final MediaCodec encoder = mVideoEncoder;
+            mVideoDrainThread = new Thread(() -> drainSurfaceVideoEncoderLoop(encoder), "GameRecorderVideoDrain");
+            mVideoDrainThread.start();
+            Log.i(TAG, "Surface video encoder started: " + alignedW + "x" + alignedH);
+            return true;
+        } catch (Throwable e) {
+            Log.e(TAG, "Failed to initialize surface video encoder", e);
+            return false;
+        }
+    }
+
+    private void drainSurfaceVideoEncoderLoop(MediaCodec encoder) {
+        MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+        long basePtsUs = -1L;
+        while (true) {
+            int outputIndex;
+            try {
+                outputIndex = encoder.dequeueOutputBuffer(bufferInfo, 10000);
+            } catch (Throwable e) {
+                if (mIsRecording) {
+                    Log.w(TAG, "Video encoder dequeue failed", e);
+                }
+                break;
+            }
+
+            if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (!mIsRecording) {
+                    // Keep draining until EOS arrives after signalEndOfInputStream()
+                    continue;
+                }
+                continue;
+            }
+            if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                synchronized (mLock) {
+                    if (mMuxer != null && !mMuxerStarted) {
+                        try {
+                            mVideoTrackIndex = mMuxer.addTrack(encoder.getOutputFormat());
+                            mAudioTrackIndex = mMuxer.addTrack(createAudioMuxFormat());
+                            mMuxer.start();
+                            mMuxerStarted = true;
+                            mFirstKeyframeReceived = true;
+                            if (mRecordStartNs < 0) {
+                                mRecordStartNs = System.nanoTime();
+                            }
+                            Log.i(TAG, "Surface MediaMuxer started. VideoTrack: " + mVideoTrackIndex + ", AudioTrack: " + mAudioTrackIndex);
+                        } catch (Throwable e) {
+                            Log.e(TAG, "Failed to start surface MediaMuxer", e);
+                        }
+                    }
+                }
+                continue;
+            }
+            if (outputIndex >= 0) {
+                try {
+                    ByteBuffer outputBuffer = encoder.getOutputBuffer(outputIndex);
+                    if (outputBuffer != null) {
+                        if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                            bufferInfo.size = 0;
+                        }
+                        if (bufferInfo.size > 0) {
+                            synchronized (mLock) {
+                                if (mMuxerStarted && mMuxer != null && mVideoTrackIndex >= 0) {
+                                    outputBuffer.position(bufferInfo.offset);
+                                    outputBuffer.limit(bufferInfo.offset + bufferInfo.size);
+                                    if (basePtsUs < 0) {
+                                        basePtsUs = bufferInfo.presentationTimeUs > 5_000_000L
+                                                ? bufferInfo.presentationTimeUs
+                                                : 0L;
+                                    }
+                                    long adjustedPts = Math.max(0L, bufferInfo.presentationTimeUs - basePtsUs);
+                                    if (adjustedPts <= mLastVideoPtsUs) {
+                                        adjustedPts = mLastVideoPtsUs + 1000L;
+                                    }
+                                    mLastVideoPtsUs = adjustedPts;
+                                    bufferInfo.presentationTimeUs = adjustedPts;
+                                    try {
+                                        mMuxer.writeSampleData(mVideoTrackIndex, outputBuffer, bufferInfo);
+                                        mWrittenVideoFrames++;
+                                    } catch (Throwable e) {
+                                        Log.e(TAG, "Error writing surface video frame", e);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    try {
+                        encoder.releaseOutputBuffer(outputIndex, false);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    break;
+                }
+            }
+        }
+    }
+
     private void initTracksAndStartMuxerLocked() {
         if (mMuxerStarted || mMuxer == null || mCachedSps == null || mCachedPps == null) {
             return;
@@ -470,14 +645,7 @@ public class GameRecorder {
             videoFormat.setByteBuffer("csd-1", ByteBuffer.wrap(mCachedPps));
             mVideoTrackIndex = mMuxer.addTrack(videoFormat);
 
-            MediaFormat audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, mAudioSampleRate, mAudioChannelCount);
-            audioFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-            audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, 128000);
-            audioFormat.setInteger(MediaFormat.KEY_CHANNEL_COUNT, mAudioChannelCount);
-            audioFormat.setInteger(MediaFormat.KEY_SAMPLE_RATE, mAudioSampleRate);
-            byte[] csd0 = getAacCsd0(mAudioSampleRate, mAudioChannelCount);
-            audioFormat.setByteBuffer("csd-0", ByteBuffer.wrap(csd0));
-            mAudioTrackIndex = mMuxer.addTrack(audioFormat);
+            mAudioTrackIndex = mMuxer.addTrack(createAudioMuxFormat());
 
             mMuxer.start();
             mMuxerStarted = true;
@@ -585,6 +753,27 @@ public class GameRecorder {
             mMuxer = null;
             mMuxerStarted = false;
         }
+
+        if (mVideoEncoder != null) {
+            try {
+                mVideoEncoder.stop();
+            } catch (Throwable ignored) {
+            }
+            try {
+                mVideoEncoder.release();
+            } catch (Throwable ignored) {
+            }
+            mVideoEncoder = null;
+        }
+        if (mEncoderInputSurface != null) {
+            try {
+                mEncoderInputSurface.release();
+            } catch (Throwable ignored) {
+            }
+            mEncoderInputSurface = null;
+        }
+        mVideoDrainThread = null;
+        mUseSurfaceEncoder = false;
 
         if (mAudioEncoder != null) {
             try {

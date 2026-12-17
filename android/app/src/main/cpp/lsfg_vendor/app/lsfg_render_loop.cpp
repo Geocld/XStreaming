@@ -16,7 +16,11 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/hardware_buffer.h>
+#include <dlfcn.h>
+#include <unistd.h>
+#include <sys/syscall.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -107,6 +111,7 @@ struct State {
     // overlay reshapes (rare, mostly on orientation change), we recreate.
     uint32_t swapWinW = 0;
     uint32_t swapWinH = 0;
+    std::atomic<bool> bypass{false}; // recording can bypass any selected multiplier
     std::atomic<int> outputMultiplier{1};
     // Auto-bypass triggered when framegen returns VK_ERROR_DEVICE_LOST during
     // presentContext. Distinct from the user-controlled multiplier so the user
@@ -184,9 +189,38 @@ struct State {
     };
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
-    bool stopRequested = false;
+    std::atomic<bool> hasPendingBacklog{false};
+    std::atomic<bool> stopRequested{false};
 
     std::thread worker;
+
+    struct BlitJob {
+        bool valid = false;
+        size_t firstOutput = 0;
+        size_t outputCount = 0;
+        bool suppressGeneratedFrames = false;
+        int newSlot = 0;
+        Clock::duration captureInterval{};
+        Clock::time_point frameWorkStartedAt{};
+    };
+    std::mutex blitMu;
+    std::condition_variable blitCv;
+    std::condition_variable blitDoneCv;
+    BlitJob pendingBlit{};
+    bool blitBusy = false;
+    bool blitOutputsBusy = false;
+    bool blitSlotBusy[2] = {false, false};
+    std::thread blitWorker;
+    std::atomic<int64_t> lastBlitWorkNs{0};
+
+    static constexpr uint32_t kSuppressGridX = 32;
+    static constexpr uint32_t kSuppressGridY = 18;
+    std::array<uint8_t, kSuppressGridX * kSuppressGridY> prevLumaGrid{};
+    bool hasPrevLumaGrid = false;
+    uint32_t prevLumaW = 0;
+    uint32_t prevLumaH = 0;
+
+    VkFence copyFence = VK_NULL_HANDLE;
     std::atomic<uint64_t> generatedFrames{0};
     // Counts every successful post (CPU blit or WSI present) to the overlay.
     // This is the ground-truth "frames on screen" metric — includes real
@@ -397,66 +431,56 @@ void noteGpuShaderPassPending() {
          g.gpuUpscaleFactor, g.gpuSharpness, g.gpuStrength);
 }
 
-bool shouldSuppressGeneratedFrames(const AhbImage &prev, const AhbImage &cur) {
-    if (prev.ahb == nullptr || cur.ahb == nullptr) return false;
-    if (prev.extent.width == 0 || prev.extent.height == 0) return false;
-    if (prev.extent.width != cur.extent.width || prev.extent.height != cur.extent.height) {
-        return true;
-    }
+bool shouldSuppressGeneratedFrames(const AhbImage & /*prev*/, const AhbImage &cur) {
+    if (cur.ahb == nullptr) return false;
+    if (cur.extent.width == 0 || cur.extent.height == 0) return false;
 
-    AHardwareBuffer_Desc prevDesc{};
     AHardwareBuffer_Desc curDesc{};
-    AHardwareBuffer_describe(prev.ahb, &prevDesc);
     AHardwareBuffer_describe(cur.ahb, &curDesc);
-    if (prevDesc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
-            curDesc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
+    if (curDesc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
         return false;
     }
 
-    void *prevPtr = nullptr;
     void *curPtr = nullptr;
-    if (AHardwareBuffer_lock(prev.ahb, AHARDWAREBUFFER_USAGE_CPU_READ_RARELY,
-            -1, nullptr, &prevPtr) != 0 || prevPtr == nullptr) {
-        return false;
-    }
     if (AHardwareBuffer_lock(cur.ahb, AHARDWAREBUFFER_USAGE_CPU_READ_RARELY,
             -1, nullptr, &curPtr) != 0 || curPtr == nullptr) {
-        AHardwareBuffer_unlock(prev.ahb, nullptr);
         return false;
     }
 
-    constexpr uint32_t kGridX = 32;
-    constexpr uint32_t kGridY = 18;
+    constexpr uint32_t kGridX = State::kSuppressGridX;
+    constexpr uint32_t kGridY = State::kSuppressGridY;
     constexpr uint32_t kLumaDeltaThreshold = 26;
-    const uint32_t w = std::min(prevDesc.width, curDesc.width);
-    const uint32_t h = std::min(prevDesc.height, curDesc.height);
-    const uint32_t prevStride = prevDesc.stride * 4;
+    const uint32_t w = curDesc.width;
+    const uint32_t h = curDesc.height;
     const uint32_t curStride = curDesc.stride * 4;
-    const auto *prevBytes = static_cast<const uint8_t *>(prevPtr);
     const auto *curBytes = static_cast<const uint8_t *>(curPtr);
 
+    const bool canCompare = g.hasPrevLumaGrid && g.prevLumaW == w && g.prevLumaH == h;
     uint64_t totalDelta = 0;
     uint32_t samples = 0;
     for (uint32_t gy = 0; gy < kGridY; ++gy) {
         const uint32_t y = std::min((gy * h) / kGridY, h - 1);
         for (uint32_t gx = 0; gx < kGridX; ++gx) {
             const uint32_t x = std::min((gx * w) / kGridX, w - 1);
-            const uint8_t *a = prevBytes + y * prevStride + x * 4;
             const uint8_t *b = curBytes + y * curStride + x * 4;
-            const int prevLuma = (77 * a[0] + 150 * a[1] + 29 * a[2]) >> 8;
-            const int curLuma = (77 * b[0] + 150 * b[1] + 29 * b[2]) >> 8;
-            // A small moving, high-contrast edge can dominate the sparse
-            // sample grid. Require at least a quarter of the image to change
-            // before suppressing interpolation, retaining the full-frame gate.
-            const auto delta = static_cast<uint32_t>(std::abs(curLuma - prevLuma));
-            totalDelta += std::min(delta, 4u * kLumaDeltaThreshold);
-            samples++;
+            const uint8_t curLuma = static_cast<uint8_t>((77u * b[0] + 150u * b[1] + 29u * b[2]) >> 8);
+            const size_t idx = static_cast<size_t>(gy) * kGridX + gx;
+            if (canCompare) {
+                const int prevLuma = g.prevLumaGrid[idx];
+                // Cap outliers so a small high-contrast edge cannot suppress a whole pair.
+                const auto delta = static_cast<uint32_t>(std::abs(static_cast<int>(curLuma) - prevLuma));
+                totalDelta += std::min(delta, 4u * kLumaDeltaThreshold);
+                samples++;
+            }
+            g.prevLumaGrid[idx] = curLuma;
         }
     }
 
     AHardwareBuffer_unlock(cur.ahb, nullptr);
-    AHardwareBuffer_unlock(prev.ahb, nullptr);
-    return samples > 0 && (totalDelta / samples) >= kLumaDeltaThreshold;
+    g.hasPrevLumaGrid = true;
+    g.prevLumaW = w;
+    g.prevLumaH = h;
+    return canCompare && samples > 0 && (totalDelta / samples) >= kLumaDeltaThreshold;
 }
 
 // Sleep until `deadline`, but if we know the display's vsync period, nudge
@@ -1146,19 +1170,29 @@ bool copyAhbImage(const AhbImage &src, const AhbImage &dst) {
 
     g.vk.fn.vkEndCommandBuffer(cb);
 
+    if (g.copyFence == VK_NULL_HANDLE) {
+        const VkFenceCreateInfo fci{.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (g.vk.fn.vkCreateFence(g.vk.device, &fci, nullptr, &g.copyFence) != VK_SUCCESS) {
+            g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &cb);
+            return false;
+        }
+    } else {
+        g.vk.fn.vkResetFences(g.vk.device, 1, &g.copyFence);
+    }
+
     const VkSubmitInfo si{
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1,
         .pCommandBuffers = &cb,
     };
-    const VkResult qsr = g.vk.fn.vkQueueSubmit(g.vk.computeQueue, 1, &si, VK_NULL_HANDLE);
+    const VkResult qsr = g.vk.fn.vkQueueSubmit(g.vk.computeQueue, 1, &si, g.copyFence);
     if (qsr != VK_SUCCESS) {
         LOGE("copyAhbImage vkQueueSubmit failed: %d dst=%ux%u", (int)qsr,
              dst.extent.width, dst.extent.height);
         g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &cb);
         return false;
     }
-    g.vk.fn.vkQueueWaitIdle(g.vk.computeQueue);
+    g.vk.fn.vkWaitForFences(g.vk.device, 1, &g.copyFence, VK_TRUE, UINT64_MAX);
     g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &cb);
     return true;
 }
@@ -1723,16 +1757,20 @@ void blitOutputToWindow(const AhbImage &out, bool allowGpuPost = true) {
         }
         const bool canMemcpyFast = avgAlpha >= 250u;
         const size_t copyBytesPerRow = static_cast<size_t>(copyPixels) * 4u;
-        for (uint32_t y = 0; y < copyRows; ++y) {
-            uint8_t *dstRowBytes = dest + static_cast<size_t>(y) * dstStrideBytes;
-            const uint8_t *srcRowBytes = src + static_cast<size_t>(y) * srcStrideBytes;
-            if (canMemcpyFast) {
-                memcpy(dstRowBytes, srcRowBytes, copyBytesPerRow);
-            } else {
-                const uint32_t *sRow = reinterpret_cast<const uint32_t *>(srcRowBytes);
-                uint32_t *dRow = reinterpret_cast<uint32_t *>(dstRowBytes);
-                for (uint32_t x = 0; x < copyPixels; ++x) {
-                    dRow[x] = sRow[x] | 0xFF000000u;
+        if (canMemcpyFast && srcStrideBytes == dstStrideBytes && copyBytesPerRow == srcStrideBytes) {
+            memcpy(dest, src, static_cast<size_t>(copyRows) * copyBytesPerRow);
+        } else {
+            for (uint32_t y = 0; y < copyRows; ++y) {
+                uint8_t *dstRowBytes = dest + static_cast<size_t>(y) * dstStrideBytes;
+                const uint8_t *srcRowBytes = src + static_cast<size_t>(y) * srcStrideBytes;
+                if (canMemcpyFast) {
+                    memcpy(dstRowBytes, srcRowBytes, copyBytesPerRow);
+                } else {
+                    const uint32_t *sRow = reinterpret_cast<const uint32_t *>(srcRowBytes);
+                    uint32_t *dRow = reinterpret_cast<uint32_t *>(dstRowBytes);
+                    for (uint32_t x = 0; x < copyPixels; ++x) {
+                        dRow[x] = sRow[x] | 0xFF000000u;
+                    }
                 }
             }
         }
@@ -1767,7 +1805,132 @@ void blitOutputToWindow(const AhbImage &out, bool allowGpuPost = true) {
     recordOverlayPost();
 }
 
+struct AdpfHintSession {
+    using GetManagerFn = void* (*)();
+    using CreateSessionFn = void* (*)(void*, const int32_t*, size_t, int64_t);
+    using ReportWorkFn = int (*)(void*, int64_t);
+    using CloseSessionFn = void (*)(void*);
+
+    void* dl = nullptr;
+    void* session = nullptr;
+    ReportWorkFn reportFn = nullptr;
+    CloseSessionFn closeFn = nullptr;
+
+    void init(int64_t targetDurationNs) {
+        dl = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+        if (!dl) return;
+        auto getMgr = reinterpret_cast<GetManagerFn>(dlsym(dl, "APerformanceHint_getManager"));
+        auto createSess = reinterpret_cast<CreateSessionFn>(dlsym(dl, "APerformanceHint_createSession"));
+        reportFn = reinterpret_cast<ReportWorkFn>(dlsym(dl, "APerformanceHint_reportActualWorkDuration"));
+        closeFn = reinterpret_cast<CloseSessionFn>(dlsym(dl, "APerformanceHint_closeSession"));
+        if (!getMgr || !createSess || !reportFn || !closeFn) {
+            close();
+            return;
+        }
+        void* mgr = getMgr();
+        if (!mgr) {
+            close();
+            return;
+        }
+        const int32_t tid = static_cast<int32_t>(syscall(SYS_gettid));
+        session = createSess(mgr, &tid, 1, targetDurationNs);
+        if (!session) {
+            close();
+        } else {
+            LOGW("ADPF PerformanceHint session active for tid=%d target=%.2fms",
+                 tid, targetDurationNs / 1'000'000.0);
+        }
+    }
+
+    void report(int64_t actualWorkNs) {
+        if (session && reportFn && actualWorkNs > 0) {
+            reportFn(session, actualWorkNs);
+        }
+    }
+
+    void close() {
+        if (session && closeFn) {
+            closeFn(session);
+        }
+        session = nullptr;
+        reportFn = nullptr;
+        closeFn = nullptr;
+        if (dl) {
+            dlclose(dl);
+            dl = nullptr;
+        }
+    }
+};
+
+void blitThreadFunc() {
+    while (true) {
+        State::BlitJob job{};
+        {
+            std::unique_lock<std::mutex> lock(g.blitMu);
+            g.blitCv.wait(lock, [] { return g.stopRequested.load(std::memory_order_acquire) || g.pendingBlit.valid; });
+            // Drain an already queued job before exit: the worker may still
+            // be waiting for its slot to be released during a mode switch.
+            if (g.stopRequested.load(std::memory_order_acquire) && !g.pendingBlit.valid) {
+                return;
+            }
+            job = g.pendingBlit;
+            g.pendingBlit.valid = false;
+        }
+
+        int64_t blitWorkNs = 0;
+        auto runBlit = [&blitWorkNs](const AhbImage &out) {
+            const auto t0 = State::Clock::now();
+            blitOutputToWindow(out);
+            const auto t1 = State::Clock::now();
+            blitWorkNs += std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+        };
+
+        auto releaseOutputs = []() {
+            std::lock_guard<std::mutex> lock(g.blitMu);
+            if (g.blitOutputsBusy) {
+                g.blitOutputsBusy = false;
+                g.blitDoneCv.notify_all();
+            }
+        };
+
+        if (job.outputCount > 0) {
+            // A suppressed pair repeats the real frame at the selected rate.
+            // The first frame and a gap have zero intermediate slots.
+            const auto now = State::Clock::now();
+            const auto budget = std::max(State::Clock::duration::zero(),
+                                         job.captureInterval - (now - job.frameWorkStartedAt));
+            const auto step = budget / static_cast<int64_t>(job.outputCount + 1);
+            auto deadline = now;
+            for (size_t i = 0; i < job.outputCount; ++i) {
+                runBlit(job.suppressGeneratedFrames ? g.inSlot[job.newSlot]
+                                                    : g.outputs[job.firstOutput + i]);
+                deadline += step;
+                const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
+                        || g.stopRequested.load(std::memory_order_acquire);
+                if (!hasBacklog && step > State::Clock::duration::zero()) {
+                    deadline = sleepUntilVsyncAligned(deadline, State::Clock::now(), step);
+                }
+            }
+        }
+        // The next dispatch may overwrite the intermediate outputs while we
+        // post the real frame. Its input slot stays busy until the post finishes.
+        releaseOutputs();
+        runBlit(g.inSlot[job.newSlot]);
+
+        g.lastBlitWorkNs.store(blitWorkNs, std::memory_order_relaxed);
+        {
+            std::lock_guard<std::mutex> lock(g.blitMu);
+            g.blitOutputsBusy = false;
+            g.blitSlotBusy[job.newSlot] = false;
+            g.blitBusy = false;
+            g.blitDoneCv.notify_all();
+        }
+    }
+}
+
 void workerThread() {
+    AdpfHintSession adpf;
+    adpf.init(8'333'333L);
     int64_t prevCaptureTimestampNs = 0;
     bool havePrevCaptureTimestamp = false;
     bool needHistory = true;
@@ -1860,10 +2023,11 @@ void workerThread() {
         State::PendingFrame pendingFrame{};
         {
             std::unique_lock<std::mutex> lock(g.mu);
-            g.pendingCv.wait(lock, []{ return g.stopRequested || !g.pending.empty(); });
-            if (g.stopRequested && g.pending.empty()) return;
+            g.pendingCv.wait(lock, []{ return g.stopRequested.load(std::memory_order_acquire) || !g.pending.empty(); });
+            if (g.stopRequested.load(std::memory_order_acquire)) return;
             pendingFrame = g.pending.front();
             g.pending.pop_front();
+            g.hasPendingBacklog.store(!g.pending.empty(), std::memory_order_relaxed);
         }
         const auto frameWorkStartedAt = State::Clock::now();
         prof.queueNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1929,6 +2093,17 @@ void workerThread() {
             sampleAhb(src.ahb, lbl);
         }
 
+        // Wait until blitThread is no longer reading the destination inSlot(s)
+        // from two frames ago before overwriting them via Vulkan transfer.
+        {
+            std::unique_lock<std::mutex> blitLock(g.blitMu);
+            if (needHistory) {
+                g.blitDoneCv.wait(blitLock, [] { return !g.blitSlotBusy[0] && !g.blitSlotBusy[1]; });
+            } else {
+                g.blitDoneCv.wait(blitLock, [newSlot] { return !g.blitSlotBusy[newSlot]; });
+            }
+        }
+
         // Bootstrap: the very first capture has no predecessor, so seed BOTH
         // slots with the same pixels. That makes the optical flow for the first
         // present start from identical inputs. Only the real image is shown
@@ -1938,6 +2113,7 @@ void workerThread() {
         // Snapshot once: submission, pacing and counters must agree for this pair.
         const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
         const bool runFramegen = g.framegenCtxId >= 0 && factor != 1
+                                 && !g.bypass.load(std::memory_order_relaxed)
                                  && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
         // A missed game tick can double apparent motion. Advance LSFG's
         // feature history as usual, but never display a prediction across
@@ -1987,8 +2163,9 @@ void workerThread() {
         }
 
         g.framesCopied++;
-        bool suppressGeneratedFrames = runFramegen && !needHistory
-            && g.antiArtifacts.load(std::memory_order_relaxed)
+        const bool checkLuma = runFramegen && g.antiArtifacts.load(std::memory_order_relaxed);
+        if (!checkLuma || realOnly) g.hasPrevLumaGrid = false;
+        const bool suppressGeneratedFrames = checkLuma
             && shouldSuppressGeneratedFrames(g.inSlot[prevSlot], g.inSlot[newSlot]);
 
         destroyAhbImage(g.vk, src);
@@ -2002,6 +2179,13 @@ void workerThread() {
             const bool midpointOnly = factor == 2 && g.outputs.size() == 3;
             const size_t first = midpointOnly ? 1 : 0;
             const size_t count = midpointOnly ? 1 : g.outputs.size();
+            // Ensure blitThread has finished reading g.outputs before presentContext
+            // overwrites them. Because copy ran concurrently, blitOutputsBusy is
+            // normally already false here.
+            {
+                std::unique_lock<std::mutex> blitLock(g.blitMu);
+                g.blitDoneCv.wait(blitLock, [] { return !g.blitOutputsBusy; });
+            }
             // No semaphores in this minimal path — synchronous via queue idle.
             std::vector<int> outSems;  // empty
             try {
@@ -2051,21 +2235,7 @@ void workerThread() {
             // Accumulator for the actual time spent inside blitOutputToWindow
             // calls — excludes pacing sleep_until() time, which is idle, not
             // work. Reset each iteration; consumed by the profile logger below.
-            int64_t blitWorkNsThisFrame = 0;
-            auto timedBlit = [&blitWorkNsThisFrame, &pendingFrame, &prof](const AhbImage &out) {
-                const auto t0 = State::Clock::now();
-                blitOutputToWindow(out);
-                const auto t1 = State::Clock::now();
-                blitWorkNsThisFrame += std::chrono::duration_cast<
-                    std::chrono::nanoseconds>(t1 - t0).count();
-                const uint64_t postTimeNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    t1.time_since_epoch()).count();
-                if (postTimeNs > static_cast<uint64_t>(pendingFrame.captureTimestampNs)) {
-                    prof.captureToDisplayNs += static_cast<int64_t>(
-                        postTimeNs - static_cast<uint64_t>(pendingFrame.captureTimestampNs));
-                }
-                prof.blitCount++;
-            };
+            int64_t blitWorkNsThisFrame = g.lastBlitWorkNs.load(std::memory_order_relaxed);
 
             State::Clock::duration captureInterval = State::Clock::duration::zero();
             const ShizukuTimingSample shizuku = loadShizukuTimingSample();
@@ -2180,108 +2350,34 @@ void workerThread() {
             prevCaptureTimestampNs = pendingFrame.captureTimestampNs;
             havePrevCaptureTimestamp = pendingFrame.captureTimestampNs > 0;
 
-            if (realOnly) {
-                timedBlit(g.inSlot[newSlot]);
-            } else if (suppressGeneratedFrames && !g.outputs.empty()
-                    && captureInterval != State::Clock::duration::zero()) {
-                // For stream input, dropping the whole generated half of the pair
-                // makes cadence visibly collapse (reads as flashing / stutter).
-                // Instead, keep the exact same pacing slots but fill them with the
-                // real current frame. That preserves 120 Hz presentation while
-                // avoiding unreliable synthetic frames during violent scene changes.
-                const auto now = State::Clock::now();
-                auto remainingBudget = captureInterval - (now - frameWorkStartedAt);
-                if (remainingBudget < State::Clock::duration::zero()) {
-                    remainingBudget = State::Clock::duration::zero();
-                }
-                const auto slotCount = static_cast<int64_t>(count + 1);
-                const auto step = remainingBudget / slotCount;
-                auto deadline = now;
-                auto lastPostedAt = now;
-                for (size_t i = 0; i < count; ++i) {
-                    timedBlit(g.inSlot[newSlot]);
-                    lastPostedAt = State::Clock::now();
-                    deadline += step;
-                    if (step > State::Clock::duration::zero()) {
-                        deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
-                    }
-                }
-                if (step > State::Clock::duration::zero()) {
-                    sleepUntilVsyncAligned(State::Clock::now(), lastPostedAt, step);
-                }
-                timedBlit(g.inSlot[newSlot]);
-            } else if (suppressGeneratedFrames) {
-                // No pacing budget available; still prefer the real frame over
-                // unstable generated content.
-                timedBlit(g.inSlot[newSlot]);
-            } else if (!g.outputs.empty() && captureInterval != State::Clock::duration::zero()) {
-                // Pacing strategy differs by regime:
-                //
-                // Fast sources (30+ fps): compute takes a large fraction of the
-                // capture interval, so we need to return to the worker loop
-                // promptly. Sleep only between generated frames using what's left
-                // of the budget, then blit the real frame immediately. Trying to
-                // hold the real frame for its "fair slot" here overflows the
-                // pending queue (cap=4) and causes dropped frames / stutter.
-                //
-                // Slow sources (e.g. 2 fps gif): compute is negligible vs the
-                // interval, so without a hold after the last generated frame, the
-                // real frame would sit on screen for the whole remaining interval
-                // (hundreds of ms) while the generated frames flash by in the
-                // first ms. Here we DO want the hold.
-                //
-                // Heuristic: if another frame is already queued, we're in the
-                // fast regime (backlog exists) — skip the hold. Otherwise we have
-                // idle time and should pace the real frame too.
-                const auto now = State::Clock::now();
-                auto remainingBudget = captureInterval - (now - frameWorkStartedAt);
-                if (remainingBudget < State::Clock::duration::zero()) {
-                    remainingBudget = State::Clock::duration::zero();
-                }
-                const auto slotCount = static_cast<int64_t>(count + 1);
-                const auto step = remainingBudget / slotCount;
-                auto deadline = now;
-                // Track the time of the most recent unlockAndPost so the
-                // vsync-aligned sleep knows whether a pending deadline would
-                // collide with the SurfaceFlinger slot we just used.
-                auto lastPostedAt = now;
-                for (size_t i = 0; i < count; ++i) {
-                    // Blit first, then sleep: the generated output is ready the
-                    // moment waitIdle() returns, so delaying the first blit by
-                    // `step` adds deterministic latency to every frame and the
-                    // overlay looks jittery at steady state. Sleep paces the
-                    // gap BEFORE the next blit instead.
-                    timedBlit(g.outputs[first + i]);
-                    lastPostedAt = State::Clock::now();
-                    deadline += step;
-                    if (step > State::Clock::duration::zero()) {
-                        deadline = sleepUntilVsyncAligned(deadline, lastPostedAt, step);
-                    }
-                }
-                // Match the Linux layer behaviour: after the generated intermediary
-                // frames, present the actual current frame so fast camera motion gets
-                // re-anchored to the real capture instead of showing only synthetic
-                // frames back-to-back. Align this final post to vsync too so it
-                // doesn't collide with the previous generated post.
-                if (step > State::Clock::duration::zero()) {
-                    sleepUntilVsyncAligned(State::Clock::now(), lastPostedAt, step);
-                }
-                timedBlit(g.inSlot[newSlot]);
-            } else {
-                for (size_t i = 0; i < count; ++i) timedBlit(g.outputs[first + i]);
-                timedBlit(g.inSlot[newSlot]);
-            }
-
-            if (!realOnly && !suppressGeneratedFrames) {
-                g.generatedFrames.fetch_add(count, std::memory_order_relaxed);
+            // Only publish outputs actually rendered for this pair. The caller
+            // can change the multiplier while the blit thread is still pacing it.
+            const size_t outputCount = realOnly ? 0 : count;
+            if (!suppressGeneratedFrames && outputCount > 0) {
+                g.generatedFrames.fetch_add(outputCount, std::memory_order_relaxed);
             }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
 
+            {
+                std::unique_lock<std::mutex> blitLock(g.blitMu);
+                g.blitDoneCv.wait(blitLock, [] { return !g.blitBusy; });
+                g.pendingBlit = State::BlitJob{
+                    .valid = true,
+                    .firstOutput = first,
+                    .outputCount = outputCount,
+                    .suppressGeneratedFrames = suppressGeneratedFrames,
+                    .newSlot = newSlot,
+                    .captureInterval = captureInterval,
+                    .frameWorkStartedAt = frameWorkStartedAt,
+                };
+                g.blitOutputsBusy = !suppressGeneratedFrames && outputCount > 0;
+                g.blitSlotBusy[newSlot] = true;
+                g.blitBusy = true;
+            }
+            g.blitCv.notify_one();
+
             // PROFILE: accumulate this frame's segments and emit a summary
-            // every kProfileWindow frames. Numbers reported are AVERAGES over
-            // the window. `blitWork` excludes pacing sleep_until() time so it
-            // reflects only the actual blit cost; `wallEnd` is the full
-            // worker iteration including any pacing sleep.
+            // every kProfileWindow frames.
             const auto tFrameEnd = State::Clock::now();
             using ns = std::chrono::nanoseconds;
             prof.copyNs     += std::chrono::duration_cast<ns>(tCopyDone     - frameWorkStartedAt).count();
@@ -2289,6 +2385,9 @@ void workerThread() {
             prof.waitIdleNs += std::chrono::duration_cast<ns>(tWaitIdleDone - tPresentDone).count();
             prof.blitNs     += blitWorkNsThisFrame;
             prof.totalNs    += std::chrono::duration_cast<ns>(tFrameEnd - frameWorkStartedAt).count();
+            const int64_t actualWorkNs =
+                std::chrono::duration_cast<ns>(tWaitIdleDone - frameWorkStartedAt).count();
+            adpf.report(actualWorkNs);
             prof.samples++;
             if (prof.samples >= kProfileWindow) {
                 const double n = static_cast<double>(prof.samples);
@@ -2298,7 +2397,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGI("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (mult=%d outputs=%zu)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (mult=%d outputs=%zu)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2323,15 +2422,27 @@ void workerThread() {
             }
         } else {
             // Bypass mode (user toggled the switch) OR framegen unavailable
-            // (createContext failed): blit the raw capture straight through so
-            // the overlay still shows live frames at capture rate. The total-FPS
-            // counter stays equal to the real-FPS counter because we don't
-            // increment generatedFrames here.
+            // (createContext failed): blit the raw capture straight through.
             havePrevCaptureTimestamp = false;
+            emaInit = false;
             emaNs = 0.0;
-            blitOutputToWindow(g.inSlot[newSlot]);
+            {
+                std::unique_lock<std::mutex> blitLock(g.blitMu);
+                g.blitDoneCv.wait(blitLock, [] { return !g.blitBusy; });
+                g.pendingBlit = State::BlitJob{
+                    .valid = true,
+                    .newSlot = newSlot,
+                    .captureInterval = State::Clock::duration::zero(),
+                    .frameWorkStartedAt = frameWorkStartedAt,
+                };
+                g.blitOutputsBusy = false;
+                g.blitSlotBusy[newSlot] = true;
+                g.blitBusy = true;
+            }
+            g.blitCv.notify_one();
         }
     }
+    adpf.close();
 }
 
 } // namespace
@@ -2437,6 +2548,10 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     int rc = create_session(g.vk);
     if (rc != kOk) {
         LOGE("create_session failed rc=%d", rc);
+        if (g.copyFence != VK_NULL_HANDLE && g.vk.device != VK_NULL_HANDLE) {
+            g.vk.fn.vkDestroyFence(g.vk.device, g.copyFence, nullptr);
+            g.copyFence = VK_NULL_HANDLE;
+        }
         destroy_session(g.vk);
         return kRenderLoopSessionFailed;
     }
@@ -2486,7 +2601,18 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     }
 
     g.initialized = true;
-    g.stopRequested = false;
+    g.stopRequested.store(false, std::memory_order_release);
+    g.hasPendingBacklog.store(false, std::memory_order_relaxed);
+    g.hasPrevLumaGrid = false;
+    g.prevLumaW = 0;
+    g.prevLumaH = 0;
+    g.pendingBlit = {};
+    g.blitBusy = false;
+    g.blitOutputsBusy = false;
+    g.blitSlotBusy[0] = false;
+    g.blitSlotBusy[1] = false;
+    g.lastBlitWorkNs.store(0, std::memory_order_relaxed);
+    g.blitWorker = std::thread(blitThreadFunc);
     g.worker = std::thread(workerThread);
     // Do NOT build the swapchain here. At initContext time the overlay's
     // Surface is still owned by the mirror VirtualDisplay producer — it's
@@ -2612,6 +2738,7 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
             .captureTimestampNs = timestampNs,
             .intervalNs = intervalNs,
         });
+        g.hasPendingBacklog.store(true, std::memory_order_relaxed);
     }
     g.pendingCv.notify_one();
 }
@@ -2619,10 +2746,16 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
 void shutdownRenderLoop() {
     {
         std::lock_guard<std::mutex> lock(g.mu);
-        g.stopRequested = true;
+        g.stopRequested.store(true, std::memory_order_release);
+    }
+    {
+        std::lock_guard<std::mutex> blitLock(g.blitMu);
     }
     g.pendingCv.notify_all();
+    g.blitCv.notify_all();
+    g.blitDoneCv.notify_all();
     if (g.worker.joinable()) g.worker.join();
+    if (g.blitWorker.joinable()) g.blitWorker.join();
 
     {
         std::lock_guard<std::mutex> lock(g.mu);
@@ -2662,6 +2795,10 @@ void shutdownRenderLoop() {
         g.swapWinW = 0;
         g.swapWinH = 0;
 
+        if (g.copyFence != VK_NULL_HANDLE && g.vk.device != VK_NULL_HANDLE) {
+            g.vk.fn.vkDestroyFence(g.vk.device, g.copyFence, nullptr);
+            g.copyFence = VK_NULL_HANDLE;
+        }
         destroy_session(g.vk);
         g.initialized = false;
         g.generatedFrames.store(0, std::memory_order_relaxed);
@@ -2750,6 +2887,10 @@ uint32_t getRecentPostIntervalsNs(int64_t *outIntervalsNs, uint32_t cap) {
         prevTs = ts;
     }
     return written;
+}
+
+void setBypass(bool bypass) {
+    g.bypass.store(bypass, std::memory_order_relaxed);
 }
 
 void setOutputMultiplier(int multiplier) {

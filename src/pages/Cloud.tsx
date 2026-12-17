@@ -918,7 +918,7 @@ const CarouselSection = React.memo<CarouselSectionProps>(
           initialNumToRender={isLandscape ? 6 : 3}
           maxToRenderPerBatch={isLandscape ? 4 : 2}
           windowSize={3}
-          removeClippedSubviews={Platform.OS === 'android'}
+          removeClippedSubviews={false}
           renderItem={renderCard}
           ListFooterComponent={renderFooter}
         />
@@ -2967,6 +2967,10 @@ function CloudScreen({ navigation, route }: any) {
     t,
   ]);
 
+  const handleGridScroll = React.useCallback((e: any) => {
+    currentScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+  }, []);
+
   // Grid item renderer with stabilized focus index
   const focusedGridIndex =
     isGamepadActive && focusedSection === 'grid' ? focusedIndex : -1;
@@ -3779,9 +3783,7 @@ function CloudScreen({ navigation, route }: any) {
               ref={flatListRef}
               data={pagedTitles}
               key={numColumns}
-              onScroll={e => {
-                currentScrollOffsetRef.current = e.nativeEvent.contentOffset.y;
-              }}
+              onScroll={handleGridScroll}
               scrollEventThrottle={48}
               extraData={`${primary}_${isLight}_${isLandscape}_${isGamepadActive}_${shouldHidePlayButton}_${focusedSection === 'grid' ? focusedIndex : ''
                 }_${currentPage}_${loadingMore}`}
@@ -3795,10 +3797,11 @@ function CloudScreen({ navigation, route }: any) {
               ]}
               ListHeaderComponent={carouselsHeader}
               renderItem={renderGridItem}
-              initialNumToRender={Platform.isTV ? 6 : isLandscape ? 8 : 6}
-              maxToRenderPerBatch={Platform.isTV ? 4 : isLandscape ? 6 : 4}
-              windowSize={Platform.isTV ? 3 : 5}
-              removeClippedSubviews={Platform.OS === 'android'}
+              initialNumToRender={Platform.isTV ? 4 : isLandscape ? 4 : 6}
+              maxToRenderPerBatch={Platform.isTV ? 3 : isLandscape ? 2 : 3}
+              updateCellsBatchingPeriod={50}
+              windowSize={Platform.isTV ? 3 : isLandscape ? 4 : 5}
+              removeClippedSubviews={false}
               onScrollToIndexFailed={info => {
                 try {
                   const offset =

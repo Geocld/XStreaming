@@ -104,6 +104,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float fsrSharpness = 2f;
     private boolean logVerbose;
     private boolean framegenFp16;
+    private volatile boolean bypass;
     private volatile int requestedFps = 60;
     private int activeMode = 60;
     private volatile int videoFps = 60;
@@ -191,6 +192,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         outputDisplayView = new VideoProcessingGLSurfaceView(
                 context,
                 false,
+                true,
                 outputVideoProcessor,
                 new VideoProcessingGLSurfaceView.SurfaceListener() {
                     @Override
@@ -215,6 +217,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         super.onAttachedToWindow();
         framegenUnavailable = false;
         updateWindowRefreshRate();
+        com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(true);
         outputDisplayView.onResume();
         tryAddRendererToVideoTrack();
     }
@@ -223,6 +226,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     protected void onDetachedFromWindow() {
         try {
             restoreWindowRefreshRate();
+            com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(false);
             removeRendererFromVideoTrack();
             teardownLsfg();
             releaseInputReader();
@@ -451,6 +455,19 @@ public class RTCFrameGenVideoView extends ViewGroup {
         currentMultiplier = multiplier;
         FrameGenStatsModule.reportMultiplier(multiplier);
         FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate);
+    }
+
+    public void setBypass(boolean bypass) {
+        if (this.bypass != bypass) {
+            this.bypass = bypass;
+            if (framegenActive) {
+                try {
+                    NativeBridge.setBypass(bypass);
+                } catch (Throwable t) {
+                    FrameGenLog.w(TAG, "setBypass failed", t);
+                }
+            }
+        }
     }
 
     public void setVideoFps(int fps) {
@@ -725,7 +742,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     // Probe every decoded frame, but don't export a second full-size
                     // texture for the same 30 FPS sample. Keep fallback drawing
                     // until the first native output has actually been posted.
-                    exported = !sampler.accept(timeNs, sampleAt30)
+                    exported = !sampler.accept(timeNs, sampleAt30 && !bypass)
                             || exportProcessor.draw(textureId, timeNs / 1000L,
                                     frameWidth, frameHeight, texMatrix);
                 }
@@ -882,6 +899,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 // initContext reset antiArtifacts to its default (true); re-apply
                 // the 30fps-input policy after native context is ready.
                 applyAntiArtifactsPolicy();
+                try {
+                    NativeBridge.setBypass(bypass);
+                } catch (Throwable t) {
+                    FrameGenLog.w(TAG, "initial setBypass failed", t);
+                }
                 bindNativeOutputSurface();
                 setFramegenDisplayActive(false);
                 startFramegenDisplayMonitor();

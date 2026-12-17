@@ -73,6 +73,8 @@ public final class NativeBridge {
     // generated frame (observed as rawFps=60 / generatedFps=0).
     public static native void setAntiArtifacts(boolean enabled);
 
+    public static native void setBypass(boolean bypass);
+
     public static native long getGeneratedFrameCount();
 
     public static native long getPostedFrameCount();
