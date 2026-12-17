@@ -30,6 +30,7 @@ import com.facebook.react.bridge.ReactContext;
 import com.lsfg.android.session.NativeBridge;
 import com.xstreaming.framegen.FrameCadence;
 import com.xstreaming.framegen.FrameSampler;
+import com.xstreaming.framegen.FrameTimeline;
 import com.xstreaming.framegen.FrameMultiplier;
 import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameGenStatsModule;
@@ -142,6 +143,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private Object fallbackDrawer;
 
     private ImageReader inputReader;
+    private volatile FrameTimeline exportTimeline;
     private HandlerThread inputThread;
     private Handler inputHandler;
     private int exportedFrameLogCount;
@@ -738,13 +740,18 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 // The WebRTC stream keeps running while Vulkan reallocates.
                 // Keep sampling here so a rebuild cannot look like a stream gap.
                 updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
-                if (framegenActive && pendingExportSurface == null) {
+                FrameTimeline timeline = exportTimeline;
+                if (framegenActive && pendingExportSurface == null && timeline != null) {
                     // Probe every decoded frame, but don't export a second full-size
                     // texture for the same 30 FPS sample. Keep fallback drawing
                     // until the first native output has actually been posted.
-                    exported = !sampler.accept(timeNs, sampleAt30 && !bypass)
-                            || exportProcessor.draw(textureId, timeNs / 1000L,
-                                    frameWidth, frameHeight, texMatrix);
+                    if (sampler.accept(timeNs, sampleAt30 && !bypass)) {
+                        long timestampUs = timeNs / 1000L;
+                        timeline.submit(timestampUs, videoFps);
+                        exported = exportProcessor.draw(textureId, timestampUs, frameWidth, frameHeight, texMatrix);
+                    } else {
+                        exported = true;
+                    }
                 }
             } catch (Throwable t) {
                 FrameGenLog.w(TAG, "Framegen export failed; fallback to default OES drawer", t);
@@ -1019,6 +1026,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         exportedFrameLogCount = 0;
         drawLogCount = 0;
 
+        FrameTimeline timeline = new FrameTimeline(EXPORT_QUEUE_DEPTH * 2);
         inputReader.setOnImageAvailableListener(reader -> {
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
             try {
@@ -1036,7 +1044,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     }
                     pendingImages.addLast(nextImage);
                     if (pendingImages.size() > EXPORT_BACKLOG_KEEP_FRAMES) {
-                        pendingImages.removeFirst().close();
+                        try (Image stale = pendingImages.removeFirst()) {
+                            timeline.acquire(stale.getTimestamp());
+                        }
                         droppedStaleFrames++;
                     }
                 }
@@ -1049,16 +1059,15 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 while (!pendingImages.isEmpty()) {
                     try (Image image = pendingImages.removeFirst();
                          HardwareBuffer buffer = image.getHardwareBuffer()) {
-                        if (buffer == null || !framegenActive) continue;
-                        // EGL stamps the original GL draw time. Preserve gaps even
-                        // when ImageReader or the native FIFO discarded a frame.
                         long timestampNs = image.getTimestamp();
+                        FrameTimeline.Sample sample = timeline.acquire(timestampNs);
+                        if (sample == null || buffer == null || !framegenActive || timeline != exportTimeline) continue;
                         if (exportedFrameLogCount < DEBUG_FRAME_LOG_LIMIT) {
                             FrameGenLog.milestone(TAG, "FG ImageReader frame #" + (exportedFrameLogCount + 1)
                                     + " ts=" + timestampNs
                                     + " size=" + image.getWidth() + "x" + image.getHeight());
                         }
-                        NativeBridge.pushFrame(buffer, timestampNs, 1_000_000_000L / videoFps);
+                        NativeBridge.pushFrame(buffer, sample.timestampNs, sample.intervalNs, sample.sequence);
                         exportedFrameLogCount++;
                     }
                 }
@@ -1083,6 +1092,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         pendingExportSurface = exportSurface;
         pendingExportWidth = width;
         pendingExportHeight = height;
+        exportTimeline = timeline;
         FrameGenLog.milestone(TAG, "FG created ImageReader "
                 + width + "x" + height
                 + " usage=0x" + Long.toHexString(readerUsage));
@@ -1090,6 +1100,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     }
 
     private void releaseInputReader() {
+        exportTimeline = null;
         pendingExportSurface = null;
         if (inputReader != null) {
             inputReader.close();

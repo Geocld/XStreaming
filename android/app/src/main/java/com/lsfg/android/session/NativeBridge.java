@@ -62,7 +62,7 @@ public final class NativeBridge {
     public static native void setOutputSurface(Surface surface, int w, int h);
 
     // Keep the actual draw time separate from the nominal pacing interval.
-    public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs);
+    public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs, long sequence);
 
     public static native void setVsyncPeriodNs(long periodNs);
 

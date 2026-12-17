@@ -186,10 +186,10 @@ Java_com_lsfg_android_session_NativeBridge_setOutputSurface(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_lsfg_android_session_NativeBridge_pushFrame(
-        JNIEnv *env, jobject /*thiz*/, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs) {
+        JNIEnv *env, jobject /*thiz*/, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs, jlong sequence) {
     if (hardwareBuffer == nullptr) return;
     AHardwareBuffer *ahb = AHardwareBuffer_fromHardwareBuffer(env, hardwareBuffer);
-    lsfg_android::pushFrame(ahb, timestampNs, intervalNs);
+    lsfg_android::pushFrame(ahb, timestampNs, intervalNs, sequence);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

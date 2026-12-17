@@ -1,4 +1,5 @@
 #include "lsfg_render_loop.hpp"
+#include "frame_continuity.hpp"
 #include "android_vk_session.hpp"
 #include "android_vk_probe.hpp"
 #include "ahb_image_bridge.hpp"
@@ -184,8 +185,7 @@ struct State {
     struct PendingFrame {
         AHardwareBuffer *ahb = nullptr;
         Clock::time_point queuedAt{};
-        int64_t captureTimestampNs = 0;
-        int64_t intervalNs = 0;
+        FrameTiming timing{};
     };
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
@@ -1931,8 +1931,7 @@ void blitThreadFunc() {
 void workerThread() {
     AdpfHintSession adpf;
     adpf.init(8'333'333L);
-    int64_t prevCaptureTimestampNs = 0;
-    bool havePrevCaptureTimestamp = false;
+    FrameTiming previous{};
     bool needHistory = true;
     uint64_t gapCount = 0;
 
@@ -2118,16 +2117,16 @@ void workerThread() {
         // A missed game tick can double apparent motion. Advance LSFG's
         // feature history as usual, but never display a prediction across
         // this gap. Skipping dispatch leaves stale features in the next pair.
-        const auto interval = pendingFrame.intervalNs;
-        const bool gap = runFramegen && !needHistory && havePrevCaptureTimestamp
-            && interval > 0 && pendingFrame.captureTimestampNs > 0
-            && pendingFrame.captureTimestampNs - prevCaptureTimestampNs > interval + interval * 2 / 3;
+        const auto &timing = pendingFrame.timing;
+        const auto interval = timing.intervalNs;
+        const bool gap = runFramegen && !needHistory && !timing.follows(previous);
         // The first dispatch also seeds internal feature maps. Its synthetic
         // outputs are undefined even when both input images are identical.
         const bool realOnly = needHistory || gap;
         if (gap && (++gapCount <= 5 || gapCount % 60 == 0)) {
-            LOGI("LSFG input gap %.1f ms, resuming from real frame (gaps=%llu)",
-                 (pendingFrame.captureTimestampNs - prevCaptureTimestampNs) / 1e6,
+            LOGI("LSFG input gap %.1f ms, sequence %lld -> %lld, resuming from real frame (gaps=%llu)",
+                 (timing.timestampNs - previous.timestampNs) / 1e6,
+                 static_cast<long long>(previous.sequence), static_cast<long long>(timing.sequence),
                  static_cast<unsigned long long>(gapCount));
         }
         if (runFramegen && needHistory) {
@@ -2242,11 +2241,13 @@ void workerThread() {
             const bool haveShizukuCadence =
                 shizuku.enabled &&
                 shizuku.frameTimeNs > 0 &&
-                shizuku.timestampNs >= pendingFrame.captureTimestampNs;
+                shizuku.timestampNs >= timing.timestampNs;
             const bool haveCaptureDelta =
-                havePrevCaptureTimestamp &&
-                pendingFrame.captureTimestampNs > prevCaptureTimestampNs;
-            if (haveShizukuCadence || haveCaptureDelta) {
+                previous.timestampNs > 0 && timing.timestampNs > previous.timestampNs;
+            if (realOnly) {
+                emaInit = false;
+                consecutiveOutliers = 0;
+            } else if (haveShizukuCadence || haveCaptureDelta) {
                 // Hard floor (125 Hz) and absolute ceiling (1 Hz). The ceiling
                 // prevents the worker from sleeping for many seconds if the
                 // source genuinely runs slower than 1 fps — at that point pacing
@@ -2271,7 +2272,7 @@ void workerThread() {
                     rawNs = static_cast<double>(interval);
                 } else if (haveCaptureDelta) {
                     rawNs = static_cast<double>(
-                        pendingFrame.captureTimestampNs - prevCaptureTimestampNs);
+                        timing.timestampNs - previous.timestampNs);
                 } else {
                     rawNs = static_cast<double>(shizuku.frameTimeNs);
                 }
@@ -2343,12 +2344,11 @@ void workerThread() {
 
                 captureInterval = std::chrono::nanoseconds(
                     static_cast<int64_t>(rawNs));
-            } else if (pendingFrame.captureTimestampNs <= 0) {
+            } else if (timing.timestampNs <= 0) {
                 // Fallback for sources that don't provide a valid presentation timestamp.
                 captureInterval = std::chrono::milliseconds(16);
             }
-            prevCaptureTimestampNs = pendingFrame.captureTimestampNs;
-            havePrevCaptureTimestamp = pendingFrame.captureTimestampNs > 0;
+            previous = timing;
 
             // Only publish outputs actually rendered for this pair. The caller
             // can change the multiplier while the blit thread is still pacing it.
@@ -2423,7 +2423,7 @@ void workerThread() {
         } else {
             // Bypass mode (user toggled the switch) OR framegen unavailable
             // (createContext failed): blit the raw capture straight through.
-            havePrevCaptureTimestamp = false;
+            previous = {};
             emaInit = false;
             emaNs = 0.0;
             {
@@ -2694,7 +2694,7 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h) {
     }
 }
 
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence) {
     if (ahb == nullptr) return;
     const uint32_t pushLogIndex = g.pushLogCount.load(std::memory_order_relaxed);
     if (pushLogIndex < 30) {
@@ -2735,8 +2735,7 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs) {
         g.pending.push_back(State::PendingFrame{
             .ahb = ahb,
             .queuedAt = State::Clock::now(),
-            .captureTimestampNs = timestampNs,
-            .intervalNs = intervalNs,
+            .timing = {timestampNs, intervalNs, sequence},
         });
         g.hasPendingBacklog.store(true, std::memory_order_relaxed);
     }
