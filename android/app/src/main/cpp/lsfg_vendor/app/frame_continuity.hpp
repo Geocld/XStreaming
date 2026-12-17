@@ -19,4 +19,20 @@ struct FrameTiming {
     }
 };
 
+// Use source cadence for scheduling but bound jitter to protect the real frame.
+constexpr int64_t pacedInterval(int64_t delta, int64_t nominal) {
+    if (nominal <= 0) return delta;
+    const auto tolerance = nominal / 10;
+    if (delta < nominal - tolerance) return nominal - tolerance;
+    if (delta > nominal + tolerance) return nominal + tolerance;
+    return delta;
+}
+
+// A generated slot is obsolete after the next slot begins. The real frame
+// always gets posted, including when the entire pair missed its deadline.
+constexpr bool expiredSlot(int64_t elapsed, int64_t interval, int64_t slot,
+                           int64_t generated) {
+    return elapsed >= interval - (generated - 1 - slot) * (interval / (generated + 1));
+}
+
 } // namespace lsfg_android

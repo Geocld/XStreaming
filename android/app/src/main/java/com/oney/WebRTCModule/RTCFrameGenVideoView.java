@@ -8,6 +8,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.hardware.HardwareBuffer;
+import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.opengl.GLES20;
@@ -32,6 +33,7 @@ import com.xstreaming.framegen.FrameCadence;
 import com.xstreaming.framegen.FrameSampler;
 import com.xstreaming.framegen.FrameTimeline;
 import com.xstreaming.framegen.FrameMultiplier;
+import com.xstreaming.framegen.FrameLoad;
 import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameGenStatsModule;
 import com.xstreaming.framegen.FrameGenExportProcessor;
@@ -47,7 +49,11 @@ import org.webrtc.RendererCommon;
 import org.webrtc.RendererCommon.RendererEvents;
 import org.webrtc.RendererCommon.ScalingType;
 import org.webrtc.SurfaceViewRenderer;
+import org.webrtc.VideoFrame;
+import org.webrtc.VideoSink;
 import org.webrtc.VideoTrack;
+import com.xstreaming.framegen.FrameClock;
+import com.xstreaming.framegen.DecodedTime;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -112,6 +118,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private long probeStartNs;
     private volatile int videoFps = 60;
     // Only touched by the GL drawer, before exporting to the ImageReader.
+    private final FrameClock frameClock = new FrameClock();
+    private final TimedTexture.Stamp stamp = new TimedTexture.Stamp();
+    private final VideoSink timedSink = this::renderFrame;
+    private int sourceSamples;
+    private int clockSamples;
     private final FrameSampler sampler = new FrameSampler();
     private boolean sampleAt30;
 
@@ -122,11 +133,15 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int session;
     private FrameGenQuality requestedQuality = FrameGenQuality.BALANCED;
     private FrameGenQuality activeQuality;
+    private final FrameLoad frameLoad = new FrameLoad();
+    private final long[] loadWindow = new long[6];
+    private long lastWindow;
     private int requestedMultiplier;
     private int allocatedMultiplier;
     private int currentMultiplier;
     private int pendingMultiplier;
     private float activeRefreshRate;
+    private float stableRefreshRate;
     private Window refreshWindow;
     private boolean tripleRateRequested;
     private float previousWindowRate;
@@ -219,6 +234,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        DisplayManager displays = getContext().getSystemService(DisplayManager.class);
+        if (displays != null) displays.registerDisplayListener(refreshListener, getHandler());
         framegenUnavailable = false;
         updateWindowRefreshRate();
         com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(true);
@@ -229,6 +246,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onDetachedFromWindow() {
         try {
+            DisplayManager displays = getContext().getSystemService(DisplayManager.class);
+            if (displays != null) displays.unregisterDisplayListener(refreshListener);
             restoreWindowRefreshRate();
             com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(false);
             removeRendererFromVideoTrack();
@@ -438,6 +457,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         FrameGenQuality quality = FrameGenQuality.fromSetting(value);
         if (requestedQuality == quality) return;
         requestedQuality = quality;
+        frameLoad.reset();
         // Allow recovery if this GPU could not initialize the previous preset.
         if (framegenUnavailable && activeQuality != null) {
             framegenUnavailable = false;
@@ -446,19 +466,21 @@ public class RTCFrameGenVideoView extends ViewGroup {
     }
 
     public void setFramegenMultiplier(int multiplier) {
+        if (requestedMultiplier != multiplier) frameLoad.reset();
         requestedMultiplier = multiplier;
     }
 
     private int selectedMultiplier() {
         int fps = requestedFps == 0 ? videoFps : requestedFps;
-        return FrameMultiplier.select(requestedMultiplier, fps, activeRefreshRate);
+        return frameLoad.select(requestedMultiplier, fps, stableRefreshRate);
     }
 
     private void applyMultiplier(int multiplier) {
         NativeBridge.setOutputMultiplier(multiplier);
         currentMultiplier = multiplier;
         FrameGenStatsModule.reportMultiplier(multiplier);
-        FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate);
+        FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate
+                + " requested=" + requestedMultiplier + " input=" + videoFps);
     }
 
     public void setBypass(boolean bypass) {
@@ -566,6 +588,18 @@ public class RTCFrameGenVideoView extends ViewGroup {
         inputRenderer.clearImage();
     }
 
+    private void renderFrame(VideoFrame frame) {
+        VideoFrame.Buffer buffer = frame.getBuffer();
+        if (buffer instanceof VideoFrame.TextureBuffer
+                && ((VideoFrame.TextureBuffer) buffer).getType() == VideoFrame.TextureBuffer.Type.OES) {
+            TimedTexture texture = new TimedTexture((VideoFrame.TextureBuffer) buffer,
+                    DecodedTime.resolve(buffer, frame.getTimestampNs()), stamp);
+            inputRenderer.onFrame(new VideoFrame(texture, frame.getRotation(), frame.getTimestampNs()));
+        } else {
+            inputRenderer.onFrame(frame);
+        }
+    }
+
     private void tryAddRendererToVideoTrack() {
         if (!rendererAttached && videoTrack != null && ViewCompat.isAttachedToWindow(this)) {
             EglBase.Context sharedContext = EglUtils.getRootEglBaseContext();
@@ -585,6 +619,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     FrameGenLog.milestone(TAG, "FG drawer initialized with recordable EGL config");
                 }
                 surfaceViewRendererInstances++;
+                DecodedTime.attach();
             } catch (Exception e) {
                 FrameGenLog.w(TAG, "FG renderer initialization failed", e);
                 Logging.e(TAG, "Failed to initialize framegen SurfaceViewRenderer on instance "
@@ -594,7 +629,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.addSink(inputRenderer);
+                    videoTrack.addSink(timedSink);
                 } catch (Throwable tr) {
                     Log.e(TAG, "Failed to add renderer", tr);
                 }
@@ -610,7 +645,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (videoTrack != null) {
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.removeSink(inputRenderer);
+                    videoTrack.removeSink(timedSink);
                 } catch (Throwable ignored) {
                     // Ignore track lifecycle race.
                 }
@@ -618,6 +653,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         }
         inputRenderer.release();
         releaseDrawerResources();
+        DecodedTime.detach();
         surfaceViewRendererInstances--;
         rendererAttached = false;
         synchronized (layoutSyncRoot) {
@@ -750,7 +786,15 @@ public class RTCFrameGenVideoView extends ViewGroup {
             boolean exported = false;
             try {
                 ensureExportProcessorInitialized();
-                long timeNs = System.nanoTime();
+                long drawNs = System.nanoTime();
+                long sourceNs = stamp.take();
+                long timeNs = frameClock.sample(sourceNs, drawNs);
+                if (clockSamples < 120) {
+                    if (frameClock.usingSource()) sourceSamples++;
+                    if (++clockSamples == 120) {
+                        Log.i(TAG, "FG WebRTC timestamp deltas=" + sourceSamples + "/119");
+                    }
+                }
                 // The WebRTC stream keeps running while Vulkan reallocates.
                 // Keep sampling here so a rebuild cannot look like a stream gap.
                 boolean ready = updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
@@ -760,8 +804,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     // texture for the same 30 FPS sample. Keep fallback drawing
                     // until the first native output has actually been posted.
                     if (sampler.accept(timeNs, sampleAt30 && !bypass)) {
-                        long timestampUs = timeNs / 1000L;
-                        timeline.submit(timestampUs, videoFps);
+                        long timestampUs = drawNs / 1000L;
+                        timeline.submit(timestampUs, videoFps, timeNs);
                         exported = exportProcessor.draw(textureId, timestampUs, frameWidth, frameHeight, texMatrix);
                     } else {
                         exported = true;
@@ -853,6 +897,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         bootstrapInProgress = true;
         final int generation = ++session;
         activeRefreshRate = currentRefreshRate();
+        stableRefreshRate = frameLoad.refresh(activeRefreshRate);
         final int multiplier = selectedMultiplier();
         final FrameGenQuality quality = requestedQuality;
         activeQuality = quality;
@@ -957,6 +1002,33 @@ public class RTCFrameGenVideoView extends ViewGroup {
         postDelayed(framegenDisplayMonitorRunnable, DISPLAY_MONITOR_INTERVAL_MS);
     }
 
+    // Touch gestures can switch the panel for less than one monitor tick.
+    // Only change the reusable 4x midpoint here. Keep load sampling, rate
+    // hysteresis and any Vulkan context rebuilds on the periodic monitor.
+    private final DisplayManager.DisplayListener refreshListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+
+        @Override public void onDisplayChanged(int id) {
+            Display display = getDisplay();
+            if (!framegenActive || display == null || display.getDisplayId() != id) return;
+            float hz = currentRefreshRate();
+            if (hz == activeRefreshRate) return;
+            updateTiming(hz);
+            if (allocatedMultiplier != 4 || selectedMultiplier() != 4) return;
+            int next = FrameMultiplier.transientLimit(4, 4,
+                    requestedFps == 0 ? videoFps : requestedFps, hz);
+            if (next != currentMultiplier) applyMultiplier(next);
+        }
+    };
+
+    private void updateTiming(float hz) {
+        if (hz != activeRefreshRate) {
+            activeRefreshRate = hz;
+            NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / hz));
+        }
+    }
+
     private void monitorFramegenDisplay() {
         if (!framegenActive) {
             return;
@@ -966,23 +1038,30 @@ public class RTCFrameGenVideoView extends ViewGroup {
             updateWindowRefreshRate();
         }
         float hz = currentRefreshRate();
-        if (hz != activeRefreshRate) {
-            activeRefreshRate = hz;
-            NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / hz));
+        updateTiming(hz);
+        stableRefreshRate = frameLoad.refresh(hz);
+        long tickMs = android.os.SystemClock.elapsedRealtime();
+        frameLoad.tick(tickMs);
+        if (!bypass && currentMultiplier > 1 && NativeBridge.getProfileWindowNs(loadWindow) == 6
+                && loadWindow[5] > 0 && loadWindow[4] != lastWindow) {
+            lastWindow = loadWindow[4];
+            double workMs = lastWindow / (1e6 * loadWindow[5]);
+            frameLoad.observe(currentMultiplier, workMs, NativeBridge.getAverageQueueMs(), tickMs);
         }
-        int next = selectedMultiplier();
+        int next = FrameMultiplier.transientLimit(allocatedMultiplier, selectedMultiplier(),
+                requestedFps == 0 ? videoFps : requestedFps, hz);
         // Flow scale and shader family are fixed at Vulkan initialization.
         // Coalesce changes on the monitor tick, independently of cadence.
         if (activeQuality != requestedQuality) {
             restartFramegen();
             return;
         }
-        // Wait for two consecutive samples before rebuilding GPU resources
-        // in auto mode. A display mode switch can briefly report a lower Hz.
-        if (next != currentMultiplier && (requestedMultiplier != 0 || next == pendingMultiplier)) {
+        // Raising the factor only needs a second tick if it would rebuild Vulkan.
+        boolean reusable = FrameMultiplier.canReuse(allocatedMultiplier, next);
+        if (next != currentMultiplier && (reusable || next < currentMultiplier || next == pendingMultiplier)) {
             // Pass-through works with any allocation. Retain the GPU context
             // while a 60 FPS menu temporarily replaces a 30 FPS game.
-            if (!FrameMultiplier.canReuse(allocatedMultiplier, next)) {
+            if (!reusable) {
                 restartFramegen();
                 return;
             }

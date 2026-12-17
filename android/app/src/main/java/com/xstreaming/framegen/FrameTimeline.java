@@ -5,11 +5,13 @@ import java.util.ArrayDeque;
 /** Match accepted GL samples to ImageReader buffers without holding a lock across eglSwapBuffers. */
 public final class FrameTimeline {
     public static final class Sample {
+        private final long eglNs;
         public final long timestampNs;
         public final long intervalNs;
         public final long sequence;
 
-        private Sample(long timestampNs, long intervalNs, long sequence) {
+        private Sample(long eglNs, long timestampNs, long intervalNs, long sequence) {
+            this.eglNs = eglNs;
             this.timestampNs = timestampNs;
             this.intervalNs = intervalNs;
             this.sequence = sequence;
@@ -26,21 +28,25 @@ public final class FrameTimeline {
     }
 
     // Only after intentional duplicate filtering. Even a failed export consumes a number.
-    public synchronized void submit(long timestampUs, int fps) {
+    public void submit(long timestampUs, int fps) {
+        submit(timestampUs, fps, timestampUs * 1000L);
+    }
+
+    public synchronized void submit(long timestampUs, int fps, long mediaNs) {
         if (pending.size() == capacity) pending.removeFirst();
         long intervalNs = (1_000_000_000L + fps / 2) / fps;
-        pending.addLast(new Sample(timestampUs * 1000L, intervalNs, ++sequence));
+        pending.addLast(new Sample(timestampUs * 1000L, mediaNs, intervalNs, ++sequence));
     }
 
     public synchronized Sample acquire(long timestampNs) {
         Sample first = pending.peekFirst();
         if (first == null) return null;
-        if (first.timestampNs == timestampNs) {
+        if (first.eglNs == timestampNs) {
             matchedTimestamp = true;
             return pending.removeFirst();
         }
         for (Sample sample : pending) {
-            if (sample.timestampNs != timestampNs) continue;
+            if (sample.eglNs != timestampNs) continue;
             matchedTimestamp = true;
             while (pending.peekFirst() != sample) pending.removeFirst();
             return pending.removeFirst();

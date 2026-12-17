@@ -201,7 +201,7 @@ struct State {
         bool suppressGeneratedFrames = false;
         int newSlot = 0;
         Clock::duration captureInterval{};
-        Clock::time_point frameWorkStartedAt{};
+        Clock::time_point queuedAt{};
     };
     std::mutex blitMu;
     std::condition_variable blitCv;
@@ -222,6 +222,7 @@ struct State {
 
     VkFence copyFence = VK_NULL_HANDLE;
     std::atomic<uint64_t> generatedFrames{0};
+    std::atomic<uint64_t> expiredFrames{0};
     // Counts every successful post (CPU blit or WSI present) to the overlay.
     // This is the ground-truth "frames on screen" metric — includes real
     // captures AND LSFG-generated frames. Used by the HUD total-fps counter
@@ -483,39 +484,20 @@ bool shouldSuppressGeneratedFrames(const AhbImage & /*prev*/, const AhbImage &cu
     return canCompare && samples > 0 && (totalDelta / samples) >= kLumaDeltaThreshold;
 }
 
-// Sleep until `deadline`, but if we know the display's vsync period, nudge
-// the target to a vsync boundary. `lastPostedAt` is the wall time of the most
-// recent ANativeWindow_unlockAndPost call — if the computed deadline lies in
-// the same vsync slot as that post, we push it to the NEXT boundary so the
-// SurfaceFlinger queue doesn't collapse two buffers onto one flip (which is
-// what produces the steady-state "bunched" stutter we see with multiplier≥2).
-//
-// Returns the (possibly adjusted) wake time so the caller can advance its
-// own deadline chain consistently.
-State::Clock::time_point sleepUntilVsyncAligned(
-        State::Clock::time_point deadline,
-        State::Clock::time_point lastPostedAt,
-        State::Clock::duration slotBudget) {
-    const int64_t periodNs = g.vsyncPeriodNs.load(std::memory_order_relaxed);
-    if (periodNs <= 0) {
-        std::this_thread::sleep_until(deadline);
-        return deadline;
+// Keep consecutive posts apart where the display has room, but never sleep
+// past a real frame's deadline just to show an extra synthetic frame.
+void sleepUntilVsyncAligned(State::Clock::time_point started,
+                            State::Clock::time_point deadline,
+                            State::Clock::time_point realDeadline) {
+    const auto period = g.vsyncPeriodNs.load(std::memory_order_relaxed);
+    const auto slack = g.vsyncSlackNs.load(std::memory_order_relaxed);
+    if (period > slack) {
+        // The blit itself consumes part of this slot. Charging it twice
+        // causes small delays to accumulate across the three 4x outputs.
+        const auto earliest = started + std::chrono::nanoseconds(period - slack);
+        deadline = std::max(deadline, earliest);
     }
-    const auto period = std::chrono::nanoseconds(periodNs);
-    // Minimum separation from the last post: one full vsync minus a small
-    // slack so we don't undershoot a boundary and still land in the same slot.
-    // User-tunable (1..5 ms); 2 ms default is below average kernel wake-up jitter.
-    const auto slack = std::chrono::nanoseconds(
-        g.vsyncSlackNs.load(std::memory_order_relaxed));
-    const auto minSeparatedSlot = period - slack;
-    if (slotBudget < minSeparatedSlot) {
-        std::this_thread::sleep_until(deadline);
-        return deadline;
-    }
-    const auto earliest = lastPostedAt + period - slack;
-    if (deadline < earliest) deadline = earliest;
-    std::this_thread::sleep_until(deadline);
-    return deadline;
+    std::this_thread::sleep_until(std::min(deadline, realDeadline));
 }
 
 // Record a successful post (CPU blit or WSI present) for HUD metrics.
@@ -1893,22 +1875,28 @@ void blitThreadFunc() {
             }
         };
 
-        if (job.outputCount > 0) {
-            // A suppressed pair repeats the real frame at the selected rate.
-            // The first frame and a gap have zero intermediate slots.
-            const auto now = State::Clock::now();
-            const auto budget = std::max(State::Clock::duration::zero(),
-                                         job.captureInterval - (now - job.frameWorkStartedAt));
-            const auto step = budget / static_cast<int64_t>(job.outputCount + 1);
-            auto deadline = now;
+        if (job.outputCount > 0 && !job.suppressGeneratedFrames) {
+            // Include queue time. Never burst overdue predictions in front of
+            // the real frame. Start with the newest still-useful slot.
+            using ns = std::chrono::nanoseconds;
+            const auto interval = std::chrono::duration_cast<ns>(job.captureInterval).count();
+            const auto realDeadline = job.queuedAt + job.captureInterval;
+            const auto step = job.captureInterval / static_cast<int64_t>(job.outputCount + 1);
             for (size_t i = 0; i < job.outputCount; ++i) {
-                runBlit(job.suppressGeneratedFrames ? g.inSlot[job.newSlot]
-                                                    : g.outputs[job.firstOutput + i]);
-                deadline += step;
-                const bool hasBacklog = g.hasPendingBacklog.load(std::memory_order_relaxed)
-                        || g.stopRequested.load(std::memory_order_acquire);
-                if (!hasBacklog && step > State::Clock::duration::zero()) {
-                    deadline = sleepUntilVsyncAligned(deadline, State::Clock::now(), step);
+                const auto now = State::Clock::now();
+                const auto elapsed = std::chrono::duration_cast<ns>(now - job.queuedAt).count();
+                if (expiredSlot(elapsed, interval, i, job.outputCount)
+                        || g.stopRequested.load(std::memory_order_acquire)) {
+                    g.expiredFrames.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+                runBlit(g.outputs[job.firstOutput + i]);
+                g.generatedFrames.fetch_add(1, std::memory_order_relaxed);
+                if (i + 1 == job.outputCount) releaseOutputs();
+                const auto deadline = std::min(realDeadline, now + step);
+                if (!g.hasPendingBacklog.load(std::memory_order_relaxed)
+                        && deadline > State::Clock::now()) {
+                    sleepUntilVsyncAligned(now, deadline, realDeadline);
                 }
             }
         }
@@ -1969,6 +1957,8 @@ void workerThread() {
         uint32_t samples  = 0;
     } prof{};
     constexpr uint32_t kProfileWindow = 60;
+    int profileFactor = 0;
+    int64_t profileInterval = 0;
 
     // The original LSFG capture app clears the overlay before MediaProjection
     // starts consuming it, to avoid a feedback loop from stale overlay pixels.
@@ -2119,6 +2109,12 @@ void workerThread() {
         // this gap. Skipping dispatch leaves stale features in the next pair.
         const auto &timing = pendingFrame.timing;
         const auto interval = timing.intervalNs;
+        if (profileFactor != factor || profileInterval != interval || !runFramegen) {
+            prof = ProfileAccum{};
+            g.profileSnapshotSamples.store(0, std::memory_order_relaxed);
+            profileFactor = factor;
+            profileInterval = interval;
+        }
         const bool gap = runFramegen && !needHistory && !timing.follows(previous);
         // The first dispatch also seeds internal feature maps. Its synthetic
         // outputs are undefined even when both input images are identical.
@@ -2223,14 +2219,6 @@ void workerThread() {
             // PROFILE: cross-device sync complete; outputs ready to read.
             const auto tWaitIdleDone = State::Clock::now();
 
-            // Note: a previous revision auto-disabled framegen here when the
-            // GPU pipeline was slower than the source cadence. Removed by
-            // design — if the user picks heavy settings (flowScale=1.0 +
-            // high multiplier on a weak device) it's their call to live with
-            // the resulting frame rate. Silently flipping to passthrough
-            // looked like a bug ("framegen stopped after 5s"). The bottom-of-
-            // pipeline DEVICE_LOST fallback in presentContext above still
-            // protects against unrecoverable driver errors.
             // Accumulator for the actual time spent inside blitOutputToWindow
             // calls — excludes pacing sleep_until() time, which is idle, not
             // work. Reset each iteration; consumed by the profile logger below.
@@ -2255,27 +2243,9 @@ void workerThread() {
                 constexpr double minNs = 8.0  * 1'000'000.0;  // 125 Hz
                 constexpr double absMaxNs = 1000.0 * 1'000'000.0; // 1 Hz
 
-                // Prefer the inter-capture timestamp delta when available: it
-                // measures the actual game-render cadence. Shizuku/Root capture
-                // services report a frameTimeNs that is the inter-arrival of
-                // buffers from the capture transport (display refresh rate, on
-                // some devices ~3 ms), not the underlying render rate — using
-                // it would clamp captureInterval to the 8 ms minNs floor, and
-                // remainingBudget = captureInterval - (copy+present+waitIdle)
-                // would always go negative, leaving step=0 so the pacing loop
-                // posts every generated frame immediately. SurfaceFlinger then
-                // drops all of them and the user sees only the real frame.
-                double rawNs;
-                if (interval > 0) {
-                    // Use GL time for continuity and latency, not for pacing:
-                    // decoder jitter must not stretch the generated slots.
-                    rawNs = static_cast<double>(interval);
-                } else if (haveCaptureDelta) {
-                    rawNs = static_cast<double>(
-                        timing.timestampNs - previous.timestampNs);
-                } else {
-                    rawNs = static_cast<double>(shizuku.frameTimeNs);
-                }
+                double rawNs = haveCaptureDelta
+                        ? static_cast<double>(pacedInterval(timing.timestampNs - previous.timestampNs, interval))
+                        : static_cast<double>(shizuku.frameTimeNs);
                 if (rawNs < minNs) rawNs = minNs;
 
                 if (!emaInit) {
@@ -2353,9 +2323,6 @@ void workerThread() {
             // Only publish outputs actually rendered for this pair. The caller
             // can change the multiplier while the blit thread is still pacing it.
             const size_t outputCount = realOnly ? 0 : count;
-            if (!suppressGeneratedFrames && outputCount > 0) {
-                g.generatedFrames.fetch_add(outputCount, std::memory_order_relaxed);
-            }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
 
             {
@@ -2368,7 +2335,7 @@ void workerThread() {
                     .suppressGeneratedFrames = suppressGeneratedFrames,
                     .newSlot = newSlot,
                     .captureInterval = captureInterval,
-                    .frameWorkStartedAt = frameWorkStartedAt,
+                    .queuedAt = pendingFrame.queuedAt,
                 };
                 g.blitOutputsBusy = !suppressGeneratedFrames && outputCount > 0;
                 g.blitSlotBusy[newSlot] = true;
@@ -2397,7 +2364,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (mult=%d outputs=%zu)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2406,7 +2373,9 @@ void workerThread() {
                      avgWallEndMs,
                      avgQueueMs,
                      avgLatencyMs,
-                     g.multiplier, g.outputs.size());
+                     factor, count,
+                     static_cast<unsigned long long>(g.expiredFrames.load(std::memory_order_relaxed)),
+                     static_cast<unsigned long long>(gapCount));
                 // Publish the closed window so the benchmark JNI getter can
                 // surface segment averages without scraping logcat.
                 g.profileSnapshotCopyNs.store(prof.copyNs, std::memory_order_relaxed);
@@ -2433,7 +2402,7 @@ void workerThread() {
                     .valid = true,
                     .newSlot = newSlot,
                     .captureInterval = State::Clock::duration::zero(),
-                    .frameWorkStartedAt = frameWorkStartedAt,
+                    .queuedAt = pendingFrame.queuedAt,
                 };
                 g.blitOutputsBusy = false;
                 g.blitSlotBusy[newSlot] = true;
@@ -2522,6 +2491,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
          static_cast<double>(g.vsyncSlackNs.load(std::memory_order_relaxed)) / 1'000'000.0,
          g.queueDepth.load(std::memory_order_relaxed));
     g.generatedFrames.store(0, std::memory_order_relaxed);
+    g.expiredFrames.store(0, std::memory_order_relaxed);
     g.postedFrames.store(0, std::memory_order_relaxed);
     g.uniqueCaptures.store(0, std::memory_order_relaxed);
     g.postRingHead.store(0, std::memory_order_relaxed);
@@ -2538,6 +2508,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     g.shizukuPacingJitterNs.store(0, std::memory_order_relaxed);
     g.framesCopied = 0;
     g.presentsDone = 0;
+    g.profileSnapshotSamples.store(0, std::memory_order_relaxed);
     g.outputMultiplier.store(totalMult, std::memory_order_relaxed);
     // DO reset the framegen auto-disable latch — that flag tracks a driver
     // error tied to the previous device handle, which is being recreated here.

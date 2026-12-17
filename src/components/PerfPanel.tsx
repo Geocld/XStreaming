@@ -37,6 +37,12 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const totalFramegenFps = Number(framegen?.totalFps);
   const isWfgFramegen =
     framegen?.backend === 'wfg_balance' || framegen?.backend === 'wfg_fast';
+  const requestedFactor = settings.framegen_multiplier;
+  const effectiveFactor = framegen?.multiplier;
+  const lsfgFactor =
+    requestedFactor && requestedFactor !== effectiveFactor
+      ? `${requestedFactor}× → ${effectiveFactor}×`
+      : `${effectiveFactor}×`;
   const framegenModeText = isWfgFramegen
     ? ` · ${t(
         framegen.backend === 'wfg_fast'
@@ -44,8 +50,8 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           : 'FrameGenBackendWfgBalance',
       )} · 2×`
     : framegen?.multiplier > 0
-      ? ` · LSFG ${framegen.multiplier}×`
-      : '';
+    ? ` · LSFG ${lsfgFactor}`
+    : '';
   const formatFps = (fps: number) =>
     Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) : '-1';
   const fpsText =

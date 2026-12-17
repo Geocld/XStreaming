@@ -16,3 +16,17 @@ static_assert(!caughtUp.follows(first));
 static_assert(FrameTiming{175'000'000, game, 4}.follows(caughtUp));
 static_assert(!FrameTiming{126'000'000, menu, 2}.follows({100'000'000, menu, 1}));
 static_assert(FrameTiming{125'000'000, menu, 2}.follows({100'000'000, menu, 1}));
+
+using lsfg_android::pacedInterval;
+using lsfg_android::expiredSlot;
+static_assert(pacedInterval(32, 33) == 32);
+static_assert(pacedInterval(17, 33) == 30);
+static_assert(pacedInterval(49, 33) == 36);
+static_assert(!expiredSlot(30, 32, 0, 1));
+static_assert(expiredSlot(32, 32, 0, 1));
+static_assert(!expiredSlot(15, 32, 0, 3));
+static_assert(expiredSlot(16, 32, 0, 3));
+static_assert(!expiredSlot(16, 32, 1, 3));
+static_assert(expiredSlot(24, 32, 1, 3));
+static_assert(!expiredSlot(24, 32, 2, 3));
+static_assert(expiredSlot(32, 32, 2, 3));

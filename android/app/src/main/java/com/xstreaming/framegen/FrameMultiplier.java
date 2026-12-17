@@ -34,7 +34,8 @@ public final class FrameMultiplier {
     // A 4x context already has a shader pass at t=0.5. Keep it around
     // across VRR changes and 30/60 FPS transitions instead of blanking the view.
     public static int capacity(int requested, int selected, float refreshHz) {
-        if (requested == 0 && selected != 3 && select(0, 30, refreshHz) == 4) return 4;
+        if ((requested == 0 || requested == 4) && selected != 3
+                && select(0, 30, refreshHz) == 4) return 4;
         return Math.max(2, selected);
     }
 
@@ -42,13 +43,21 @@ public final class FrameMultiplier {
         return selected == 1 || selected == capacity || (capacity == 4 && selected == 2);
     }
 
+    // A 4x session can switch to the midpoint without rebuilding. During
+    // a brief dip, only use a subset that fits the current display. Leave
+    // 3x to the stable-rate filter: it has no t=0.5 output to reuse.
+    public static int transientLimit(int capacity, int selected, int fps, float hz) {
+        if (capacity != 4 || selected != 4) return selected;
+        int available = select(4, fps, hz);
+        return available < 4 ? Math.min(2, available) : 4;
+    }
+
     public static int select(int requested, int inputFps, float refreshHz) {
-        if (requested >= 2 && requested <= 4) {
-            return requested;
-        }
+        // The preference is a ceiling. Android can drop to 60 Hz mid-session.
+        int ceiling = requested >= 2 && requested <= 4 ? requested : 4;
         // Android reports fractional timings such as 59.94 and 119.88 Hz.
         int hz = refreshHz > 1 && Float.isFinite(refreshHz) ? Math.round(refreshHz) : 60;
         int fps = inputFps == 30 ? 30 : 60;
-        return Math.max(1, Math.min(4, hz / fps));
+        return Math.max(1, Math.min(ceiling, hz / fps));
     }
 }

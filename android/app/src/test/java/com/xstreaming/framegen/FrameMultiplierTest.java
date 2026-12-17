@@ -26,6 +26,7 @@ public class FrameMultiplierTest {
 
     @Test public void reuseOnlyCompatibleInterpolationTimes() {
         assertEquals(4, FrameMultiplier.capacity(0, 2, 119.88f));
+        assertEquals(4, FrameMultiplier.capacity(4, 2, 120));
         assertEquals(2, FrameMultiplier.capacity(2, 2, 120));
         assertEquals(2, FrameMultiplier.capacity(0, 1, 60));
         assertEquals(3, FrameMultiplier.capacity(0, 3, 120));
@@ -46,9 +47,20 @@ public class FrameMultiplierTest {
         }
     }
 
-    @Test public void explicitFactorsOverrideDisplayAndInput() {
+    @Test public void shortRefreshDipsCanUseTheMidpointWithoutRebuilds() {
+        assertEquals(2, FrameMultiplier.transientLimit(4, 4, 30, 60));
+        assertEquals(2, FrameMultiplier.transientLimit(4, 4, 30, 90));
+        assertEquals(4, FrameMultiplier.transientLimit(4, 4, 30, 119.88f));
+        assertEquals(1, FrameMultiplier.transientLimit(4, 4, 60, 60));
+        assertEquals(3, FrameMultiplier.transientLimit(3, 3, 30, 60));
+        assertEquals(2, FrameMultiplier.transientLimit(4, 2, 30, 120));
+    }
+
+    @Test public void explicitFactorsRespectActiveDisplayAndInput() {
         for (int n = 2; n <= 4; n++) {
-            assertEquals(n, FrameMultiplier.select(n, 60, 60));
+            assertEquals(1, FrameMultiplier.select(n, 60, 60));
+            assertEquals(2, FrameMultiplier.select(n, 30, 60));
+            assertEquals(2, FrameMultiplier.select(n, 60, 120));
             assertEquals(n, FrameMultiplier.select(n, 30, 144));
         }
     }

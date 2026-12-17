@@ -61,7 +61,7 @@ public final class NativeBridge {
 
     public static native void setOutputSurface(Surface surface, int w, int h);
 
-    // Keep the actual draw time separate from the nominal pacing interval.
+    // WebRTC media time (GL fallback), nominal cadence and post-sampling sequence.
     public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs, long sequence);
 
     public static native void setVsyncPeriodNs(long periodNs);
@@ -80,6 +80,8 @@ public final class NativeBridge {
     public static native long getPostedFrameCount();
 
     public static native long getUniqueCaptureCount();
+
+    public static native int getProfileWindowNs(long[] window);
 
     public static native double getAverageQueueMs();
 
