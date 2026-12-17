@@ -108,6 +108,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private volatile boolean bypass;
     private volatile int requestedFps = 60;
     private int activeMode = 60;
+    private int lastAutoFps = -1;
+    private long probeStartNs;
     private volatile int videoFps = 60;
     // Only touched by the GL drawer, before exporting to the ImageReader.
     private final FrameSampler sampler = new FrameSampler();
@@ -131,7 +133,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float requestedWindowRate;
     private int requestedModeId;
     private volatile boolean framegenActive;
-    private boolean framegenDisplayActive;
+    private volatile boolean framegenDisplayActive;
     private boolean framegenUnavailable;
     private volatile boolean bootstrapInProgress;
     private boolean exportProcessorInitialized;
@@ -476,15 +478,21 @@ public class RTCFrameGenVideoView extends ViewGroup {
         requestedFps = fps == 0 || fps == 30 ? fps : 60;
     }
 
-    private void updateInputCadence(int texture, float[] matrix, long timeNs, int width, int height) {
+    private boolean updateInputCadence(int texture, float[] matrix, long timeNs, int width, int height) {
         int mode = requestedFps;
         if (mode != activeMode) {
             exportProcessor.resetCadence();
             activeMode = mode;
+            probeStartNs = timeNs;
+            lastAutoFps = -1;
         }
         FrameCadence cadence = mode == 0
                 ? exportProcessor.observeCadence(texture, matrix, timeNs, width, height) : null;
         int detected = cadence == null ? 0 : cadence.fps();
+        if (cadence != null && detected != lastAutoFps) {
+            lastAutoFps = detected;
+            Log.i(TAG, "FG auto FPS=" + detected + " elapsedMs=" + (timeNs - probeStartNs) / 1_000_000);
+        }
         FrameGenStatsModule.reportAutoFps(cadence != null ? detected : -1);
         int fps = mode == 30 || detected == 30 ? 30 : 60;
         boolean drop = mode == 30 || (cadence != null && cadence.dropAlternate());
@@ -493,6 +501,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
             videoFps = fps;
             if (framegenActive) applyAntiArtifactsPolicy();
         }
+        // Let WebRTC draw while the probe warms up, without asking LSFG for
+        // 120 FPS on an unknown stream. Never hide an active native surface.
+        // Bound the wait for ambiguous content; manual modes and failed probes
+        // must always keep exporting.
+        return cadence == null || detected != 0 || framegenDisplayActive
+                || timeNs - probeStartNs >= 750_000_000L;
     }
 
     // The anti-artifact gate compares luma delta between consecutive input
@@ -739,9 +753,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 long timeNs = System.nanoTime();
                 // The WebRTC stream keeps running while Vulkan reallocates.
                 // Keep sampling here so a rebuild cannot look like a stream gap.
-                updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
+                boolean ready = updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
                 FrameTimeline timeline = exportTimeline;
-                if (framegenActive && pendingExportSurface == null && timeline != null) {
+                if (ready && framegenActive && pendingExportSurface == null && timeline != null) {
                     // Probe every decoded frame, but don't export a second full-size
                     // texture for the same 30 FPS sample. Keep fallback drawing
                     // until the first native output has actually been posted.
