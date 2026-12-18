@@ -495,10 +495,10 @@ export default {
       'Aktifkan teknologi AMD FSR (FidelityFX Super Resolution) untuk meningkatkan ketajaman visual gambar tanpa menambah konsumsi bandwidth. Fitur ini meningkatkan beban prosesor dan grafis; gunakan dengan bijak.',
     SmartFrameGenerationTitle: 'Pembuatan frame cerdas',
     SmartFrameGenerationDesc:
-      'Setelah mengimpor Lossless.dll, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Fitur ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; pertimbangkan mesin pembuatan frame WFG pada perangkat Dimensity atau lainnya.',
+      'Setelah mengimpor LSFG DLL, buat frame perantara pada streaming native untuk meningkatkan kelancaran. Fitur ini menambah beban GPU dan mungkin tidak kompatibel atau tidak stabil di beberapa perangkat. Disarankan untuk perangkat Snapdragon 8 Gen ke atas; pertimbangkan mesin pembuatan frame WFG pada perangkat Dimensity atau lainnya.',
     FrameGenBackendTitle: 'Mesin pembuatan frame',
     FrameGenBackendDesc:
-      'LSFG digunakan secara bawaan. WFG Seimbang dan WFG Cepat menggunakan output tetap 2× dan tidak memerlukan Lossless.dll.',
+      'LSFG digunakan secara bawaan. WFG Seimbang dan WFG Cepat menggunakan output tetap 2× dan tidak memerlukan LSFG DLL.',
     FrameGenBackendLsfg: 'LSFG (bawaan)',
     FrameGenBackendWfgBalance: 'WFG Seimbang',
     FrameGenBackendWfgFast: 'WFG Cepat',
@@ -514,14 +514,13 @@ export default {
     StreamInputFpsTitle: 'Laju frame input interpolasi',
     StreamInputFpsDesc:
       'Saat pembuatan frame cerdas aktif, mode otomatis mendeteksi konten 30 FPS yang digandakan dalam streaming 60 FPS. Anda juga dapat memilih 30 atau 60 FPS.',
-    LosslessDllImportTitle: 'Impor Lossless.dll',
     LosslessDllImportDesc:
-      'Siapkan file Lossless.dll dari sumber yang sah dan impor satu kali. File disimpan di penyimpanan privat aplikasi sehingga tidak perlu diimpor setiap kali aplikasi dijalankan.',
+      'Impor lsfg-vk.dll dari cabang lsfg-vk Steam (build 24979361) atau Lossless.dll dari cabang bawaan. Streaming berikutnya menggunakan berkas yang terakhir diimpor.',
     ImportLosslessDll: 'Impor DLL',
-    LosslessDllImported: 'Lossless.dll sudah diimpor dan interpolasi frame LSFG siap digunakan.',
-    LosslessDllNotImported: 'Lossless.dll belum diimpor.',
-    LosslessDllImportSuccess: 'Lossless.dll berhasil diimpor.',
-    LosslessDllImportFailed: 'Gagal mengimpor Lossless.dll',
+    LosslessDllImported: '{{file}} sudah diimpor dan interpolasi frame LSFG siap digunakan.',
+    LosslessDllNotImported: 'LSFG DLL belum diimpor.',
+    LosslessDllImportSuccess: 'LSFG DLL berhasil diimpor.',
+    LosslessDllImportFailed: 'Gagal mengimpor LSFG DLL',
     LosslessDllImportUnavailable: 'Impor DLL tidak tersedia di perangkat ini.',
     fsr_sharpness_title: 'Ketajaman FSR',
     fsr_sharpness_desc: 'Atur tingkat ketajaman peningkatan visual FSR',

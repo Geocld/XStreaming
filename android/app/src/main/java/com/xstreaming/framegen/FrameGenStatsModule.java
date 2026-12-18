@@ -39,6 +39,7 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
             promise.resolve(stats);
             return;
         }
+        stats.putString("kernel", LsfgRuntime.activeKernel);
         stats.putInt("multiplier", multiplier);
         int fps = autoFps;
         stats.putBoolean("auto", fps >= 0);

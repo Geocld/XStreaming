@@ -147,7 +147,7 @@ uint32_t find_compute_family(VkPhysicalDevice phys) {
 
 } // namespace
 
-int create_session(VulkanSession &out) {
+int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
     if (out.initialized()) return kSessionAlreadyInitialized;
 
     if (volkInitialize() != VK_SUCCESS) {
@@ -362,6 +362,28 @@ int create_session(VulkanSession &out) {
         .samplerYcbcrConversion = VK_TRUE,
     };
 
+    VkPhysicalDeviceShaderFloat16Int8Features half{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
+        .pNext = &ycbcr,
+        .shaderFloat16 = fp16 ? VK_TRUE : VK_FALSE,
+    };
+    VkPhysicalDeviceFeatures required{};
+    if (vulkanDll) {
+        const auto &limits = props.limits;
+        if (!api12 || !features2Query.features.shaderStorageImageExtendedFormats ||
+            limits.maxPerStageDescriptorSampledImages < 111 ||
+            limits.maxPerStageDescriptorStorageImages < 111 ||
+            limits.maxDescriptorSetSampledImages < 111 ||
+            limits.maxDescriptorSetStorageImages < 111 ||
+            limits.maxPerStageResources < 226) {
+            LOGE("Vulkan DLL requires Vulkan 1.2 and extended storage image descriptors");
+            return kSessionMissingExtension;
+        }
+        required.shaderStorageImageExtendedFormats = VK_TRUE;
+        required.shaderSampledImageArrayDynamicIndexing = features2Query.features.shaderSampledImageArrayDynamicIndexing;
+        required.shaderStorageImageArrayDynamicIndexing = features2Query.features.shaderStorageImageArrayDynamicIndexing;
+    }
+
     const float prio = 1.0f;
     const VkDeviceQueueCreateInfo qInfo{
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -371,11 +393,12 @@ int create_session(VulkanSession &out) {
     };
     const VkDeviceCreateInfo devInfo{
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .pNext = &ycbcr,
+        .pNext = vulkanDll && fp16 ? static_cast<void*>(&half) : static_cast<void*>(&ycbcr),
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &qInfo,
         .enabledExtensionCount = static_cast<uint32_t>(enabledExts.size()),
         .ppEnabledExtensionNames = enabledExts.data(),
+        .pEnabledFeatures = vulkanDll ? &required : nullptr,
     };
     if (vkCreateDevice(out.physicalDevice, &devInfo, nullptr, &out.device) != VK_SUCCESS) {
         LOGE("vkCreateDevice failed");

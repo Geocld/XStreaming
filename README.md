@@ -59,7 +59,14 @@ The outstanding open-source project [LunarNX](https://github.com/thinkzhou/Lunar
 <img src="https://github.com/Geocld/XStreaming/blob/main/images/home.png" width="400" /> <img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/xcloud.png" width="400" /><img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/settings1.png" width="400" />
 
 ## About Frame Generation
-LSFG for native streaming is based on [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android). Copy `Lossless.dll` from your own Steam installation of Lossless Scaling on the default branch to your Android device. Import it once under **Settings → Display → Import Lossless.dll**, select LSFG and enable **Smart frame generation**. XStreaming does not distribute DLLs. The public build cannot use `lsfg-vk.dll` from the `lsfg-vk` branch, even if you rename it.
+For native streaming, import **one** file from your own Steam copy of Lossless Scaling under **Settings → Display → Import DLL**. Select LSFG and enable **Smart frame generation**. The next session uses the last file successfully imported.
+
+| Steam branch | File | Android renderer |
+| --- | --- | --- |
+| `lsfg-vk` (build `24979361`) | `lsfg-vk.dll` | Vulkan compute on the render device. Requires Vulkan 1.2 with sufficient storage image support and descriptor limits. Tested on Adreno 840. |
+| Default | `Lossless.dll` | Original [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) path |
+
+For the Vulkan file, switch to [the lsfg-vk branch](https://lsfg-vk.dev/docs/installation/) in the Steam properties for Lossless Scaling and copy the file from the installation directory. Keep the original filename. Only the tested layout is accepted (SHA-256 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`). If the GPU cannot initialize the Vulkan path, streaming continues without LSFG. Import the default branch file to switch back. XStreaming does not bundle either DLL or extracted shaders.
 
 Frame generation is off by default. On first use, LSFG detects the input frame rate automatically and defaults to 2×. For example, 30 FPS input targets 60 FPS. Display refresh rate, thermal limits and device load can affect the actual frame rate. WFG does not require a DLL.
 

@@ -13,7 +13,20 @@ import java.security.MessageDigest;
 
 public final class LsfgRuntime {
     private static final String TAG = "LsfgRuntime";
-    private static final String DLL_FILENAME = "Lossless.dll";
+    public static volatile String activeKernel = "LSFG";
+
+    public static File asset(Context context, String name) {
+        return new File(new File(context.getFilesDir(), "framegen"), name);
+    }
+
+    public static boolean usesVulkanDll(Context context) {
+        return asset(context, LsfgAsset.VULKAN).isFile() && context.getSharedPreferences("lsfg", 0)
+                .getBoolean("useVulkanDll", true);
+    }
+
+    public static File asset(Context context) {
+        return asset(context, usesVulkanDll(context) ? LsfgAsset.VULKAN : LsfgAsset.CLASSIC);
+    }
 
     private static final boolean STREAM_USE_ANTI_ARTIFACTS = true;
     private static final int STREAM_TARGET_FPS_CAP = 0;
@@ -57,12 +70,18 @@ public final class LsfgRuntime {
             return new PrepareResult(false, "Android 10+ required");
         }
 
-        File dllFile = new File(
-                new File(appContext.getFilesDir(), "framegen"),
-                DLL_FILENAME
-        );
+        File dllFile = asset(appContext);
         if (!dllFile.isFile() || dllFile.length() == 0) {
-            return new PrepareResult(false, "Lossless.dll has not been imported");
+            return new PrepareResult(false, dllFile.getName() + " has not been imported");
+        }
+        // Vulkan 2.0 reads SPIR-V directly from the imported file.
+        if (LsfgAsset.VULKAN.equals(dllFile.getName())) {
+            try {
+                boolean ok = LsfgAsset.matchesLayout(dllFile.getName(), sha256(dllFile));
+                return new PrepareResult(ok, ok ? "" : "Unsupported lsfg-vk.dll build");
+            } catch (Exception e) {
+                return new PrepareResult(false, "Cannot read lsfg-vk.dll");
+            }
         }
 
         File cacheDir = new File(appContext.getFilesDir(), "spirv");
@@ -113,7 +132,7 @@ public final class LsfgRuntime {
 
     // Called on the LSFG worker after ensureReady has populated the shader cache.
     public static boolean supportsFp16(Context context) {
-        return NativeBridge.isFramegenFp16Supported(
+        return NativeBridge.isFramegenFp16Supported(usesVulkanDll(context) ? null :
                 new File(context.getFilesDir(), "spirv").getAbsolutePath());
     }
 
@@ -128,7 +147,9 @@ public final class LsfgRuntime {
     ) {
         Context appContext = context.getApplicationContext();
         FrameGenLog.init(appContext);
-        File cacheDir = new File(appContext.getFilesDir(), "spirv");
+        boolean direct = usesVulkanDll(appContext);
+        File cacheDir = direct
+                ? appContext.getCacheDir() : new File(appContext.getFilesDir(), "spirv");
         if (!cacheDir.exists()) {
             cacheDir.mkdirs();
         }
@@ -167,11 +188,13 @@ public final class LsfgRuntime {
                 STREAM_EMA_ALPHA,
                 STREAM_OUTLIER_RATIO,
                 STREAM_VSYNC_SLACK_MS,
-                STREAM_QUEUE_DEPTH
+                STREAM_QUEUE_DEPTH,
+                direct ? asset(appContext, LsfgAsset.VULKAN).getAbsolutePath() : null
         );
+        if (rc == 0) activeKernel = direct ? "LSFG Vulkan" : "LSFG";
         FrameGenLog.i(
                 TAG,
-                "initContext rc=" + rc + " multiplier=" + multiplier
+                "initContext rc=" + rc + " direct=" + direct + " multiplier=" + multiplier
                         + " video=" + width + "x" + height
                         + " hdr=" + hdr
                         + " fp16=" + framegenFp16
@@ -184,7 +207,7 @@ public final class LsfgRuntime {
         return rc;
     }
 
-    private static String sha256(File file) throws Exception {
+    public static String sha256(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (FileInputStream input = new FileInputStream(file)) {
             byte[] buffer = new byte[8192];

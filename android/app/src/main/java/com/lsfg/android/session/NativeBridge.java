@@ -56,7 +56,8 @@ public final class NativeBridge {
             float emaAlpha,
             float outlierRatio,
             float vsyncSlackMs,
-            int queueDepth
+            int queueDepth,
+            String vulkanDll
     );
 
     public static native void setOutputSurface(Surface surface, int w, int h);

@@ -52,6 +52,7 @@ if(EXISTS "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp")
         "${XSTREAMING_LSFG_APP_CPP_DIR}/ahb_image_bridge.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/gpu_postprocess.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_render_loop.cpp"
+        "${XSTREAMING_LSFG_APP_CPP_DIR}/vulkan_dll.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/nnapi_stub.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/cpu_postprocess.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/crash_reporter.cpp"

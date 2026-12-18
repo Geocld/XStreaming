@@ -436,10 +436,10 @@ export default {
       '啟用 FSR (FidelityFX Super Resolution) 改善畫面清晰度，不增加頻寬但會提高 CPU/GPU 負載，部分裝置可能會過熱，請斟酌使用。',
     SmartFrameGenerationTitle: '智慧插幀',
     SmartFrameGenerationDesc:
-      '匯入 Lossless.dll 後，為原生串流產生中間幀以提升流暢度。此功能會增加 GPU 負載，部分裝置可能不相容或運作不穩定，建議 Snapdragon 8 Gen 以上裝置使用，天璣或其他裝置請斟酌使用 WFG 插幀引擎。',
+      '匯入 LSFG DLL 後，為原生串流產生中間幀以提升流暢度。此功能會增加 GPU 負載，部分裝置可能不相容或運作不穩定，建議 Snapdragon 8 Gen 以上裝置使用，天璣或其他裝置請斟酌使用 WFG 插幀引擎。',
     FrameGenBackendTitle: '插幀引擎',
     FrameGenBackendDesc:
-      '預設使用 LSFG。WFG 平衡和 WFG 效能固定為 2×，且無需匯入 Lossless.dll。',
+      '預設使用 LSFG。WFG 平衡和 WFG 效能固定為 2×，且無需匯入 LSFG DLL。',
     FrameGenBackendLsfg: 'LSFG（預設）',
     FrameGenBackendWfgBalance: 'WFG 平衡',
     FrameGenBackendWfgFast: 'WFG 效能',
@@ -455,14 +455,13 @@ export default {
     StreamInputFpsTitle: '插幀輸入幀率',
     StreamInputFpsDesc:
       '開啟智慧插幀後，自動模式會辨識 60 FPS 串流中重複的 30 FPS 畫面。也可以手動選擇 30 或 60 FPS。',
-    LosslessDllImportTitle: '匯入 Lossless.dll',
     LosslessDllImportDesc:
-      '請自行準備合法來源且檔名為 Lossless.dll 的檔案並匯入一次。檔案會儲存在應用程式私有目錄中，每次啟動應用程式都不必重新匯入。',
+      '只需匯入一份正版檔案。新版使用 Steam 的 lsfg-vk 分支（組建 24979361）中的 lsfg-vk.dll，原版使用預設分支的 Lossless.dll。下次串流使用最後匯入的檔案。',
     ImportLosslessDll: '匯入 DLL',
-    LosslessDllImported: 'Lossless.dll 已匯入，已經可以正常使用 LSFG 插幀功能。',
-    LosslessDllNotImported: '尚未匯入 Lossless.dll。',
-    LosslessDllImportSuccess: 'Lossless.dll 匯入成功。',
-    LosslessDllImportFailed: 'Lossless.dll 匯入失敗',
+    LosslessDllImported: '{{file}} 已匯入，已經可以正常使用 LSFG 插幀功能。',
+    LosslessDllNotImported: '尚未匯入 LSFG DLL。',
+    LosslessDllImportSuccess: 'LSFG DLL 匯入成功。',
+    LosslessDllImportFailed: 'LSFG DLL 匯入失敗',
     LosslessDllImportUnavailable: '此裝置無法匯入 DLL。',
     fsr_sharpness_title: 'FSR銳化',
     fsr_sharpness_desc: '調整FSR銳化',

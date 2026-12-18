@@ -50,7 +50,7 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           : 'FrameGenBackendWfgBalance',
       )} · 2×`
     : framegen?.multiplier > 0
-    ? ` · LSFG ${lsfgFactor}`
+    ? ` · ${framegen?.kernel || 'LSFG'} ${lsfgFactor}`
     : '';
   const formatFps = (fps: number) =>
     Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) : '-1';

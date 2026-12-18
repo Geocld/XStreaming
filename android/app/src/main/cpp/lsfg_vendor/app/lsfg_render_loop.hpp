@@ -78,6 +78,7 @@ struct RenderLoopConfig {
     float outlierRatio;    // 2.0 .. 8.0 (default 4.0)
     float vsyncSlackMs;    // 1.0 .. 5.0 (default 2.0)
     int queueDepth;        // 2 .. 6 (default 4)
+    const char *vulkanDll; // borrowed only during initRenderLoop
 };
 
 // Initialise render loop: create Vulkan session, allocate ping-pong inputs +

@@ -491,10 +491,10 @@ export default {
       'Enable FSR (FidelityFX Super Resolution) to improve image clarity without increasing bandwidth. It increases CPU/GPU load and may cause overheating on some devices. Use with care.',
     SmartFrameGenerationTitle: 'Smart frame generation',
     SmartFrameGenerationDesc:
-      'After importing Lossless.dll, generates intermediate frames for native streaming to improve smoothness. This feature increases GPU load and may be incompatible or unstable on some devices. Recommended for Snapdragon 8 Gen or newer devices; consider using the WFG frame generation engine on Dimensity or other devices.',
+      'After importing LSFG DLL, generates intermediate frames for native streaming to improve smoothness. This feature increases GPU load and may be incompatible or unstable on some devices. Recommended for Snapdragon 8 Gen or newer devices; consider using the WFG frame generation engine on Dimensity or other devices.',
     FrameGenBackendTitle: 'Frame generation engine',
     FrameGenBackendDesc:
-      'LSFG is used by default. WFG Balanced and WFG Fast are fixed at 2× and do not require Lossless.dll.',
+      'LSFG is used by default. WFG Balanced and WFG Fast are fixed at 2× and do not require LSFG DLL.',
     FrameGenBackendLsfg: 'LSFG (default)',
     FrameGenBackendWfgBalance: 'WFG Balanced',
     FrameGenBackendWfgFast: 'WFG Fast',
@@ -510,14 +510,13 @@ export default {
     StreamInputFpsTitle: 'Frame generation input frame rate',
     StreamInputFpsDesc:
       'With smart frame generation enabled, Auto detects duplicated 30 FPS content in a 60 FPS stream. Select 30 or 60 FPS to override.',
-    LosslessDllImportTitle: 'Import Lossless.dll',
     LosslessDllImportDesc:
-      'Prepare a legally obtained file named Lossless.dll and import it once. It is stored in app-private storage and does not need to be imported again on each launch.',
+      'Import one file from your copy of Lossless Scaling. Use lsfg-vk.dll from the Steam lsfg-vk branch (build 24979361) or Lossless.dll from the default branch. The next stream uses the last file imported.',
     ImportLosslessDll: 'Import DLL',
-    LosslessDllImported: 'Lossless.dll is imported and LSFG frame interpolation is ready to use.',
-    LosslessDllNotImported: 'Lossless.dll has not been imported.',
-    LosslessDllImportSuccess: 'Lossless.dll imported successfully.',
-    LosslessDllImportFailed: 'Failed to import Lossless.dll',
+    LosslessDllImported: '{{file}} is imported and LSFG frame interpolation is ready to use.',
+    LosslessDllNotImported: 'LSFG DLL has not been imported.',
+    LosslessDllImportSuccess: 'LSFG DLL imported successfully.',
+    LosslessDllImportFailed: 'Failed to import LSFG DLL',
     LosslessDllImportUnavailable: 'DLL import is unavailable on this device.',
     fsr_sharpness_title: 'FSR sharpness',
     fsr_sharpness_desc: 'Adjust FSR sharpness',

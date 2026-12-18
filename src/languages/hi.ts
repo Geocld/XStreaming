@@ -433,10 +433,10 @@ export default {
     FSR_desc: 'FSR के साथ बेहतर स्पष्टता पाएं।',
     SmartFrameGenerationTitle: 'स्मार्ट फ्रेम जनरेशन',
     SmartFrameGenerationDesc:
-      'Lossless.dll आयात करने के बाद, स्मूथनेस बढ़ाने के लिए नेटिव स्ट्रीमिंग में बीच के फ्रेम बनाता है। इस सुविधा से GPU लोड बढ़ता है और कुछ डिवाइस पर यह असंगत या अस्थिर हो सकता है। Snapdragon 8 Gen या उससे बेहतर डिवाइस के लिए अनुशंसित; Dimensity या अन्य डिवाइस पर WFG फ़्रेम जनरेशन इंजन का उपयोग करने पर विचार करें।',
+      'LSFG DLL आयात करने के बाद, स्मूथनेस बढ़ाने के लिए नेटिव स्ट्रीमिंग में बीच के फ्रेम बनाता है। इस सुविधा से GPU लोड बढ़ता है और कुछ डिवाइस पर यह असंगत या अस्थिर हो सकता है। Snapdragon 8 Gen या उससे बेहतर डिवाइस के लिए अनुशंसित; Dimensity या अन्य डिवाइस पर WFG फ़्रेम जनरेशन इंजन का उपयोग करने पर विचार करें।',
     FrameGenBackendTitle: 'फ़्रेम जनरेशन इंजन',
     FrameGenBackendDesc:
-      'डिफ़ॉल्ट रूप से LSFG का उपयोग होता है। WFG संतुलित और WFG तेज़ निश्चित 2× आउटपुट का उपयोग करते हैं और उन्हें Lossless.dll की आवश्यकता नहीं होती।',
+      'डिफ़ॉल्ट रूप से LSFG का उपयोग होता है। WFG संतुलित और WFG तेज़ निश्चित 2× आउटपुट का उपयोग करते हैं और उन्हें LSFG DLL की आवश्यकता नहीं होती।',
     FrameGenBackendLsfg: 'LSFG (डिफ़ॉल्ट)',
     FrameGenBackendWfgBalance: 'WFG संतुलित',
     FrameGenBackendWfgFast: 'WFG तेज़',
@@ -452,14 +452,13 @@ export default {
     StreamInputFpsTitle: 'फ्रेम इंटरपोलेशन इनपुट फ्रेम दर',
     StreamInputFpsDesc:
       'स्मार्ट फ़्रेम जनरेशन चालू होने पर ऑटो मोड 60 FPS स्ट्रीम में दोहराए गए 30 FPS फ़्रेम पहचानता है। आप 30 या 60 FPS भी चुन सकते हैं।',
-    LosslessDllImportTitle: 'Lossless.dll आयात करें',
     LosslessDllImportDesc:
-      'कानूनी रूप से प्राप्त Lossless.dll फ़ाइल तैयार करके इसे एक बार आयात करें। यह ऐप के निजी स्टोरेज में सुरक्षित रहती है, इसलिए हर बार ऐप शुरू करने पर दोबारा आयात की आवश्यकता नहीं है।',
+      'Steam की lsfg-vk शाखा (बिल्ड 24979361) से lsfg-vk.dll या डिफ़ॉल्ट शाखा से Lossless.dll आयात करें। अगली स्ट्रीम में अंतिम आयातित फ़ाइल इस्तेमाल होगी।',
     ImportLosslessDll: 'DLL आयात करें',
-    LosslessDllImported: 'Lossless.dll आयात हो चुकी है और LSFG फ़्रेम इंटरपोलेशन उपयोग के लिए तैयार है।',
-    LosslessDllNotImported: 'Lossless.dll अभी आयात नहीं हुई है।',
-    LosslessDllImportSuccess: 'Lossless.dll सफलतापूर्वक आयात हुई।',
-    LosslessDllImportFailed: 'Lossless.dll आयात नहीं हो सकी',
+    LosslessDllImported: '{{file}} आयात हो चुकी है और LSFG फ़्रेम इंटरपोलेशन उपयोग के लिए तैयार है।',
+    LosslessDllNotImported: 'LSFG DLL अभी आयात नहीं हुई है।',
+    LosslessDllImportSuccess: 'LSFG DLL सफलतापूर्वक आयात हुई।',
+    LosslessDllImportFailed: 'LSFG DLL आयात नहीं हो सकी',
     LosslessDllImportUnavailable: 'इस डिवाइस पर DLL आयात उपलब्ध नहीं है।',
     fsr_sharpness_title: 'FSR तीक्ष्णता',
     fsr_sharpness_desc: 'स्पष्टता सेट करें।',

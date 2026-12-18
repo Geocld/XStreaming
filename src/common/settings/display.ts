@@ -51,7 +51,7 @@ const display = [
   {
     name: 'smart_frame_generation_dll',
     type: 'action',
-    title: t('LosslessDllImportTitle'),
+    title: t('ImportLosslessDll'),
     description: t('LosslessDllImportDesc'),
   },
   {

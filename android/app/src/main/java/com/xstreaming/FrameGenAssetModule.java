@@ -16,13 +16,15 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.UiThreadUtil;
 
+import com.xstreaming.framegen.LsfgAsset;
+import com.xstreaming.framegen.LsfgRuntime;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 
 public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
     private static final int IMPORT_REQUEST_CODE = 7312;
-    private static final String DLL_FILENAME = "Lossless.dll";
 
     private final ReactApplicationContext reactContext;
     private Promise importPromise;
@@ -65,8 +67,14 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void isLosslessDllImported(Promise promise) {
-        File dll = getDllFile();
+        File dll = LsfgRuntime.asset(reactContext);
         promise.resolve(dll.isFile() && dll.length() > 0);
+    }
+
+    @ReactMethod
+    public void getImportedDllName(Promise promise) {
+        File dll = LsfgRuntime.asset(reactContext);
+        promise.resolve(dll.isFile() && dll.length() > 0 ? dll.getName() : "");
     }
 
     @ReactMethod
@@ -93,18 +101,17 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
     }
 
     private void importDll(Uri uri, Promise promise) {
-        File destination = getDllFile();
-        File temporary = new File(destination.getParentFile(), DLL_FILENAME + ".importing");
+        File temporary = null;
         try {
-            String displayName = getDisplayName(uri);
-            if (!DLL_FILENAME.equalsIgnoreCase(displayName)) {
-                throw new IllegalArgumentException("Selected file must be named " + DLL_FILENAME);
-            }
+            String name = LsfgAsset.canonicalName(getDisplayName(uri));
+            boolean direct = LsfgAsset.VULKAN.equals(name);
+            File destination = LsfgRuntime.asset(reactContext, name);
             File parent = destination.getParentFile();
             if (!parent.isDirectory() && !parent.mkdirs()) {
                 throw new IllegalStateException("Unable to create private frame generation directory");
             }
 
+            temporary = File.createTempFile(name, ".importing", parent);
             try (InputStream input = reactContext.getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) {
@@ -120,30 +127,21 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
             if (temporary.length() == 0) {
                 throw new IllegalArgumentException("Selected DLL is empty");
             }
-            File backup = new File(destination.getParentFile(), DLL_FILENAME + ".previous");
-            if (backup.exists() && !backup.delete()) {
-                throw new IllegalStateException("Unable to clean previous DLL backup");
+            if (!LsfgAsset.matchesLayout(name, LsfgRuntime.sha256(temporary))) {
+                throw new IllegalArgumentException(direct
+                        ? "Unsupported lsfg-vk.dll (expected Steam build 24979361)"
+                        : "Keep the original filename lsfg-vk.dll");
             }
-            boolean hadDestination = destination.exists();
-            if (hadDestination && !destination.renameTo(backup)) {
-                throw new IllegalStateException("Unable to stage existing DLL");
-            }
-            if (!temporary.renameTo(destination)) {
-                if (hadDestination) {
-                    //noinspection ResultOfMethodCallIgnored
-                    backup.renameTo(destination);
-                }
-                throw new IllegalStateException("Unable to store imported DLL");
-            }
-            if (backup.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                backup.delete();
-            }
-            clearShaderCache();
+            // Atomic replacement within the private directory. A failed import
+            // leaves the installed file and its cache intact.
+            android.system.Os.rename(temporary.getPath(), destination.getPath());
+            if (!direct) clearShaderCache();
+            reactContext.getSharedPreferences("lsfg", 0).edit()
+                    .putBoolean("useVulkanDll", direct).apply();
             UiThreadUtil.runOnUiThread(() -> promise.resolve(true));
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
-            temporary.delete();
+            if (temporary != null) temporary.delete();
             UiThreadUtil.runOnUiThread(() ->
                     promise.reject("DLL_IMPORT_FAILED", e.getMessage(), e));
         }
@@ -165,13 +163,6 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
             }
         }
         return null;
-    }
-
-    private File getDllFile() {
-        return new File(
-                new File(reactContext.getFilesDir(), "framegen"),
-                DLL_FILENAME
-        );
     }
 
     private void clearShaderCache() {

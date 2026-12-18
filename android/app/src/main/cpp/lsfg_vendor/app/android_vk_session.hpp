@@ -122,7 +122,7 @@ bool waitCommandRing(VulkanSession &vk, VkFence fence);
 // Returns kOk on success; sets `out` fields. On failure returns one of the
 // kSession* error codes and leaves `out` partially-populated — call
 // destroy_session() to clean up.
-int create_session(VulkanSession &out);
+int create_session(VulkanSession &out, bool vulkanDll = false, bool fp16 = false);
 
 // Tears down everything in the session. Safe to call on a partially-initialized
 // session (it will skip null handles).

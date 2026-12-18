@@ -1,4 +1,5 @@
 #include "lsfg_render_loop.hpp"
+#include "vulkan_dll.hpp"
 #include "frame_continuity.hpp"
 #include "android_vk_session.hpp"
 #include "android_vk_probe.hpp"
@@ -62,6 +63,7 @@ struct State {
     std::mutex mu;
     bool initialized = false;
     bool performanceMode = false;
+    std::unique_ptr<VulkanDll> adapter;
     bool framegenInitOk = false;  // tracks whether LSFG_3_1::initialize succeeded
     bool framegenFp16 = false;    // load IDs 304..351 (FP16 SPIR-V) instead of 255..302 (DXBC->SPIR-V)
     bool hdr = false;
@@ -1455,7 +1457,7 @@ bool initFramegen(const char *cacheDir) {
     }
 }
 
-bool createFramegenContext() {
+bool createFramegenContext(const RenderLoopConfig &cfg) {
     // Pass AHardwareBuffer pointers to framegen's Android variant. Framegen
     // imports them in its own VkDevice and shares pixel storage with us via
     // the AHB itself — we keep ownership and refcount on the Android side.
@@ -1471,6 +1473,16 @@ bool createFramegenContext() {
             return false;
         }
         outAhbs.push_back(o.ahb);
+    }
+
+    if (cfg.vulkanDll != nullptr) {
+        if (g.hdr) return false;
+        auto adapter = std::make_unique<VulkanDll>(g.vk);
+        if (!adapter->init(cfg.vulkanDll, g.inSlot, g.outputs, g.flowScale,
+                           g.framegenFp16, g.performanceMode)) return false;
+        g.adapter = std::move(adapter);
+        g.framegenCtxId = 1; // one Vulkan DLL context per render loop
+        return true;
     }
 
     try {
@@ -2202,7 +2214,12 @@ void workerThread() {
             // Each submitted pass has its own host-visible completion fence.
             std::vector<int> outSems;  // empty
             try {
-                if (g.performanceMode)
+                if (g.adapter) {
+                    if (!g.adapter->submit(newSlot, midpointOnly)) {
+                        g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                } else if (g.performanceMode)
                     LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
                 else
                     LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
@@ -2228,18 +2245,21 @@ void workerThread() {
             // still pending on framegen's queue).
             const auto tPresentDone = State::Clock::now();
             // The LSFG device releases each output AHB in its own submission.
-            // Its last submission also releases both inputs. Never copy the next
-            // input until that fence signals, even for a suppressed pair.
+            // Wait for the last output before reusing inputs, even for suppressed pairs.
             auto waitOutput = [](size_t index) {
                 try {
-                    if (g.performanceMode
+                    if (g.adapter) {
+                        if (g.adapter->wait(index)) return true;
+                    } else if (g.performanceMode
                             ? LSFG_3_1P::waitOutput(g.framegenCtxId, index)
                             : LSFG_3_1::waitOutput(g.framegenCtxId, index)) return true;
                 } catch (const std::exception& e) {
                     LOGE("LSFG output fence %zu failed: %s", index, e.what());
                 }
-                if (g.performanceMode) LSFG_3_1P::waitIdle();
-                else LSFG_3_1::waitIdle();
+                if (!g.adapter) {
+                    if (g.performanceMode) LSFG_3_1P::waitIdle();
+                    else LSFG_3_1::waitIdle();
+                }
                 g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                 return false;
             };
@@ -2567,7 +2587,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     // bad submit, even on a healthy new device.
     g.framegenAutoDisabled.store(false, std::memory_order_relaxed);
 
-    int rc = create_session(g.vk);
+    int rc = create_session(g.vk, cfg.vulkanDll != nullptr, cfg.framegenFp16);
     if (rc != kOk) {
         LOGE("create_session failed rc=%d", rc);
         if (g.copyFence != VK_NULL_HANDLE && g.vk.device != VK_NULL_HANDLE) {
@@ -2610,11 +2630,12 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }
+        if (cfg.vulkanDll != nullptr) initInSlotImageLayout(g.outputs[i].image);
     }
 
-    g.framegenInitOk = initFramegen(cacheDir);
-    if (g.framegenInitOk) {
-        if (!createFramegenContext()) {
+    g.framegenInitOk = cfg.vulkanDll == nullptr && initFramegen(cacheDir);
+    if (cfg.vulkanDll != nullptr || g.framegenInitOk) {
+        if (!createFramegenContext(cfg)) {
             LOGE("createFramegenContext failed — running in capture-only mode (counter will stay at 0)");
             g.framegenCtxId = -1;
         }
@@ -2785,7 +2806,9 @@ void shutdownRenderLoop() {
 
         if (g.framegenCtxId >= 0) {
             try {
-                if (g.performanceMode) LSFG_3_1P::deleteContext(g.framegenCtxId);
+                if (g.adapter) {
+                    g.adapter.reset();
+                } else if (g.performanceMode) LSFG_3_1P::deleteContext(g.framegenCtxId);
                 else                   LSFG_3_1::deleteContext(g.framegenCtxId);
             } catch (...) {}
             g.framegenCtxId = -1;
