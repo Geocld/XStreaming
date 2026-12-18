@@ -56,6 +56,7 @@ import RTCFsrView from '../components/RTCFsrView';
 import RTCFrameGenView from '../components/RTCFrameGenView';
 import RTCWfgView from '../components/RTCWfgView';
 import {
+  DEFAULT_FRAME_GEN_MULTIPLIER,
   isWfgBackend,
   normalizeFrameGenBackend,
 } from '../common/frameGenBackend';
@@ -311,6 +312,8 @@ export function NativeStreamScreenBase({
     React.useState(0);
   const [performance, setPerformance] = React.useState<any>({});
   const [showPerformance, setShowPerformance] = React.useState(false);
+  // Session only. Unthrottled presentation can increase power draw.
+  const [lsfgVsync, setLsfgVsync] = React.useState(true);
   const [messageSending, setMessageSending] = React.useState(false);
   const [showGamepadEditor, setShowGamepadEditor] = React.useState(false);
   const [editorProfile, setEditorProfile] = React.useState('');
@@ -3785,6 +3788,13 @@ export function NativeStreamScreenBase({
           )}`,
           active: settings.framegen_quality > 0,
         });
+        items.push({
+          id: 'toggleLsfgVsync',
+          title: `LSFG · ${t('FrameGenVsync')}: ${t(
+            lsfgVsync ? 'Enable' : 'Disable',
+          )}`,
+          active: lsfgVsync,
+        });
       }
       items.push({
         id: 'toggleVirtualGamepad',
@@ -3871,6 +3881,10 @@ export function NativeStreamScreenBase({
     switch (result.id) {
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
+        break;
+      case 'toggleLsfgVsync':
+        setLsfgVsync(enabled => !enabled);
+        setTimeout(() => openOptionsModalRef.current?.(), 80);
         break;
       case 'toggleFrameQuality': {
         const current = getSettings();
@@ -4082,6 +4096,7 @@ export function NativeStreamScreenBase({
     settings.stream_fps,
     settings.framegen_multiplier,
     settings.framegen_quality,
+    lsfgVsync,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4228,7 +4243,10 @@ export function NativeStreamScreenBase({
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
-            framegenMultiplier={settings.framegen_multiplier ?? 0}
+            framegenMultiplier={
+              settings.framegen_multiplier ?? DEFAULT_FRAME_GEN_MULTIPLIER
+            }
+            asyncPresentation={!lsfgVsync}
             framegenQuality={
               settings.framegen_quality ?? DEFAULT_FRAME_GEN_QUALITY
             }

@@ -1,6 +1,7 @@
 import { DEFAULT_FRAME_GEN_QUALITY } from '../common/frameGenQuality';
 import {
   DEFAULT_FRAME_GEN_BACKEND,
+  DEFAULT_FRAME_GEN_MULTIPLIER,
   FrameGenBackend,
   normalizeFrameGenBackend,
 } from '../common/frameGenBackend';
@@ -206,7 +207,7 @@ const defaultSettings: Settings = {
   fsr: false,
   smart_frame_generation: false,
   framegen_backend: DEFAULT_FRAME_GEN_BACKEND,
-  framegen_multiplier: 0,
+  framegen_multiplier: DEFAULT_FRAME_GEN_MULTIPLIER,
   framegen_quality: DEFAULT_FRAME_GEN_QUALITY,
   stream_fps: 0,
   coop: false,

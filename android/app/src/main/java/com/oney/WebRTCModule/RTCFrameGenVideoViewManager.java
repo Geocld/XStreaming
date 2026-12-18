@@ -3,6 +3,8 @@ package com.oney.WebRTCModule;
 import com.facebook.react.uimanager.SimpleViewManager;
 import com.facebook.react.uimanager.ThemedReactContext;
 import com.facebook.react.uimanager.annotations.ReactProp;
+import com.xstreaming.framegen.FrameGenQuality;
+import com.xstreaming.framegen.FrameMultiplier;
 
 public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVideoView> {
     private static final String REACT_CLASS = "RTCFrameGenVideoView";
@@ -57,7 +59,7 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setLogVerbose(enabled);
     }
 
-    @ReactProp(name = "framegenFp16", defaultBoolean = false)
+    @ReactProp(name = "framegenFp16", defaultBoolean = FrameGenQuality.DEFAULT_FP16)
     public void setFramegenFp16(RTCFrameGenVideoView view, boolean enabled) {
         view.setFramegenFp16(enabled);
     }
@@ -67,7 +69,12 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setFramegenQuality(quality);
     }
 
-    @ReactProp(name = "framegenMultiplier", defaultInt = 0)
+    @ReactProp(name = "asyncPresentation", defaultBoolean = false)
+    public void setAsyncPresentation(RTCFrameGenVideoView view, boolean enabled) {
+        view.setAsyncPresentation(enabled);
+    }
+
+    @ReactProp(name = "framegenMultiplier", defaultInt = FrameMultiplier.DEFAULT_MULTIPLIER)
     public void setFramegenMultiplier(RTCFrameGenVideoView view, int multiplier) {
         view.setFramegenMultiplier(multiplier);
     }

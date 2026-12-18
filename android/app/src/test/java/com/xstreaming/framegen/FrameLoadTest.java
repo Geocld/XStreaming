@@ -17,11 +17,12 @@ public class FrameLoadTest {
         assertEquals(90f, load.refresh(90f), 0);
     }
 
-    @Test public void displayLimitsDoNotEraseManualPreference() {
-        assertEquals(2, load.select(3, 30, 60));
-        assertEquals(3, load.select(3, 30, 120));
-        assertEquals(2, load.select(3, 60, 120));
-        assertEquals(1, load.select(3, 60, 60));
+    @Test public void onlyAutoTracksFilteredDisplayChanges() {
+        assertEquals(4, load.select(0, 30, load.refresh(120)));
+        for (int i = 0; i < 5; i++) assertEquals(4, load.select(0, 30, load.refresh(60)));
+        assertEquals(2, load.select(0, 30, load.refresh(60)));
+        assertEquals(3, load.select(3, 30, load.refresh(60)));
+        assertEquals(4, load.select(4, 30, load.refresh(60)));
     }
 
     @Test public void tolerateSpikesAndWaitForSustainedHeadroom() {

@@ -165,7 +165,16 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
         }
     }
 
+    private volatile boolean asyncPresentation;
+
+    public void setAsyncPresentation(boolean enabled) {
+        asyncPresentation = enabled;
+        requestRender();
+    }
+
     private final class VideoRenderer implements Renderer {
+        private boolean lastAsyncRequest;
+        private boolean surfaceChanged;
 
         private final AtomicBoolean frameAvailable = new AtomicBoolean(false);
         private final AtomicBoolean pendingBufferSizeUpdate = new AtomicBoolean(false);
@@ -221,6 +230,8 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
 
         @Override
         public void onSurfaceChanged(GL10 gl, int width, int height) {
+            // A recreated EGL surface starts at interval 1 even when the context survives.
+            surfaceChanged = true;
             GLES20.glViewport(0, 0, width, height);
             surfaceWidth = width;
             surfaceHeight = height;
@@ -228,6 +239,18 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
 
         @Override
         public void onDrawFrame(GL10 gl) {
+            // The EGL window is current here, unlike in UI-thread prop setters.
+            boolean async = asyncPresentation;
+            if (lastAsyncRequest != async || (surfaceChanged && async)) {
+                int interval = async ? 0 : 1;
+                if (EGL14.eglSwapInterval(EGL14.eglGetCurrentDisplay(), interval)) {
+                    Log.i(TAG, "LSFG EGL swap interval=" + interval);
+                } else {
+                    Log.w(TAG, "LSFG EGL swap interval rejected: " + EGL14.eglGetError());
+                }
+                lastAsyncRequest = async;
+            }
+            surfaceChanged = false;
             if (!initialized) {
                 initializeProcessor(gl);
             }

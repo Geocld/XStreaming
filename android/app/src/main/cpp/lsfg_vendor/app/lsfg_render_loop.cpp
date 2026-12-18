@@ -200,6 +200,7 @@ struct State {
         size_t outputCount = 0;
         bool suppressGeneratedFrames = false;
         int newSlot = 0;
+        int64_t nominalNs = 0;
         Clock::duration captureInterval{};
         Clock::time_point queuedAt{};
     };
@@ -268,9 +269,8 @@ struct State {
     std::atomic<int64_t> shizukuFrameTimeNs{0};
     std::atomic<int64_t> shizukuPacingJitterNs{0};
 
-    // Display vsync period in ns (0 = unknown, falls back to plain sleep_until).
-    // Set from Kotlin via setVsyncPeriodNs() once the overlay surface reports
-    // its refresh rate (OverlayManager.requestedRefreshRateHz).
+    // Auto uses the display period. Zero (manual or unknown) posts all
+    // timely predictions at media cadence, leaving selection to SurfaceTexture.
     std::atomic<int64_t> vsyncPeriodNs{0};
 
     // User-tunable pacing parameters. Read on every pacing iteration so changes
@@ -1884,7 +1884,10 @@ void blitThreadFunc() {
             using ns = std::chrono::nanoseconds;
             const auto interval = std::chrono::duration_cast<ns>(job.captureInterval).count();
             const auto realDeadline = job.queuedAt + job.captureInterval;
-            const auto step = job.captureInterval / static_cast<int64_t>(job.outputCount + 1);
+            const int factor = static_cast<int>(job.outputCount) + 1;
+            const int slots = displaySlots(factor, job.nominalNs, g.vsyncPeriodNs.load(std::memory_order_relaxed));
+            const auto step = job.captureInterval / slots;
+            int nextSlot = 1;
             for (size_t i = 0; i < job.outputCount; ++i) {
                 // The worker publishes the job after fence 0. Later passes
                 // may still be writing. Even on shutdown drain the last
@@ -1894,9 +1897,12 @@ void blitThreadFunc() {
                     g.blitCv.wait(lock, [i] { return g.readyOutputs > i || g.outputFailed; });
                     if (g.outputFailed) break;
                 }
+                // Wait for every fence even when skipping that prediction.
+                if (nextSlot >= slots || predictionFor(nextSlot, slots, factor) != static_cast<int>(i + 1)) continue;
                 const auto now = State::Clock::now();
                 const auto elapsed = std::chrono::duration_cast<ns>(now - job.queuedAt).count();
-                if (expiredSlot(elapsed, interval, i, job.outputCount)
+                const int slot = nextSlot++;
+                if (expiredSlot(elapsed, interval, slot - 1, slots - 1)
                         || g.stopRequested.load(std::memory_order_acquire)) {
                     g.expiredFrames.fetch_add(1, std::memory_order_relaxed);
                     continue;
@@ -2357,6 +2363,7 @@ void workerThread() {
                     .outputCount = outputCount,
                     .suppressGeneratedFrames = suppressGeneratedFrames,
                     .newSlot = newSlot,
+                    .nominalNs = interval,
                     .captureInterval = captureInterval,
                     .queuedAt = pendingFrame.queuedAt,
                 };
@@ -2405,7 +2412,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2417,7 +2424,9 @@ void workerThread() {
                      avgLatencyMs,
                      factor, count,
                      static_cast<unsigned long long>(g.expiredFrames.load(std::memory_order_relaxed)),
-                     static_cast<unsigned long long>(gapCount));
+                     static_cast<unsigned long long>(gapCount),
+                     static_cast<unsigned long long>(g.postedFrames.load(std::memory_order_relaxed)),
+                     static_cast<long long>(g.vsyncPeriodNs.load(std::memory_order_relaxed)));
                 // Publish the closed window so the benchmark JNI getter can
                 // surface segment averages without scraping logcat.
                 g.profileSnapshotCopyNs.store(prof.copyNs, std::memory_order_relaxed);

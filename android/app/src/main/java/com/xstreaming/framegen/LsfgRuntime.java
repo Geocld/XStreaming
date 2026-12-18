@@ -111,6 +111,12 @@ public final class LsfgRuntime {
         return new PrepareResult(false, "probeShaders rc=" + probeCode);
     }
 
+    // Called on the LSFG worker after ensureReady has populated the shader cache.
+    public static boolean supportsFp16(Context context) {
+        return NativeBridge.isFramegenFp16Supported(
+                new File(context.getFilesDir(), "spirv").getAbsolutePath());
+    }
+
     public static int initContext(
             Context context,
             int width,

@@ -13,6 +13,9 @@ public enum FrameGenQuality {
         this.performanceMode = performanceMode;
     }
 
+    // Precision is independent of the shader family and optical flow scale.
+    public static final boolean DEFAULT_FP16 = true;
+
     public static FrameGenQuality fromSetting(int value) {
         if (value == 0) return PERFORMANCE;
         if (value == 2) return QUALITY;
