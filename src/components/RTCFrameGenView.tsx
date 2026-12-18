@@ -18,7 +18,6 @@ type Props = ViewProps & {
   logVerbose?: boolean;
   framegenFp16?: boolean;
   framegenMultiplier?: number;
-  asyncPresentation?: boolean;
   framegenQuality?: number;
   videoFps?: number;
   bypass?: boolean;

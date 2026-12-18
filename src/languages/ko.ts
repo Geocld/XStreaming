@@ -425,7 +425,6 @@ export default {
     FrameGenBackendLsfg: 'LSFG (기본값)',
     FrameGenBackendWfgBalance: 'WFG 균형',
     FrameGenBackendWfgFast: 'WFG 빠름',
-    FrameGenVsync: '수직 동기화 (실험적)',
     FrameGenQualityTitle: '프레임 생성 품질',
     FrameGenPerformance: '성능',
     FrameGenBalanced: '균형',

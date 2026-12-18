@@ -59,7 +59,9 @@ The outstanding open-source project [LunarNX](https://github.com/thinkzhou/Lunar
 <img src="https://github.com/Geocld/XStreaming/blob/main/images/home.png" width="400" /> <img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/xcloud.png" width="400" /><img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/settings1.png" width="400" />
 
 ## About Frame Generation
-`XStreaming` frame generation is based on [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android). You need to import a genuine `Lossless.dll` to use the full frame generation functionality. This project will not provide the `Lossless.dll` file. Please support genuine LSFG and obtain a genuine `Lossless.dll`.
+LSFG for native streaming is based on [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android). Copy `Lossless.dll` from your own Steam installation of Lossless Scaling on the default branch to your Android device. Import it once under **Settings → Display → Import Lossless.dll**, select LSFG and enable **Smart frame generation**. XStreaming does not distribute DLLs. The public build cannot use `lsfg-vk.dll` from the `lsfg-vk` branch, even if you rename it.
+
+Frame generation is off by default. On first use, LSFG detects the input frame rate automatically and defaults to 2×. For example, 30 FPS input targets 60 FPS. Display refresh rate, thermal limits and device load can affect the actual frame rate. WFG does not require a DLL.
 
 ## Compatibility
 

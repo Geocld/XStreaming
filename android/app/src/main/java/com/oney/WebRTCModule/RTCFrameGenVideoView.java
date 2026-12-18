@@ -478,10 +478,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         }
     }
 
-    public void setAsyncPresentation(boolean enabled) {
-        outputDisplayView.setAsyncPresentation(enabled);
-    }
-
     public void setFramegenMultiplier(int multiplier) {
         if (requestedMultiplier == multiplier) return;
         frameLoad.reset();

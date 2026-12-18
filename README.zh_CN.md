@@ -60,7 +60,9 @@ XStreaming是一款开源的Xbox/云游戏串流移动端客户端，借鉴了[G
 XStreaming v2新增了双渲染内核机制，已兼容webview低于91的设备，如果串流界面出现白屏或无响应的情况，请在`设置 - 渲染引擎 - 选择Native`，即可用安卓原生渲染引擎播放视频流。
 
 ## 关于帧生成
-`XStreaming`帧生成基于[LSFG-Android](https://github.com/FrankBarretta/LSFG-Android)，需要使用正版`Lossless.dll`导入后方可使用完整的帧生成功能，本项目不会提供`Lossless.dll`文件，请支持正版LSFG并获取正版`Lossless.dll`。
+原生串流的 LSFG 插帧基于 [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android)。请从自己购买的 Steam 版 Lossless Scaling 默认分支复制 `Lossless.dll` 到安卓设备，在「设置 → 显示 → 导入 Lossless.dll」中导入一次，再选择 LSFG 并开启智能插帧。应用不分发 DLL，当前公开版本不支持 `lsfg-vk` 分支的 `lsfg-vk.dll`，改名也无法使用。
+
+智能插帧默认关闭。首次开启后默认使用 2×，输入帧率自动识别。例如，识别到 30 FPS 时目标为 60 FPS。实际显示帧率受设备刷新率、温控和负载影响。WFG 无需导入 DLL。
 
 ## 本地开发
 

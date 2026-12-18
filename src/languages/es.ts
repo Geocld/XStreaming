@@ -390,7 +390,6 @@ export default {
     FrameGenBackendLsfg: 'LSFG (predeterminado)',
     FrameGenBackendWfgBalance: 'WFG Equilibrado',
     FrameGenBackendWfgFast: 'WFG Rápido',
-    FrameGenVsync: 'VSync (experimental)',
     FrameGenQualityTitle: 'Calidad de generación',
     FrameGenPerformance: 'Rendimiento',
     FrameGenBalanced: 'Equilibrado',

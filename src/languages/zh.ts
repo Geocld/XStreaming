@@ -478,7 +478,6 @@ export default {
     FrameGenBackendLsfg: 'LSFG（默认）',
     FrameGenBackendWfgBalance: 'WFG 均衡',
     FrameGenBackendWfgFast: 'WFG 性能',
-    FrameGenVsync: '垂直同步（实验）',
     FrameGenQualityTitle: '插帧质量',
     FrameGenPerformance: '性能',
     FrameGenBalanced: '均衡',

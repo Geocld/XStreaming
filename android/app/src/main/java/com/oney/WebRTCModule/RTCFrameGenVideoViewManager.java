@@ -69,11 +69,6 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setFramegenQuality(quality);
     }
 
-    @ReactProp(name = "asyncPresentation", defaultBoolean = false)
-    public void setAsyncPresentation(RTCFrameGenVideoView view, boolean enabled) {
-        view.setAsyncPresentation(enabled);
-    }
-
     @ReactProp(name = "framegenMultiplier", defaultInt = FrameMultiplier.DEFAULT_MULTIPLIER)
     public void setFramegenMultiplier(RTCFrameGenVideoView view, int multiplier) {
         view.setFramegenMultiplier(multiplier);

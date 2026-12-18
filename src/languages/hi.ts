@@ -440,7 +440,6 @@ export default {
     FrameGenBackendLsfg: 'LSFG (डिफ़ॉल्ट)',
     FrameGenBackendWfgBalance: 'WFG संतुलित',
     FrameGenBackendWfgFast: 'WFG तेज़',
-    FrameGenVsync: 'VSync (प्रायोगिक)',
     FrameGenQualityTitle: 'फ़्रेम जनरेशन की गुणवत्ता',
     FrameGenPerformance: 'प्रदर्शन',
     FrameGenBalanced: 'संतुलित',
