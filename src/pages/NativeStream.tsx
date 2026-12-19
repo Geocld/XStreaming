@@ -2151,7 +2151,9 @@ export function NativeStreamScreenBase({
     if (streamApi && webrtcClient !== undefined) {
       activeWebrtcClientRef.current = webrtcClient;
       reconnectPendingRef.current = false;
-      webrtcClient.init();
+      webrtcClient.init(
+        route.params?.streamType === 'cloud' ? undefined : _settings.resolution,
+      );
 
       remoteStream.current = new MediaStream(undefined);
 

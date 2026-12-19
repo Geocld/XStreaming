@@ -117,7 +117,10 @@ class webRTCClient {
     this._resetVideoTrackState();
   }
 
-  init() {
+  homeResolution?: number;
+
+  init(homeResolution?: number) {
+    this.homeResolution = homeResolution;
     const settings = getSettings();
     this._resetVideoTrackState();
 
