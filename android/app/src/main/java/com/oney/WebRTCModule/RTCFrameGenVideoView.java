@@ -263,10 +263,20 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (videoWidth > 0 && videoHeight > 0) {
             outputDisplayView.setFrameInputSize(videoWidth, videoHeight);
             applyOutputSurfaceBufferSize(videoWidth, videoHeight);
-            if (framegenActive) {
-                bindNativeOutputSurface();
-            }
-            maybeStartFramegen(videoWidth, videoHeight);
+            // Remote Play may deliver a few frames at the console's default
+            // resolution before applying the requested stream size.
+            mainHandler.post(() -> {
+                if (!ViewCompat.isAttachedToWindow(this)) return;
+                synchronized (layoutSyncRoot) {
+                    if (frameWidth != videoWidth || frameHeight != videoHeight) return;
+                }
+                if (framegenActive && inputReader != null
+                        && (inputReader.getWidth() != videoWidth || inputReader.getHeight() != videoHeight)) {
+                    teardownLsfg();
+                }
+                if (framegenActive) bindNativeOutputSurface();
+                maybeStartFramegen(videoWidth, videoHeight);
+            });
         }
         if (changed) {
             post(requestLayoutRunnable);
@@ -871,9 +881,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
             mainHandler.post(() -> {
                 if (generation != session) return;
                 bootstrapInProgress = false;
-                if (quality != requestedQuality) {
+                // The decoder can resize while the Vulkan worker initializes.
+                int latestWidth;
+                int latestHeight;
+                synchronized (layoutSyncRoot) {
+                    latestWidth = frameWidth;
+                    latestHeight = frameHeight;
+                }
+                if (quality != requestedQuality || (latestWidth > 0 && latestHeight > 0
+                        && (latestWidth != renderWidth || latestHeight != renderHeight))) {
                     teardownLsfg();
-                    maybeStartFramegen(width, height);
+                    maybeStartFramegen(latestWidth, latestHeight);
                     return;
                 }
                 if (!finalEnableLsfg) {
