@@ -443,6 +443,7 @@ export default {
     FrameGenBackendLsfg: 'LSFG（預設）',
     FrameGenBackendWfgBalance: 'WFG 平衡',
     FrameGenBackendWfgFast: 'WFG 效能',
+    FrameFlowEdgeGuard: '邊緣保護',
     FrameGenQualityTitle: '插幀品質',
     FrameGenPerformance: '效能',
     FrameGenBalanced: '平衡',

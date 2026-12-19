@@ -3750,6 +3750,19 @@ export function NativeStreamScreenBase({
           )}`,
           active: settings.framegen_quality > 0,
         });
+        if (
+          FrameGenAssetModule?.frameFlowAvailable &&
+          (await FrameGenAssetModule.getImportedDllName().catch(() => '')) ===
+            'lsfg-vk.dll'
+        ) {
+          items.push({
+            id: 'toggleFrameFlowGuard',
+            title: `FrameFlow · ${t('FrameFlowEdgeGuard')}: ${t(
+              settings.frameflow_guard ? 'Enable' : 'Disable',
+            )}`,
+            active: !!settings.frameflow_guard,
+          });
+        }
       }
       items.push({
         id: 'toggleVirtualGamepad',
@@ -3837,6 +3850,13 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'toggleFrameFlowGuard': {
+        const current = getSettings();
+        const next = {...current, frameflow_guard: !current.frameflow_guard};
+        saveSettings(next);
+        setSettings(next);
+        break;
+      }
       case 'toggleFrameQuality': {
         const current = getSettings();
         const nextSettings = {
@@ -4047,6 +4067,7 @@ export function NativeStreamScreenBase({
     settings.stream_fps,
     settings.framegen_multiplier,
     settings.framegen_quality,
+    settings.frameflow_guard,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4196,6 +4217,7 @@ export function NativeStreamScreenBase({
             framegenMultiplier={
               settings.framegen_multiplier ?? DEFAULT_FRAME_GEN_MULTIPLIER
             }
+            frameflowGuard={!!settings.frameflow_guard}
             framegenQuality={
               settings.framegen_quality ?? DEFAULT_FRAME_GEN_QUALITY
             }

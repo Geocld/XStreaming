@@ -429,6 +429,7 @@ export default {
     FrameGenBackendLsfg: 'LSFG（既定）',
     FrameGenBackendWfgBalance: 'WFG バランス',
     FrameGenBackendWfgFast: 'WFG 高速',
+    FrameFlowEdgeGuard: '輪郭保護',
     FrameGenQualityTitle: 'フレーム生成品質',
     FrameGenPerformance: 'パフォーマンス',
     FrameGenBalanced: 'バランス',

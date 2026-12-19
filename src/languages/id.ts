@@ -502,6 +502,7 @@ export default {
     FrameGenBackendLsfg: 'LSFG (bawaan)',
     FrameGenBackendWfgBalance: 'WFG Seimbang',
     FrameGenBackendWfgFast: 'WFG Cepat',
+    FrameFlowEdgeGuard: 'Perlindungan tepi',
     FrameGenQualityTitle: 'Kualitas pembuatan frame',
     FrameGenPerformance: 'Performa',
     FrameGenBalanced: 'Seimbang',

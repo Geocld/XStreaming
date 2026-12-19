@@ -17,6 +17,7 @@ type Props = ViewProps & {
   fsrSharpness?: number;
   logVerbose?: boolean;
   framegenFp16?: boolean;
+  frameflowGuard?: boolean;
   framegenMultiplier?: number;
   framegenQuality?: number;
   videoFps?: number;

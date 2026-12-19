@@ -2,6 +2,32 @@
 
 using lsfg_android::FrameTiming;
 constexpr int64_t game = 1'000'000'000 / 30;
+using lsfg_android::timelyFactor;
+static_assert(timelyFactor(3, game, game / 3 - 1) == 3);
+static_assert(timelyFactor(3, game, game / 3) == 2);
+static_assert(timelyFactor(4, game, game / 4) == 2);
+static_assert(timelyFactor(2, game, game - 1) == 2);
+static_assert(timelyFactor(3, game, game) == 1);
+static_assert(timelyFactor(2, game, game + 1) == 1);
+static_assert(timelyFactor(3, game, 0) == 3);
+static_assert(timelyFactor(3, 0, 5) == 3);
+static_assert(timelyFactor(1, game, 0) == 1);
+
+constexpr bool recoversAfterMisses() {
+    lsfg_android::PresentationBudget budget{50};
+    if (budget.select(3, game, 0, 52) != 3) return false;
+    if (budget.select(3, game, 0, 54) != 2) return false;
+    if (budget.select(3, game, game, 54) != 1) return false;
+    for (int i = 0; i < 14; ++i)
+        if (budget.select(3, game, 0, 54) != 2) return false;
+    if (budget.select(3, game, 0, 54) != 3) return false;
+    if (budget.select(3, game, 0, 56) != 3) return false;
+    if (budget.select(3, game, 0, 58) != 2) return false;
+    if (budget.holdNs != 1'000'000'000 - game) return false;
+    for (int i = 0; i < 50; ++i) budget.select(3, game, 0, 58);
+    return budget.select(3, game, 0, 0) == 3 && budget.retryNs == 500'000'000;
+}
+static_assert(recoversAfterMisses());
 constexpr int64_t menu = 16'666'667;
 constexpr FrameTiming first{100'000'000, game, 1};
 static_assert(!first.follows({}));

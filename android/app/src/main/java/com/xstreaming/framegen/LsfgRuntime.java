@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Build;
 
 import com.lsfg.android.session.NativeBridge;
+import com.xstreaming.BuildConfig;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -33,7 +34,7 @@ public final class LsfgRuntime {
     private static final float STREAM_EMA_ALPHA = 0.2f;
     private static final float STREAM_OUTLIER_RATIO = 3.0f;
     private static final float STREAM_VSYNC_SLACK_MS = 1.5f;
-    private static final int STREAM_QUEUE_DEPTH = 2;
+    public static final int STREAM_QUEUE_DEPTH = 2;
 
     private LsfgRuntime() {
     }
@@ -143,7 +144,8 @@ public final class LsfgRuntime {
             boolean hdr,
             boolean framegenFp16,
             int multiplier,
-            FrameGenQuality quality
+            FrameGenQuality quality,
+            boolean edgeGuard
     ) {
         Context appContext = context.getApplicationContext();
         FrameGenLog.init(appContext);
@@ -155,6 +157,8 @@ public final class LsfgRuntime {
         }
 
         boolean useGpuPostProcess = false;
+        boolean frameFlow = direct && BuildConfig.FRAMEFLOW_AVAILABLE;
+        if (BuildConfig.FRAMEFLOW_AVAILABLE) NativeBridge.setFrameFlowGuard(frameFlow && edgeGuard);
         int rc = NativeBridge.initContext(
                 cacheDir.getAbsolutePath(),
                 width,
@@ -191,7 +195,10 @@ public final class LsfgRuntime {
                 STREAM_QUEUE_DEPTH,
                 direct ? asset(appContext, LsfgAsset.VULKAN).getAbsolutePath() : null
         );
-        if (rc == 0) activeKernel = direct ? "LSFG Vulkan" : "LSFG";
+        if (rc == 0) {
+            activeKernel = frameFlow ? (edgeGuard ? "FrameFlow VK + Edge" : "FrameFlow VK")
+                    : direct ? "LSFG Vulkan" : "LSFG";
+        }
         FrameGenLog.i(
                 TAG,
                 "initContext rc=" + rc + " direct=" + direct + " multiplier=" + multiplier

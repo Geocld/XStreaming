@@ -65,6 +65,11 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
         return "FrameGenAssetModule";
     }
 
+    @Override
+    public java.util.Map<String, Object> getConstants() {
+        return java.util.Collections.singletonMap("frameFlowAvailable", BuildConfig.FRAMEFLOW_AVAILABLE);
+    }
+
     @ReactMethod
     public void isLosslessDllImported(Promise promise) {
         File dll = LsfgRuntime.asset(reactContext);

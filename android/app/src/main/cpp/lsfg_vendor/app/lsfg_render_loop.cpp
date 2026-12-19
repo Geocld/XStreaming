@@ -1,5 +1,11 @@
 #include "lsfg_render_loop.hpp"
+#include <volk.h>
+#ifdef XSTREAMING_FRAMEFLOW
+#include "frameflow_adapter.hpp"
+#include "init_error.hpp"
+#else
 #include "vulkan_dll.hpp"
+#endif
 #include "frame_continuity.hpp"
 #include "android_vk_session.hpp"
 #include "android_vk_probe.hpp"
@@ -12,8 +18,6 @@
 
 #include "lsfg_3_1.hpp"
 #include "lsfg_3_1p.hpp"
-
-#include <volk.h>
 
 #include <android/log.h>
 #include <android/native_window.h>
@@ -63,7 +67,11 @@ struct State {
     std::mutex mu;
     bool initialized = false;
     bool performanceMode = false;
+#ifdef XSTREAMING_FRAMEFLOW
+    std::unique_ptr<FrameFlowAdapter> adapter;
+#else
     std::unique_ptr<VulkanDll> adapter;
+#endif
     bool framegenInitOk = false;  // tracks whether LSFG_3_1::initialize succeeded
     bool framegenFp16 = false;    // load IDs 304..351 (FP16 SPIR-V) instead of 255..302 (DXBC->SPIR-V)
     bool hdr = false;
@@ -182,10 +190,9 @@ struct State {
     uint32_t lumaGateDarkCount = 0;
     int64_t  lumaGateStartNs   = 0; // steady_clock ns at first suppressed dark frame
 
-    // Pending frames to process. We acquire a ref on the AHB so it survives
-    // beyond the caller's Image.close(). Drained by the worker thread.
+    // The custom deleter also returns the ImageReader slot to EGL.
     struct PendingFrame {
-        AHardwareBuffer *ahb = nullptr;
+        std::shared_ptr<AHardwareBuffer> ahb;
         Clock::time_point queuedAt{};
         FrameTiming timing{};
     };
@@ -1477,9 +1484,20 @@ bool createFramegenContext(const RenderLoopConfig &cfg) {
 
     if (cfg.vulkanDll != nullptr) {
         if (g.hdr) return false;
+#ifdef XSTREAMING_FRAMEFLOW
+        std::array<VkImage, 3> targets{};
+        if (g.outputs.empty() || g.outputs.size() > targets.size()) return false;
+        for (size_t i = 0; i < g.outputs.size(); ++i) targets[i] = g.outputs[i].image;
+        auto adapter = std::make_unique<FrameFlowAdapter>();
+        if (!adapter->init(g.vk.physicalDevice, g.vk.device, g.vk.computeQueue, g.vk.computeFamilyIdx,
+                           cfg.vulkanDll, g.inSlot[0].extent, targets.data(), outAhbs.data(), g.outputs.size(),
+                           g.flowScale, g.framegenFp16, g.performanceMode, cfg.frameFlowGuard,
+                           initError, sizeof(initError))) return false;
+#else
         auto adapter = std::make_unique<VulkanDll>(g.vk);
         if (!adapter->init(cfg.vulkanDll, g.inSlot, g.outputs, g.flowScale,
                            g.framegenFp16, g.performanceMode)) return false;
+#endif
         g.adapter = std::move(adapter);
         g.framegenCtxId = 1; // one Vulkan DLL context per render loop
         return true;
@@ -1984,11 +2002,14 @@ void workerThread() {
         int64_t queueNs   = 0;
         int64_t captureToDisplayNs = 0;
         uint32_t blitCount = 0;
+        uint32_t lateMidpoints = 0;
+        uint32_t lateHistory = 0;
         uint32_t samples  = 0;
     } prof{};
     constexpr uint32_t kProfileWindow = 60;
     int profileFactor = 0;
     int64_t profileInterval = 0;
+    PresentationBudget budget{0};
 
     // The original LSFG capture app clears the overlay before MediaProjection
     // starts consuming it, to avoid a feedback loop from stale overlay pixels.
@@ -2028,13 +2049,12 @@ void workerThread() {
     // from a prior session), so feeding them into framegen would re-seed the
     // feedback loop.  Drop them now that we have posted a transparent clear.
     {
+        std::deque<State::PendingFrame> stale;
         std::unique_lock<std::mutex> lock(g.mu);
         if (!g.pending.empty()) {
             LOGI("workerThread: draining %zu stale init frames", g.pending.size());
-            for (auto &pf : g.pending) {
-                if (pf.ahb) AHardwareBuffer_release(pf.ahb);
-            }
-            g.pending.clear();
+            stale.swap(g.pending);
+            g.hasPendingBacklog.store(false, std::memory_order_relaxed);
         }
     }
 
@@ -2044,14 +2064,14 @@ void workerThread() {
             std::unique_lock<std::mutex> lock(g.mu);
             g.pendingCv.wait(lock, []{ return g.stopRequested.load(std::memory_order_acquire) || !g.pending.empty(); });
             if (g.stopRequested.load(std::memory_order_acquire)) return;
-            pendingFrame = g.pending.front();
+            pendingFrame = std::move(g.pending.front());
             g.pending.pop_front();
             g.hasPendingBacklog.store(!g.pending.empty(), std::memory_order_relaxed);
         }
         const auto frameWorkStartedAt = State::Clock::now();
         prof.queueNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
             frameWorkStartedAt - pendingFrame.queuedAt).count();
-        AHardwareBuffer *ahb = pendingFrame.ahb;
+        AHardwareBuffer *ahb = pendingFrame.ahb.get();
         if (ahb == nullptr) continue;
 
         // Wrap the imported AHB (read-only from our perspective) and copy
@@ -2060,7 +2080,6 @@ void workerThread() {
         const int rc = importAhbImage(g.vk, ahb, src);
         if (rc != kOk) {
             LOGW("importAhbImage failed rc=%d", rc);
-            AHardwareBuffer_release(ahb);
             continue;
         }
 
@@ -2141,6 +2160,7 @@ void workerThread() {
         const auto interval = timing.intervalNs;
         if (profileFactor != factor || profileInterval != interval || !runFramegen) {
             prof = ProfileAccum{};
+            budget = PresentationBudget{g.expiredFrames.load(std::memory_order_relaxed)};
             g.profileSnapshotSamples.store(0, std::memory_order_relaxed);
             profileFactor = factor;
             profileInterval = interval;
@@ -2160,17 +2180,19 @@ void workerThread() {
                     !processRealFrameIntoSlot(src, g.inSlot[1])) {
                 LOGW("bootstrap frame input processing failed");
                 destroyAhbImage(g.vk, src);
-                AHardwareBuffer_release(ahb);
                 continue;
             }
         } else {
             if (!processRealFrameIntoSlot(src, g.inSlot[newSlot])) {
                 LOGW("frame input processing failed");
                 destroyAhbImage(g.vk, src);
-                AHardwareBuffer_release(ahb);
                 continue;
             }
         }
+        // Both copies have retired. Keep the slot through the copy fence,
+        // but not through interpolation, pacing or display.
+        destroyAhbImage(g.vk, src);
+        pendingFrame.ahb.reset();
         // Post-copy: verify the destination slot was written correctly.
         // Extended to 8 copies to capture the frame-4 failure.
         if (g.framesCopied < 8) {
@@ -2193,17 +2215,21 @@ void workerThread() {
         const bool suppressGeneratedFrames = checkLuma
             && shouldSuppressGeneratedFrames(g.inSlot[prevSlot], g.inSlot[newSlot]);
 
-        destroyAhbImage(g.vk, src);
-        AHardwareBuffer_release(ahb);
-
         // PROFILE: input copy phase done.
         const auto tCopyDone = State::Clock::now();
 
         needHistory = !runFramegen;
         if (runFramegen) {
             const bool midpointOnly = factor == 2 && g.outputs.size() == 3;
-            const size_t first = midpointOnly ? 1 : 0;
-            const size_t count = midpointOnly ? 1 : g.outputs.size();
+#ifdef XSTREAMING_FRAMEFLOW
+            // FrameFlow writes factor-1 consecutive outputs starting at 0,
+            // including the 1/2 prediction when a 4x context runs at 2x.
+            // The classic 4x engine retains its original midpoint slot 1.
+            const bool frameFlow = g.adapter != nullptr;
+#else
+            constexpr bool frameFlow = false;
+#endif
+            const size_t first = midpointOnly && !frameFlow ? 1 : 0;
             // Ensure blitThread has finished reading g.outputs before presentContext
             // overwrites them. Because copy ran concurrently, blitOutputsBusy is
             // normally already false here.
@@ -2211,11 +2237,34 @@ void workerThread() {
                 std::unique_lock<std::mutex> blitLock(g.blitMu);
                 g.blitDoneCv.wait(blitLock, [] { return !g.blitOutputsBusy; });
             }
+            // Account for waits on the previous output as well as queueing
+            // and import. Never revive a pair rejected by continuity checks.
+            int renderFactor = factor;
+            if (frameFlow) {
+                if (realOnly || suppressGeneratedFrames) {
+                    renderFactor = 1;
+                } else {
+                    const auto age = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            State::Clock::now() - pendingFrame.queuedAt).count();
+                    renderFactor = budget.select(factor, interval, age,
+                            g.expiredFrames.load(std::memory_order_relaxed));
+                    if (renderFactor == 1) ++prof.lateHistory;
+                    else if (renderFactor < factor) ++prof.lateMidpoints;
+                }
+            }
+            // A history-only submit still has one completion fence.
+            const bool historyOnly = frameFlow && renderFactor == 1;
+            const size_t count = historyOnly ? 1 : frameFlow ? size_t(renderFactor - 1)
+                                                        : midpointOnly ? 1 : g.outputs.size();
             // Each submitted pass has its own host-visible completion fence.
             std::vector<int> outSems;  // empty
             try {
                 if (g.adapter) {
+#ifdef XSTREAMING_FRAMEFLOW
+                    if (!g.adapter->submit(g.inSlot[newSlot].image, renderFactor)) {
+#else
                     if (!g.adapter->submit(newSlot, midpointOnly)) {
+#endif
                         g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                         continue;
                     }
@@ -2263,7 +2312,7 @@ void workerThread() {
                 g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                 return false;
             };
-            const bool publishPasses = !realOnly && !suppressGeneratedFrames;
+            const bool publishPasses = !realOnly && !suppressGeneratedFrames && !historyOnly;
             if (!waitOutput(publishPasses ? 0 : count - 1)) continue;
             const auto firstReady = State::Clock::now();
             auto fenceTime = firstReady - tPresentDone;
@@ -2371,7 +2420,7 @@ void workerThread() {
 
             // Only publish outputs actually rendered for this pair. The caller
             // can change the multiplier while the blit thread is still pacing it.
-            const size_t outputCount = realOnly ? 0 : count;
+            const size_t outputCount = realOnly || historyOnly ? 0 : count;
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
 
             {
@@ -2432,7 +2481,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld lateMid=%u lateHistory=%u)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2442,11 +2491,12 @@ void workerThread() {
                      avgWallEndMs,
                      avgQueueMs,
                      avgLatencyMs,
-                     factor, count,
+                     factor, outputCount,
                      static_cast<unsigned long long>(g.expiredFrames.load(std::memory_order_relaxed)),
                      static_cast<unsigned long long>(gapCount),
                      static_cast<unsigned long long>(g.postedFrames.load(std::memory_order_relaxed)),
-                     static_cast<long long>(g.vsyncPeriodNs.load(std::memory_order_relaxed)));
+                     static_cast<long long>(g.vsyncPeriodNs.load(std::memory_order_relaxed)),
+                     prof.lateMidpoints, prof.lateHistory);
                 // Publish the closed window so the benchmark JNI getter can
                 // surface segment averages without scraping logcat.
                 g.profileSnapshotCopyNs.store(prof.copyNs, std::memory_order_relaxed);
@@ -2737,12 +2787,12 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h) {
     }
 }
 
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence) {
+void pushFrame(std::shared_ptr<AHardwareBuffer> ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence) {
     if (ahb == nullptr) return;
     const uint32_t pushLogIndex = g.pushLogCount.load(std::memory_order_relaxed);
     if (pushLogIndex < 30) {
         AHardwareBuffer_Desc desc{};
-        AHardwareBuffer_describe(ahb, &desc);
+        AHardwareBuffer_describe(ahb.get(), &desc);
         if (g.pushLogCount.fetch_add(1, std::memory_order_relaxed) < 30) {
             LOGI("pushFrame #%u ahb=%ux%u stride=%u fmt=%u usage=0x%llx ts=%lld",
                  pushLogIndex + 1, desc.width, desc.height, desc.stride, desc.format,
@@ -2753,13 +2803,11 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, in
 
     g.uniqueCaptures.fetch_add(1, std::memory_order_relaxed);
 
-    AHardwareBuffer_acquire(ahb);
+    // Return an evicted Image outside the render-loop mutex.
+    std::shared_ptr<AHardwareBuffer> evicted;
     {
         std::lock_guard<std::mutex> lock(g.mu);
-        if (!g.initialized) {
-            AHardwareBuffer_release(ahb);
-            return;
-        }
+        if (!g.initialized || g.stopRequested.load(std::memory_order_acquire)) return;
         // In framegen mode temporal continuity matters: throwing away older
         // captures widens the pair LSFG sees and causes optical-flow artifacts
         // on fast camera movement. So we keep a short FIFO.
@@ -2772,11 +2820,11 @@ void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, in
         const size_t maxPending = static_cast<size_t>(
             g.queueDepth.load(std::memory_order_relaxed));
         if (g.pending.size() >= maxPending) {
-            AHardwareBuffer_release(g.pending.front().ahb);
+            evicted = std::move(g.pending.front().ahb);
             g.pending.pop_front();
         }
         g.pending.push_back(State::PendingFrame{
-            .ahb = ahb,
+            .ahb = std::move(ahb),
             .queuedAt = State::Clock::now(),
             .timing = {timestampNs, intervalNs, sequence},
         });
@@ -2799,10 +2847,10 @@ void shutdownRenderLoop() {
     if (g.worker.joinable()) g.worker.join();
     if (g.blitWorker.joinable()) g.blitWorker.join();
 
+    std::deque<State::PendingFrame> discarded;
     {
         std::lock_guard<std::mutex> lock(g.mu);
-        for (const auto &pendingFrame : g.pending) AHardwareBuffer_release(pendingFrame.ahb);
-        g.pending.clear();
+        discarded.swap(g.pending);
 
         if (g.framegenCtxId >= 0) {
             try {

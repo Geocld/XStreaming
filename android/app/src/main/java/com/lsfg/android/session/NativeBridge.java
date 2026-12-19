@@ -26,6 +26,8 @@ public final class NativeBridge {
     // Read immediately after a failed initContext on the same worker.
     public static native String getInitError();
 
+    public static native void setFrameFlowGuard(boolean enabled);
+
     public static native int initContext(
             String cacheDir,
             int width,
@@ -65,8 +67,10 @@ public final class NativeBridge {
 
     public static native void setOutputSurface(Surface surface, int w, int h);
 
-    // WebRTC media time (GL fallback), nominal cadence and post-sampling sequence.
-    public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs, long sequence);
+    // True transfers the Image lease to native, including when it immediately
+    // discards the input. False leaves release with the caller.
+    public static native boolean pushFrame(HardwareBuffer hardwareBuffer, long timestampNs,
+                                           long intervalNs, long sequence, Runnable release);
 
     public static native void setVsyncPeriodNs(long periodNs);
 

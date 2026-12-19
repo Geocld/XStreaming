@@ -44,6 +44,30 @@ if(EXISTS "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp")
     find_library(LSFG_LOG_LIB log)
     find_library(LSFG_NEURALNETWORKS_LIB neuralnetworks)
 
+    # Keep the system Vulkan loader in its own DSO, isolated from volk.
+    option(XSTREAMING_FRAMEFLOW "Use FrameFlow for lsfg-vk.dll" ON)
+    if(XSTREAMING_FRAMEFLOW)
+        set(FRAMEFLOW_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp/frameflow")
+        find_program(FRAMEFLOW_GLSLC glslc HINTS
+            "${ANDROID_NDK}/shader-tools/linux-x86_64"
+            "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+            "${ANDROID_NDK}/shader-tools/windows-x86_64"
+            REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+        add_subdirectory("${FRAMEFLOW_SOURCE}" "${CMAKE_BINARY_DIR}/frameflow" EXCLUDE_FROM_ALL)
+        set_target_properties(volk PROPERTIES C_VISIBILITY_PRESET hidden)
+        add_library(frameflow-android SHARED "${XSTREAMING_LSFG_APP_CPP_DIR}/frameflow_adapter.cpp")
+        target_link_libraries(frameflow-android PRIVATE FrameFlow::VK ${LSFG_LOG_LIB} dl)
+        option(FRAMEFLOW_DIRECT_AHB "Write predictions directly to compatible Android hardware buffers" ON)
+        if(FRAMEFLOW_DIRECT_AHB)
+            target_compile_definitions(frameflow-android PRIVATE FRAMEFLOW_DIRECT_AHB=1)
+        endif()
+        # API 26's link stub lacks this Vulkan 1.1 function. Resolve at run
+        # time so a Vulkan 1.0 phone can still load the app and use fallback.
+        target_compile_definitions(frameflow PRIVATE vkGetPhysicalDeviceFeatures2=frameFlowGetFeatures2)
+        set_target_properties(frameflow-android frameflow PROPERTIES CXX_VISIBILITY_PRESET hidden)
+        target_link_options(frameflow-android PRIVATE "-Wl,-Bsymbolic")
+    endif()
+
     add_library(lsfg-android SHARED
         "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/android_shader_loader.cpp"
@@ -52,7 +76,6 @@ if(EXISTS "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp")
         "${XSTREAMING_LSFG_APP_CPP_DIR}/ahb_image_bridge.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/gpu_postprocess.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_render_loop.cpp"
-        "${XSTREAMING_LSFG_APP_CPP_DIR}/vulkan_dll.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/nnapi_stub.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/cpu_postprocess.cpp"
         "${XSTREAMING_LSFG_APP_CPP_DIR}/crash_reporter.cpp"
@@ -74,6 +97,12 @@ if(EXISTS "${XSTREAMING_LSFG_APP_CPP_DIR}/lsfg_jni.cpp")
     )
     if(LSFG_NEURALNETWORKS_LIB)
         list(APPEND LSFG_LINK_LIBS ${LSFG_NEURALNETWORKS_LIB})
+    endif()
+    if(TARGET frameflow-android)
+        target_compile_definitions(lsfg-android PRIVATE XSTREAMING_FRAMEFLOW=1)
+        list(APPEND LSFG_LINK_LIBS frameflow-android)
+    else()
+        target_sources(lsfg-android PRIVATE "${XSTREAMING_LSFG_APP_CPP_DIR}/vulkan_dll.cpp")
     endif()
     target_link_libraries(lsfg-android PRIVATE ${LSFG_LINK_LIBS})
 endif()

@@ -72,6 +72,8 @@ For `lsfg-vk.dll`, the GPU must support 111 sampled images and 111 storage image
 
 Frame generation is off by default. On first use, LSFG detects the input frame rate automatically and defaults to 2×. For example, 30 FPS input targets 60 FPS. Display refresh rate, thermal limits and device load can affect the actual frame rate. WFG does not require a DLL.
 
+With `lsfg-vk.dll`, the native player uses FrameFlow VK. In the stream quick menu, turn on **FrameFlow · Edge guard** to try local reverse prediction near motion boundaries. It starts off and uses extra GPU time. WFG also respects automatic and manual input FPS. See [Android setup and comparison](docs/frameflow-android.md).
+
 ## Compatibility
 
 XStreaming v2 introduces a dual-rendering engine mechanism, ensuring compatibility with devices running WebView versions below 91. If the streaming interface displays a blank screen or becomes unresponsive, navigate to `Settings > Rendering Engine > Select Native` to switch to the Android native rendering engine for video playback.

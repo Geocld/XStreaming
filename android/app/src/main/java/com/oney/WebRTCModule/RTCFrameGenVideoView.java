@@ -69,6 +69,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @UnstableApi
 public class RTCFrameGenVideoView extends ViewGroup {
@@ -78,8 +79,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private static final int VIDEO_FORMAT_MODE_STRETCH = 1;
     private static final int VIDEO_FORMAT_MODE_ZOOM = 2;
     private static final int VIDEO_FORMAT_MODE_FIXED_RATIO = 3;
-    private static final int EXPORT_QUEUE_DEPTH = 5;
     private static final int EXPORT_BACKLOG_KEEP_FRAMES = 2;
+    // Native queue + one in-flight copy + Java backlog + one acquire before trimming.
+    private static final int EXPORT_QUEUE_DEPTH =
+            LsfgRuntime.STREAM_QUEUE_DEPTH + 1 + EXPORT_BACKLOG_KEEP_FRAMES + 1;
     private static final int DEBUG_FRAME_LOG_LIMIT = 12;
     private static final long DISPLAY_MONITOR_INTERVAL_MS = 500L;
     private static final int DRAW_LOG_LIMIT = 12;
@@ -136,6 +139,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int session;
     private FrameGenQuality requestedQuality = FrameGenQuality.BALANCED;
     private FrameGenQuality activeQuality;
+    private boolean requestedGuard;
+    private boolean activeGuard;
     private final FrameLoad frameLoad = new FrameLoad();
     private final long[] loadWindow = new long[6];
     private long lastWindow;
@@ -162,6 +167,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private Object fallbackDrawer;
 
     private ImageReader inputReader;
+    private Runnable releaseReaderOwner;
     private volatile FrameTimeline exportTimeline;
     private HandlerThread inputThread;
     private Handler inputHandler;
@@ -465,6 +471,16 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     public void setFramegenFp16(boolean enabled) {
         framegenFp16 = enabled;
+    }
+
+    public void setFrameflowGuard(boolean enabled) {
+        if (requestedGuard == enabled) return;
+        requestedGuard = enabled;
+        if (framegenUnavailable && activeQuality != null) {
+            framegenUnavailable = false;
+            FrameGenStatsModule.reportOutput(null);
+            updateWindowRefreshRate();
+        }
     }
 
     public void setFramegenQuality(int value) {
@@ -937,6 +953,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
         final int multiplier = selectedMultiplier();
         final FrameGenQuality quality = requestedQuality;
         final boolean requestFp16 = framegenFp16;
+        final boolean guard = requestedGuard;
+        activeGuard = guard;
         activeQuality = quality;
         final int capacity = FrameMultiplier.capacity(requestedMultiplier, multiplier,
                 Math.max(activeRefreshRate, requestedWindowRate));
@@ -955,14 +973,14 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 FrameGenLog.milestone(TAG, "LSFG quality=" + quality + " fp16=" + half
                         + " flow=" + quality.flowScale);
                 int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
-                        false, half, capacity, quality);
+                        false, half, capacity, quality, guard);
                 if (half && rc == 1) {
                     // A failed shader init leaves a capture-only worker. Stop it
                     // before retrying with the original FP32 shader family.
                     destroyNativeContext();
                     FrameGenLog.w(TAG, "LSFG FP16 unavailable at startup, retrying FP32");
                     rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
-                            false, false, capacity, quality);
+                            false, false, capacity, quality, guard);
                 }
                 if (rc != 0) {
                     String detail = NativeBridge.getInitError();
@@ -980,7 +998,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
             mainHandler.post(() -> {
                 if (generation != session) return;
                 bootstrapInProgress = false;
-                if (quality != requestedQuality) {
+                if (quality != requestedQuality || guard != requestedGuard) {
                     teardownLsfg();
                     maybeStartFramegen(width, height);
                     return;
@@ -1094,7 +1112,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         int next = selectedMultiplier();
         // Flow scale and shader family are fixed at Vulkan initialization.
         // Coalesce changes on the monitor tick, independently of cadence.
-        if (activeQuality != requestedQuality) {
+        if (activeQuality != requestedQuality || activeGuard != requestedGuard) {
             restartFramegen();
             return;
         }
@@ -1164,17 +1182,22 @@ public class RTCFrameGenVideoView extends ViewGroup {
         drawLogCount = 0;
 
         FrameTimeline timeline = new FrameTimeline(EXPORT_QUEUE_DEPTH * 2);
+        // ImageReader.close() also closes every acquired Image. Keep one
+        // owner on the input looper and one lease per frame held by native.
+        ImageReader owner = inputReader;
+        AtomicInteger references = new AtomicInteger(1);
+        Runnable releaseReader = () -> {
+            if (references.decrementAndGet() == 0) owner.close();
+        };
+        releaseReaderOwner = releaseReader;
         inputReader.setOnImageAvailableListener(reader -> {
+            if (timeline != exportTimeline) return;
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
             try {
-                Image firstImage = reader.acquireNextImage();
-                if (firstImage == null) {
-                    return;
-                }
-                pendingImages.addLast(firstImage);
-
                 int droppedStaleFrames = 0;
-                while (true) {
+                // Startup can briefly retain a drained native queue while a new
+                // one fills. Count all outstanding leases except the reader owner.
+                while (references.get() - 1 + pendingImages.size() < EXPORT_QUEUE_DEPTH) {
                     Image nextImage = reader.acquireNextImage();
                     if (nextImage == null) {
                         break;
@@ -1194,8 +1217,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 }
 
                 while (!pendingImages.isEmpty()) {
-                    try (Image image = pendingImages.removeFirst();
-                         HardwareBuffer buffer = image.getHardwareBuffer()) {
+                    Image image = pendingImages.removeFirst();
+                    references.incrementAndGet();
+                    Runnable release = () -> {
+                        try {
+                            image.close();
+                        } finally {
+                            releaseReader.run();
+                        }
+                    };
+                    boolean transferred = false;
+                    try (HardwareBuffer buffer = image.getHardwareBuffer()) {
                         long timestampNs = image.getTimestamp();
                         FrameTimeline.Sample sample = timeline.acquire(timestampNs);
                         if (sample == null || buffer == null || !framegenActive || timeline != exportTimeline) continue;
@@ -1204,8 +1236,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
                                     + " ts=" + timestampNs
                                     + " size=" + image.getWidth() + "x" + image.getHeight());
                         }
-                        NativeBridge.pushFrame(buffer, sample.timestampNs, sample.intervalNs, sample.sequence);
-                        exportedFrameLogCount++;
+                        // AHardwareBuffer_acquire preserves the allocation, but only
+                        // an open Image keeps this BufferQueue slot away from EGL.
+                        transferred = NativeBridge.pushFrame(buffer, sample.timestampNs,
+                                sample.intervalNs, sample.sequence, release);
+                        if (transferred) exportedFrameLogCount++;
+                    } finally {
+                        if (!transferred) release.run();
                     }
                 }
             } catch (Throwable t) {
@@ -1219,11 +1256,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
         Surface exportSurface = inputReader.getSurface();
         if (exportSurface == null) {
-            inputReader.close();
-            inputReader = null;
-            inputThread.quitSafely();
-            inputThread = null;
-            inputHandler = null;
+            releaseInputReader();
             return false;
         }
         pendingExportSurface = exportSurface;
@@ -1240,7 +1273,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
         exportTimeline = null;
         pendingExportSurface = null;
         if (inputReader != null) {
-            inputReader.close();
+            inputReader.setOnImageAvailableListener(null, null);
+            // Run after any current listener. Never wait for Vulkan on the UI thread.
+            if (!inputHandler.post(releaseReaderOwner)) releaseReaderOwner.run();
+            releaseReaderOwner = null;
             inputReader = null;
         }
         if (inputThread != null) {

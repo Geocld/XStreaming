@@ -17,6 +17,7 @@
 //   frame (multiplier-many per pushFrame). Drives the overlay's "total fps".
 
 #include <cstdint>
+#include <memory>
 
 struct ANativeWindow;
 struct AHardwareBuffer;
@@ -79,6 +80,7 @@ struct RenderLoopConfig {
     float vsyncSlackMs;    // 1.0 .. 5.0 (default 2.0)
     int queueDepth;        // 2 .. 6 (default 4)
     const char *vulkanDll; // borrowed only during initRenderLoop
+    bool frameFlowGuard = false;
 };
 
 // Initialise render loop: create Vulkan session, allocate ping-pong inputs +
@@ -93,12 +95,10 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg);
 // Pass nullptr to detach.
 void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 
-// Push a capture frame. The render loop acquires a reference to `ahb`
-// (so it stays valid past the caller's Image.close()) and processes it
-// asynchronously. Sequence numbers are assigned after duplicate filtering
-// but before EGL export, so losses in either queue remain visible.
+// Take the AHB and its Image lease. Release after the input copy fence or
+// immediately on discard. Sequence numbers are assigned before EGL export.
 // Safe to call from any thread.
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence);
+void pushFrame(std::shared_ptr<AHardwareBuffer> ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence);
 
 // Shut down everything. Idempotent.
 void shutdownRenderLoop();

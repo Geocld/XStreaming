@@ -28,6 +28,52 @@ constexpr int64_t pacedInterval(int64_t delta, int64_t nominal) {
     return delta;
 }
 
+// The FrameFlow backend can compute a midpoint on a 3x or 4x allocation.
+// Once the first slot has passed, spend the remaining time on that single
+// midpoint. If the whole interval is gone only advance the feature history.
+// This decision lasts one pair and does not change the requested multiplier.
+constexpr int timelyFactor(int factor, int64_t interval, int64_t age) {
+    if (interval <= 0 || factor <= 1) return factor;
+    if (age >= interval) return 1;
+    return factor > 2 && age >= interval / factor ? 2 : factor;
+}
+
+// Queue age alone misses a sustained slowdown that starts *after*
+// submission. Use the presenter's actual missed slots as feedback.
+// The worker owns this state. Recreate it when factor or cadence changes.
+struct PresentationBudget {
+    uint64_t lastExpired;
+    int pressure = 0;
+    int64_t holdNs = 0;
+    int64_t retryNs = 500'000'000;
+    int64_t healthyNs = 0;
+
+    constexpr int select(int factor, int64_t interval, int64_t age, uint64_t expired) {
+        const auto missed = expired >= lastExpired ? expired - lastExpired : 0;
+        lastExpired = expired;
+        const int timely = timelyFactor(factor, interval, age);
+        if (factor <= 2 || interval <= 0) return timely;
+        if (holdNs <= 0) {
+            if (missed) {
+                pressure += missed == 1 ? 1 : 2;
+                healthyNs = 0;
+            } else {
+                if (pressure > 0) --pressure;
+                if (healthyNs < 500'000'000) healthyNs += interval;
+                if (healthyNs >= 500'000'000) retryNs = 500'000'000;
+            }
+            if (pressure >= 4) {
+                pressure = 0;
+                holdNs = retryNs;
+                if (retryNs < 2'000'000'000) retryNs *= 2;
+            }
+        }
+        if (holdNs <= 0) return timely;
+        holdNs -= interval;
+        return timely > 2 ? 2 : timely;
+    }
+};
+
 // Keep one slot for the real frame. Use nominal input cadence to avoid
 // changing the number of slots because of packet jitter or fractional Hz.
 constexpr int displaySlots(int factor, int64_t nominalNs, int64_t vsyncNs) {

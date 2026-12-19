@@ -1,0 +1,9 @@
+# Provenance
+
+FrameFlow-VK is an independent Vulkan host library maintained by AreChen. The code in this repository is offered under the [GNU Affero General Public License, version 3](LICENSE), retaining the source project's license.
+
+- The starting point for the compute schedule and shader family selection was AreChen’s [Android Vulkan adapter](https://github.com/AreChen/XStreaming/blob/a5571c82838c42d7bfb9ddabf3651c30bb139898/android/app/src/main/cpp/lsfg_vendor/app/vulkan_dll.cpp), written for [XStreaming PR #363](https://github.com/Geocld/XStreaming/pull/363). This version changes ownership, image access, synchronization, resource lookup and error handling. It adds GPU benchmarks, reusable command buffers, direct output and a separately authored experimental GLSL pass.
+- Timing helpers and their tests derive from AreChen’s [frame continuity work](https://github.com/AreChen/XStreaming/blob/37f9c96448f2e71ebeca754a276cb872f8e84d75/android/app/src/main/cpp/lsfg_vendor/app/frame_continuity.hpp). The original XStreaming project is maintained by Geocld and contributors.
+- The kernel names follow conventions used in [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk). This distribution contains no upstream lsfg-vk runtime, upstream 2.0 sources, Android player or third-party DLL.
+- The build uses [PicoSHA2](https://github.com/okdshin/PicoSHA2/tree/161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29), copyright (c) 2017 okdshin, under its [MIT license](https://github.com/okdshin/PicoSHA2/blob/161cb3fc4170fa7a3eca9e582cebd27cc4d1fe29/LICENSE). Preserve its notice in distributions that include it.
+- Lossless Scaling and its LSFG resources belong to their respective owners. The project license covers the host code and the optional static guard written here. It grants no rights to third-party models, DLLs or their shaders. Users supply their own licensed file locally. No affiliation or endorsement is implied.

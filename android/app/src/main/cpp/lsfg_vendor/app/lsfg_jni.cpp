@@ -14,14 +14,32 @@
 #include "nnapi_npu.hpp"
 
 #include <android/hardware_buffer_jni.h>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <atomic>
+#include <memory>
 #include <string>
 
 namespace {
 
 constexpr const char *kVersion = "lsfg-android 0.1.2";
+std::atomic<bool> nextFrameFlowGuard{false};
+
+// Evictions and teardown can run on Java threads. Only the native copy
+// worker needs attaching, once for its lifetime rather than once per frame.
+JNIEnv *releaseEnv(JavaVM *vm) {
+    JNIEnv *env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) return env;
+    struct Detach {
+        JavaVM *vm;
+        ~Detach() { vm->DetachCurrentThread(); }
+    };
+    if (vm->AttachCurrentThreadAsDaemon(&env, nullptr) != JNI_OK) return nullptr;
+    static thread_local Detach detach{vm};
+    return env;
+}
 
 std::string jstring_to_std(JNIEnv *env, jstring s) {
     if (s == nullptr) {
@@ -40,6 +58,11 @@ std::string jstring_to_std(JNIEnv *env, jstring s) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_lsfg_android_session_NativeBridge_nativeVersion(JNIEnv *env, jobject /*thiz*/) {
     return env->NewStringUTF(kVersion);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_lsfg_android_session_NativeBridge_setFrameFlowGuard(JNIEnv *, jclass, jboolean enabled) {
+    nextFrameFlowGuard.store(enabled == JNI_TRUE, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -136,6 +159,7 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         .vsyncSlackMs = static_cast<float>(vsyncSlackMs),
         .queueDepth = static_cast<int>(queueDepth),
         .vulkanDll = vulkanDll ? dll.c_str() : nullptr,
+        .frameFlowGuard = nextFrameFlowGuard.load(std::memory_order_relaxed),
     };
     return lsfg_android::initRenderLoop(cache.c_str(), cfg);
 }
@@ -185,12 +209,40 @@ Java_com_lsfg_android_session_NativeBridge_setOutputSurface(
     }
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_lsfg_android_session_NativeBridge_pushFrame(
-        JNIEnv *env, jobject /*thiz*/, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs, jlong sequence) {
-    if (hardwareBuffer == nullptr) return;
+        JNIEnv *env, jclass, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs,
+        jlong sequence, jobject release) {
+    if (!hardwareBuffer || !release) return JNI_FALSE;
     AHardwareBuffer *ahb = AHardwareBuffer_fromHardwareBuffer(env, hardwareBuffer);
-    lsfg_android::pushFrame(ahb, timestampNs, intervalNs, sequence);
+    JavaVM *vm = nullptr;
+    if (!ahb || env->GetJavaVM(&vm) != JNI_OK) return JNI_FALSE;
+    static const jmethodID run = env->GetMethodID(env->FindClass("java/lang/Runnable"), "run", "()V");
+    if (!run) return JNI_FALSE;
+    jobject callback = env->NewGlobalRef(release);
+    if (!callback) return JNI_FALSE;
+    AHardwareBuffer_acquire(ahb);
+    auto releaseFrame = [vm, callback](AHardwareBuffer *buffer) {
+        AHardwareBuffer_release(buffer);
+        JNIEnv *current = releaseEnv(vm);
+        if (!current) {
+            __android_log_print(ANDROID_LOG_ERROR, "lsfg-vk-loop", "Cannot attach to return Image");
+            return;
+        }
+        current->CallVoidMethod(callback, run);
+        if (current->ExceptionCheck()) {
+            current->ExceptionClear();
+            __android_log_print(ANDROID_LOG_ERROR, "lsfg-vk-loop", "Image release failed");
+        }
+        current->DeleteGlobalRef(callback);
+    };
+    try {
+        lsfg_android::pushFrame({ahb, releaseFrame}, timestampNs, intervalNs, sequence);
+    } catch (const std::bad_alloc &) {
+        // shared_ptr invokes the deleter even if its control block allocation fails.
+        __android_log_print(ANDROID_LOG_ERROR, "lsfg-vk-loop", "Failed to queue Image");
+    }
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jlong JNICALL
