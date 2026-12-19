@@ -491,7 +491,7 @@ export default {
     StreamInputFpsDesc:
       '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS',
     LosslessDllImportDesc:
-      '只需导入一份正版文件。新版使用 Steam 的 lsfg-vk 分支（构建 24979361）中的 lsfg-vk.dll，原版使用默认分支的 Lossless.dll。下次串流使用最后导入的文件。',
+      '只需导入一份正版文件。新版使用 Steam 的 lsfg-vk 分支（构建 24979361）中的 lsfg-vk.dll（Vulkan 1.1+），原版使用默认分支的 Lossless.dll。下次串流使用最后导入的文件。',
     ImportLosslessDll: '导入 DLL',
     LosslessDllImported:
       '已导入 {{file}}。开启 LSFG 后，开始串流时会检查 GPU 兼容性。',

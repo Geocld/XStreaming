@@ -75,15 +75,6 @@ struct VulkanSession {
     // Pass this to LSFG_3_1::initialize.
     uint64_t deviceUuid = 0;
 
-    // Whether the optional VK_EXT_robustness2 extension is enabled. Framegen
-    // requires it; if false, framegen initialize() will fail and the caller
-    // must surface a clear error to the user.
-    bool hasRobustness2 = false;
-
-    // Whether VK_EXT_queue_family_foreign is enabled. If true, AHB ownership
-    // transitions use FOREIGN_EXT; otherwise EXTERNAL.
-    bool hasQueueFamilyForeign = false;
-
     // Whether the instance + device carry the swapchain extension chain
     // (VK_KHR_surface, VK_KHR_android_surface, VK_KHR_swapchain). When true
     // the render loop can present generated frames via the WSI path instead

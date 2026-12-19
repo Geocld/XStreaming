@@ -448,6 +448,29 @@ bool VulkanDll::init(const char *path, const AhbImage *inputs, const std::vector
         initFailed("Optical flow %ux%u < 128x128", s.flow.width, s.flow.height);
         return false;
     }
+    // Check the exact optimal-tiling usages in makeFeatures before allocating
+    // the pyramid. A generic vkCreateImage failure obscures which format the
+    // driver cannot use. The floating-point motion field is used even in FP32.
+    struct ImageFormat { VkFormat format; const char *name; };
+    constexpr ImageFormat formats[] = {
+        {rgba, "R8G8B8A8_UNORM"},
+        {VK_FORMAT_R8_UNORM, "R8_UNORM"},
+        {VK_FORMAT_R16G16B16A16_SFLOAT, "R16G16B16A16_SFLOAT"},
+    };
+    for (const auto &entry : formats) {
+        VkFormatProperties props{};
+        vkGetPhysicalDeviceFormatProperties(s.vk.physicalDevice, entry.format, &props);
+        VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+            VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if (entry.format == rgba) needed |= VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+        if (const auto missing = needed & ~props.optimalTilingFeatures) {
+            const char *usage = missing & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT ? "SAMPLED_IMAGE" :
+                                missing & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT ? "STORAGE_IMAGE" :
+                                missing & VK_FORMAT_FEATURE_TRANSFER_DST_BIT ? "TRANSFER_DST" : "TRANSFER_SRC";
+            initFailed("%s missing %s (optimal tiling)", entry.name, usage);
+            return false;
+        }
+    }
     try {
         s.makeFeatures(performance);
         s.makeSet();

@@ -1,4 +1,5 @@
 #include "android_vk_session.hpp"
+#include "android_vk_compat.hpp"
 #include "android_shader_loader.hpp"
 
 #include <volk.h>
@@ -23,8 +24,8 @@ namespace lsfg_android {
 
 namespace {
 
-// Required for the AHB <-> VkImage <-> opaque-FD bridge that feeds framegen.
-constexpr const char *kRequiredDeviceExt[] = {
+// Legacy Lossless.dll creates a second device with this FD/AHB bridge.
+constexpr const char *kLegacyDeviceExt[] = {
     VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,                          // dependency of below
     VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,                       // export OPAQUE_FD
     VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,                       // dependency
@@ -37,20 +38,6 @@ constexpr const char *kRequiredDeviceExt[] = {
     VK_KHR_MAINTENANCE1_EXTENSION_NAME,                             // dependency
 };
 
-// Optional. Framegen uses null descriptors when robustness2 exists; when it is
-// missing, the Android framegen fork binds a fallback image for optional shader
-// inputs instead.
-// queue_family_foreign lets us use FOREIGN_EXT in barriers; if absent we fall
-// back to QUEUE_FAMILY_EXTERNAL.
-// swapchain is optional: when available we present generated frames through
-// the Vulkan WSI path (zero-copy GPU blit) instead of ANativeWindow_lock +
-// memcpy; if missing we fall back to the CPU-blit path transparently.
-constexpr const char *kOptionalDeviceExt[] = {
-    VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
-    VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
-    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-};
-
 // Optional instance extensions for the WSI path. Both are required to present
 // on an ANativeWindow via Vulkan. If either is missing at instance level we
 // disable the WSI path entirely (hasSwapchain stays false).
@@ -59,24 +46,12 @@ constexpr const char *kOptionalInstanceExt[] = {
     VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,
 };
 
-bool has_extension(const std::vector<VkExtensionProperties> &avail, const char *name) {
-    for (const auto &e : avail) {
-        if (std::strcmp(e.extensionName, name) == 0) return true;
-    }
-    return false;
-}
-
-bool has_instance_extension(const std::vector<VkExtensionProperties> &avail, const char *name) {
-    for (const auto &e : avail) {
-        if (std::strcmp(e.extensionName, name) == 0) return true;
-    }
-    return false;
-}
+using vk_compat::hasExtension;
 
 // Build the instance with the WSI extensions when they're available. Falling
 // back silently is the right move here — the worst case is we miss the
 // swapchain fast path, and the CPU blit still works.
-VkInstance make_instance(bool &hasSurfaceExts) {
+VkInstance make_instance(bool &hasSurfaceExts, uint32_t api) {
     hasSurfaceExts = false;
     const VkApplicationInfo appInfo{
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -84,7 +59,7 @@ VkInstance make_instance(bool &hasSurfaceExts) {
         .applicationVersion = VK_MAKE_VERSION(0, 1, 0),
         .pEngineName = "lsfg-vk",
         .engineVersion = VK_MAKE_VERSION(1, 0, 0),
-        .apiVersion = VK_API_VERSION_1_2,  // need timelineSemaphore, vulkanMemoryModel
+        .apiVersion = api,
     };
 
     uint32_t extCount = 0;
@@ -95,7 +70,7 @@ VkInstance make_instance(bool &hasSurfaceExts) {
     std::vector<const char *> enabled;
     bool surfaceAll = true;
     for (const char *opt : kOptionalInstanceExt) {
-        if (has_instance_extension(avail, opt)) {
+        if (hasExtension(avail, opt)) {
             enabled.push_back(opt);
         } else {
             surfaceAll = false;
@@ -117,7 +92,8 @@ VkInstance make_instance(bool &hasSurfaceExts) {
     return inst;
 }
 
-VkPhysicalDevice pick_physical_device(VkInstance inst, const char *&missing) {
+VkPhysicalDevice pick_physical_device(VkInstance inst, std::span<const char *const> required,
+                                      const char *&missing) {
     uint32_t count = 0;
     vkEnumeratePhysicalDevices(inst, &count, nullptr);
     if (count == 0) return VK_NULL_HANDLE;
@@ -127,16 +103,19 @@ VkPhysicalDevice pick_physical_device(VkInstance inst, const char *&missing) {
     // run on a system with a real discrete + integrated split, prefer the
     // one that exposes all required extensions.
     for (auto d : devs) {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(d, &props);
+        if (props.apiVersion < VK_API_VERSION_1_1) {
+            if (!missing) missing = "Vulkan 1.1";
+            continue;
+        }
         uint32_t extCount = 0;
         vkEnumerateDeviceExtensionProperties(d, nullptr, &extCount, nullptr);
         std::vector<VkExtensionProperties> exts(extCount);
         vkEnumerateDeviceExtensionProperties(d, nullptr, &extCount, exts.data());
 
-        bool ok = true;
-        for (const char *req : kRequiredDeviceExt) {
-            if (!has_extension(exts, req)) { missing = req; ok = false; break; }
-        }
-        if (ok) return d;
+        missing = vk_compat::missingExtension(exts, required);
+        if (!missing) return d;
     }
     return VK_NULL_HANDLE;
 }
@@ -162,8 +141,14 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         return kSessionNoVulkan;
     }
 
+    const auto loader = volkGetInstanceVersion();
+    const auto instanceApi = vk_compat::instanceApi(loader, vulkanDll);
+    if (instanceApi < VK_API_VERSION_1_1) {
+        LOGE("Vulkan loader %u.%u < 1.1", VK_VERSION_MAJOR(loader), VK_VERSION_MINOR(loader));
+        return kSessionNoVulkan;
+    }
     bool hasSurfaceExts = false;
-    out.instance = make_instance(hasSurfaceExts);
+    out.instance = make_instance(hasSurfaceExts, instanceApi);
     if (out.instance == VK_NULL_HANDLE) {
         LOGE("vkCreateInstance failed");
         return kSessionNoVulkan;
@@ -216,7 +201,10 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
     }
 
     const char *missing = nullptr;
-    out.physicalDevice = pick_physical_device(out.instance, missing);
+    using Extensions = std::span<const char *const>;
+    const Extensions requiredExts = vulkanDll ? Extensions(vk_compat::directExtensions)
+                                              : Extensions(kLegacyDeviceExt);
+    out.physicalDevice = pick_physical_device(out.instance, requiredExts, missing);
     if (out.physicalDevice == VK_NULL_HANDLE) {
         if (missing) LOGE("Missing %s", missing);
         else LOGE("No Vulkan physical device");
@@ -225,6 +213,12 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
 
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(out.physicalDevice, &props);
+    const auto api = std::min(instanceApi, props.apiVersion);
+    LOGI("Vulkan loader=%u.%u device=%u.%u selected=%u.%u direct=%d fp16=%d test11=%d",
+         VK_VERSION_MAJOR(loader), VK_VERSION_MINOR(loader),
+         VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
+         VK_VERSION_MAJOR(api), VK_VERSION_MINOR(api), int(vulkanDll), int(fp16),
+         int(vulkanDll && vk_compat::test11));
     out.deviceUuid =
         (static_cast<uint64_t>(props.vendorID) << 32) | props.deviceID;
     LOGI("Using GPU: %s (API %u.%u.%u, vendor=0x%x device=0x%x uuid=0x%llx)",
@@ -253,6 +247,7 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
             "VK_KHR_timeline_semaphore",
             "VK_KHR_synchronization2",
             "VK_KHR_vulkan_memory_model",
+            VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME,
             VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
             VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
             VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
@@ -263,147 +258,81 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         };
         LOGI("Device extension availability (%u total):", extCount);
         for (const char* ext : kDiagExts) {
-            LOGI("  [%s] %s", has_extension(avail, ext) ? "Y" : "N", ext);
+            LOGI("  [%s] %s", hasExtension(avail, ext) ? "Y" : "N", ext);
         }
     }
 
-    std::vector<const char *> enabledExts;
-    for (const char *req : kRequiredDeviceExt) enabledExts.push_back(req);
-    bool hasSwapchainDevExt = false;
-    for (const char *opt : kOptionalDeviceExt) {
-        if (has_extension(avail, opt)) {
-            enabledExts.push_back(opt);
-            if (std::strcmp(opt, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME) == 0) {
-                out.hasRobustness2 = true;
-            } else if (std::strcmp(opt, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME) == 0) {
-                out.hasQueueFamilyForeign = true;
-            } else if (std::strcmp(opt, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0) {
-                hasSwapchainDevExt = true;
-            }
-        } else {
-            // Robustness2 has a dedicated INFO message below explaining the
-            // automatic fallback path; don't double-log it as a warning.
-            if (std::strcmp(opt, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME) != 0) {
-                LOGW("Optional extension %s not available", opt);
-            }
-        }
-    }
-    out.hasSwapchain = hasSurfaceExts && hasSwapchainDevExt;
-    if (!out.hasSwapchain) {
-        LOGW("WSI path disabled (surface=%d, swapchain=%d); falling back to CPU blit for output",
-             (int)hasSurfaceExts, (int)hasSwapchainDevExt);
+    std::vector<const char *> enabledExts(requiredExts.begin(), requiredExts.end());
+    if (!vulkanDll && hasExtension(avail, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME))
+        enabledExts.push_back(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+    out.hasSwapchain = hasSurfaceExts && hasExtension(avail, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    if (out.hasSwapchain)
+        enabledExts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    else
+        LOGW("WSI path disabled; falling back to CPU blit for output");
+
+    if (!vkGetPhysicalDeviceFeatures2) {
+        LOGE("Missing vkGetPhysicalDeviceFeatures2");
+        return kSessionMissingExtension;
     }
 
-    // Determine which features are in core vs. need explicit extensions.
-    // Use extension-specific feature structs (their sType values are aliased to
-    // the promoted core structs on 1.2/1.3) so this works on all API versions.
-    const bool api12 = props.apiVersion >= VK_API_VERSION_1_2;
-    const bool api13 = props.apiVersion >= VK_API_VERSION_1_3;
-
-    // Timeline semaphores: core in 1.2, extension on 1.1
-    if (!api12) {
-        if (has_extension(avail, "VK_KHR_timeline_semaphore")) {
-            enabledExts.push_back("VK_KHR_timeline_semaphore");
-        } else {
-            LOGW("VK_KHR_timeline_semaphore absent — framegen will be disabled");
-        }
-    }
-
-    // synchronization2 (vkCmdPipelineBarrier2): core in 1.3, extension on 1.1/1.2.
-    // If absent, framegen's compat_pipeline_barrier2 shim handles it transparently.
-    const bool hasSync2Ext = has_extension(avail, "VK_KHR_synchronization2");
-    if (!api13) {
-        if (hasSync2Ext) {
-            enabledExts.push_back("VK_KHR_synchronization2");
-        } else {
-            LOGW("VK_KHR_synchronization2 absent — framegen will use barrier compat shim");
-        }
-    }
-
-    // vulkanMemoryModel: core in 1.2 but optional even there; needs extension on 1.1
-    if (!api12 && has_extension(avail, "VK_KHR_vulkan_memory_model"))
-        enabledExts.push_back("VK_KHR_vulkan_memory_model");
-
-    if (!out.hasRobustness2) {
-        // Mali (most revisions), older Adreno, and PowerVR don't expose
-        // VK_EXT_robustness2. Framegen handles this by binding a tiny 1x1
-        // fallback descriptor image instead of relying on the nullDescriptor
-        // feature — visually identical, ~zero perf cost. This is informational,
-        // not an error.
-        LOGI("VK_EXT_robustness2 absent — using 1x1 fallback descriptor image (no functional impact)");
-    }
-
-    // Query optional feature support before requesting them in vkCreateDevice.
-    VkPhysicalDeviceVulkanMemoryModelFeaturesKHR memModelQuery{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES_KHR,
-    };
-    VkPhysicalDeviceFeatures2 features2Query{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &memModelQuery,
-    };
-    vkGetPhysicalDeviceFeatures2(out.physicalDevice, &features2Query);
-    const bool hasMemModel = memModelQuery.vulkanMemoryModel;
-
-    // Feature chain using extension-specific structs (compatible with all API versions).
-    VkPhysicalDeviceRobustness2FeaturesEXT robustness2{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
-        .nullDescriptor = VK_TRUE,
-    };
-    VkPhysicalDeviceVulkanMemoryModelFeaturesKHR memModel{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES_KHR,
-        .pNext = out.hasRobustness2 ? &robustness2 : nullptr,
-        .vulkanMemoryModel = hasMemModel ? VK_TRUE : VK_FALSE,
-    };
-    const bool enableSync2 = api13 || hasSync2Ext;
-    VkPhysicalDeviceSynchronization2FeaturesKHR sync2{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR,
-        .pNext = &memModel,
-        .synchronization2 = VK_TRUE,
-    };
-    VkPhysicalDeviceTimelineSemaphoreFeaturesKHR timelineSem{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR,
-        .pNext = enableSync2 ? static_cast<void*>(&sync2) : static_cast<void*>(&memModel),
-        .timelineSemaphore = VK_TRUE,
-    };
-    VkPhysicalDeviceSamplerYcbcrConversionFeatures ycbcr{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLER_YCBCR_CONVERSION_FEATURES,
-        .pNext = &timelineSem,
-        .samplerYcbcrConversion = VK_TRUE,
-    };
-
+    // Legacy framegen creates its own VkDevice. Its timeline, sync2, VMM
+    // and null-descriptor settings must not leak onto this RGBA bridge.
+    // Direct shaders use this device and need only storage image formats
+    // and (if selected) shaderFloat16.
+    VkPhysicalDeviceFeatures required{};
     VkPhysicalDeviceShaderFloat16Int8Features half{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
-        .pNext = &ycbcr,
-        .shaderFloat16 = fp16 ? VK_TRUE : VK_FALSE,
     };
-    VkPhysicalDeviceFeatures required{};
     if (vulkanDll) {
-        const auto &limits = props.limits;
-        if (!api12) {
-            LOGE("Vulkan %u.%u < 1.2", VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion));
+        const auto path = vk_compat::promoted12(api,
+            hasExtension(avail, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME));
+        if (fp16 && path == vk_compat::FeaturePath::unavailable) {
+            LOGE("FP16 requires %s on Vulkan 1.1", VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
             return kSessionMissingExtension;
         }
-        if (!features2Query.features.shaderStorageImageExtendedFormats) {
-            LOGE("Missing shaderStorageImageExtendedFormats");
-            return kSessionMissingExtension;
-        }
-        struct Limit { const char *name; uint32_t available, required; };
-        const Limit checks[] = {
-            {"maxPerStageDescriptorSampledImages", limits.maxPerStageDescriptorSampledImages, 111},
-            {"maxPerStageDescriptorStorageImages", limits.maxPerStageDescriptorStorageImages, 111},
-            {"maxDescriptorSetSampledImages", limits.maxDescriptorSetSampledImages, 111},
-            {"maxDescriptorSetStorageImages", limits.maxDescriptorSetStorageImages, 111},
-            {"maxPerStageResources", limits.maxPerStageResources, 226},
+        VkPhysicalDeviceFeatures2 features{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = fp16 ? &half : nullptr,
         };
-        for (const auto &limit : checks) {
-            if (limit.available < limit.required) {
-                LOGE("%s %u < %u", limit.name, limit.available, limit.required);
-                return kSessionMissingExtension;
-            }
+        vkGetPhysicalDeviceFeatures2(out.physicalDevice, &features);
+        if (const char *feature = vk_compat::missingDirectFeature(fp16, features.features, half)) {
+            LOGE("Missing %s", feature);
+            return kSessionMissingExtension;
+        }
+        if (fp16 && path == vk_compat::FeaturePath::khr)
+            enabledExts.push_back(VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME);
+        // vkGetPhysicalDeviceFeatures2 also writes the driver's Int8 bit;
+        // that optional capability isn't used by either shader family.
+        half.shaderInt8 = VK_FALSE;
+        const auto limit = vk_compat::missingDirectLimit(props.limits);
+        if (limit.name) {
+            LOGE("%s %u < %u", limit.name, limit.available, limit.required);
+            return kSessionMissingExtension;
         }
         required.shaderStorageImageExtendedFormats = VK_TRUE;
-        required.shaderSampledImageArrayDynamicIndexing = features2Query.features.shaderSampledImageArrayDynamicIndexing;
-        required.shaderStorageImageArrayDynamicIndexing = features2Query.features.shaderStorageImageArrayDynamicIndexing;
+        required.shaderSampledImageArrayDynamicIndexing = features.features.shaderSampledImageArrayDynamicIndexing;
+        required.shaderStorageImageArrayDynamicIndexing = features.features.shaderStorageImageArrayDynamicIndexing;
+    } else {
+        // Preflight the legacy engine's mandatory timeline support before it
+        // creates its separate device. Never require it for the direct DLL.
+        if (vk_compat::promoted12(api, hasExtension(avail, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME))
+                == vk_compat::FeaturePath::unavailable) {
+            LOGE("Missing %s for Lossless.dll", VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+            return kSessionMissingExtension;
+        }
+        VkPhysicalDeviceTimelineSemaphoreFeaturesKHR timeline{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES_KHR,
+        };
+        VkPhysicalDeviceFeatures2 features{
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &timeline,
+        };
+        vkGetPhysicalDeviceFeatures2(out.physicalDevice, &features);
+        if (!timeline.timelineSemaphore) {
+            LOGE("Missing timelineSemaphore for Lossless.dll");
+            return kSessionMissingExtension;
+        }
     }
 
     const float prio = 1.0f;
@@ -415,7 +344,7 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
     };
     const VkDeviceCreateInfo devInfo{
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .pNext = vulkanDll && fp16 ? static_cast<void*>(&half) : static_cast<void*>(&ycbcr),
+        .pNext = vulkanDll && fp16 ? &half : nullptr,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &qInfo,
         .enabledExtensionCount = static_cast<uint32_t>(enabledExts.size()),
@@ -470,9 +399,9 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
     }
     out.ringNext = 0;
 
-    LOGI("Vulkan session ready (compute family=%u, %zu extensions, robustness2=%s, swapchain=%s)",
-         out.computeFamilyIdx, enabledExts.size(),
-         out.hasRobustness2 ? "yes" : "no",
+    LOGI("Vulkan session ready (compute family=%u, %zu extensions, FP16=%s, swapchain=%s)",
+         out.computeFamilyIdx, enabledExts.size(), !vulkanDll ? "legacy" :
+         !fp16 ? "off" : api < VK_API_VERSION_1_2 ? "KHR" : "core",
          out.hasSwapchain ? "yes" : "no");
     return kOk;
 }
@@ -609,8 +538,6 @@ void destroy_session(VulkanSession &s) {
     s.computeQueue = VK_NULL_HANDLE;
     s.computeFamilyIdx = UINT32_MAX;
     s.deviceUuid = 0;
-    s.hasRobustness2 = false;
-    s.hasQueueFamilyForeign = false;
     s.hasSwapchain = false;
     s.pfnCreateAndroidSurfaceKHR = nullptr;
     s.pfnDestroySurfaceKHR = nullptr;

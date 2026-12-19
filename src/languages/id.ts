@@ -515,7 +515,7 @@ export default {
     StreamInputFpsDesc:
       'Saat pembuatan frame cerdas aktif, mode otomatis mendeteksi konten 30 FPS yang digandakan dalam streaming 60 FPS. Anda juga dapat memilih 30 atau 60 FPS.',
     LosslessDllImportDesc:
-      'Impor lsfg-vk.dll dari cabang lsfg-vk Steam (build 24979361) atau Lossless.dll dari cabang bawaan. Streaming berikutnya menggunakan berkas yang terakhir diimpor.',
+      'Impor lsfg-vk.dll (Vulkan 1.1+) dari cabang lsfg-vk Steam (build 24979361) atau Lossless.dll dari cabang bawaan. Streaming berikutnya menggunakan berkas yang terakhir diimpor.',
     ImportLosslessDll: 'Impor DLL',
     LosslessDllImported:
       '{{file}} telah diimpor. Kompatibilitas GPU diperiksa saat streaming dimulai dengan LSFG aktif.',

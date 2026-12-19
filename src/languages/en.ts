@@ -511,7 +511,7 @@ export default {
     StreamInputFpsDesc:
       'With smart frame generation enabled, Auto detects duplicated 30 FPS content in a 60 FPS stream. Select 30 or 60 FPS to override.',
     LosslessDllImportDesc:
-      'Import one file from your copy of Lossless Scaling. Use lsfg-vk.dll from the Steam lsfg-vk branch (build 24979361) or Lossless.dll from the default branch. The next stream uses the last file imported.',
+      'Import one file from your copy of Lossless Scaling. Use lsfg-vk.dll (Vulkan 1.1+) from the Steam lsfg-vk branch (build 24979361) or Lossless.dll from the default branch. The next stream uses the last file imported.',
     ImportLosslessDll: 'Import DLL',
     LosslessDllImported:
       '{{file}} imported. GPU compatibility is checked when you start a stream with LSFG enabled.',

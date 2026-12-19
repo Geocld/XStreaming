@@ -442,7 +442,7 @@ export default {
     StreamInputFpsDesc:
       'スマートフレーム生成が有効なとき、自動モードは60 FPS配信に含まれる30 FPS映像の重複フレームを検出します。30または60 FPSに固定することもできます。',
     LosslessDllImportDesc:
-      'Steam の lsfg-vk ブランチ（ビルド 24979361）の lsfg-vk.dll または通常版の Lossless.dll をインポートしてください。次回の配信では最後にインポートしたファイルを使用します。',
+      'Steam の lsfg-vk ブランチ（ビルド 24979361）の lsfg-vk.dll（Vulkan 1.1+） または通常版の Lossless.dll をインポートしてください。次回の配信では最後にインポートしたファイルを使用します。',
     ImportLosslessDll: 'DLLをインポート',
     LosslessDllImported:
       '{{file}} をインポートしました。LSFG を有効にしてストリーミングを開始すると GPU の互換性を確認します。',

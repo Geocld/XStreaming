@@ -154,7 +154,7 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_lsfg_android_session_NativeBridge_isFramegenFp16Supported(
         JNIEnv *env, jobject /*thiz*/, jstring cacheDir) {
     // A null cache denotes direct SPIR-V loading from the Vulkan DLL.
-    if (!lsfg_android::device_supports_float16()) {
+    if (!lsfg_android::device_supports_float16(cacheDir == nullptr)) {
         return JNI_FALSE;
     }
     if (cacheDir == nullptr) {

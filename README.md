@@ -63,10 +63,12 @@ For native streaming, import **one** file from your own Steam copy of Lossless S
 
 | Steam branch | File | Android renderer |
 | --- | --- | --- |
-| `lsfg-vk` (build `24979361`) | `lsfg-vk.dll` | Vulkan compute on the render device. Requires Vulkan 1.2 with sufficient storage image support and descriptor limits. Tested on Adreno 840. |
+| `lsfg-vk` (build `24979361`) | `lsfg-vk.dll` | Vulkan 1.1 or later with Android hardware buffer support, extended storage image formats, 32×32 workgroups and sufficient descriptor limits. Tested on Adreno 840. |
 | Default | `Lossless.dll` | Original [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) path |
 
 For the Vulkan file, switch to [the lsfg-vk branch](https://lsfg-vk.dev/docs/installation/) in the Steam properties for Lossless Scaling and copy the file from the installation directory. Keep the original filename. Only the tested layout is accepted (SHA-256 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`). If the GPU cannot initialize the Vulkan path, streaming continues without LSFG. Import the default branch file to switch back. XStreaming does not bundle either DLL or extracted shaders.
+
+For `lsfg-vk.dll`, the GPU must support 111 sampled images and 111 storage images per set and compute stage, and 226 resources per stage. FP16 needs `shaderFloat16` and, on Vulkan 1.1, `VK_KHR_shader_float16_int8`. Without FP16 support the app uses FP32. If a required feature or limit is missing, the stream shows the initialization error.
 
 Frame generation is off by default. On first use, LSFG detects the input frame rate automatically and defaults to 2×. For example, 30 FPS input targets 60 FPS. Display refresh rate, thermal limits and device load can affect the actual frame rate. WFG does not require a DLL.
 

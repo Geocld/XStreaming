@@ -479,7 +479,7 @@ export default {
     StreamInputFpsDesc:
       'Bei aktivierter Frame-Generierung erkennt Automatisch doppelte Bilder von 30-FPS-Spielen im 60-FPS-Stream. Alternativ 30 oder 60 FPS auswählen.',
     LosslessDllImportDesc:
-      'Eine Datei genügt. Importiere lsfg-vk.dll aus dem Steam-Zweig lsfg-vk (Build 24979361) oder Lossless.dll aus dem Standardzweig. Der nächste Stream verwendet die zuletzt importierte Datei.',
+      'Eine Datei genügt. Importiere lsfg-vk.dll (Vulkan 1.1+) aus dem Steam-Zweig lsfg-vk (Build 24979361) oder Lossless.dll aus dem Standardzweig. Der nächste Stream verwendet die zuletzt importierte Datei.',
     ImportLosslessDll: 'DLL importieren',
     LosslessDllImported:
       '{{file}} wurde importiert. Die GPU-Kompatibilität wird beim Streamstart mit aktiviertem LSFG geprüft.',

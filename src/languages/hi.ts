@@ -453,7 +453,7 @@ export default {
     StreamInputFpsDesc:
       'स्मार्ट फ़्रेम जनरेशन चालू होने पर ऑटो मोड 60 FPS स्ट्रीम में दोहराए गए 30 FPS फ़्रेम पहचानता है। आप 30 या 60 FPS भी चुन सकते हैं।',
     LosslessDllImportDesc:
-      'Steam की lsfg-vk शाखा (बिल्ड 24979361) से lsfg-vk.dll या डिफ़ॉल्ट शाखा से Lossless.dll आयात करें। अगली स्ट्रीम में अंतिम आयातित फ़ाइल इस्तेमाल होगी।',
+      'Steam की lsfg-vk शाखा (बिल्ड 24979361) से lsfg-vk.dll (Vulkan 1.1+) या डिफ़ॉल्ट शाखा से Lossless.dll आयात करें। अगली स्ट्रीम में अंतिम आयातित फ़ाइल इस्तेमाल होगी।',
     ImportLosslessDll: 'DLL आयात करें',
     LosslessDllImported:
       '{{file}} इंपोर्ट हो गई है। LSFG चालू होने पर स्ट्रीम शुरू करते समय GPU की संगतता जाँची जाएगी।',

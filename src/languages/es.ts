@@ -404,7 +404,7 @@ export default {
     StreamInputFpsDesc:
       'Con la generación inteligente de fotogramas, el modo automático detecta contenido de 30 FPS duplicado en una transmisión de 60 FPS. También puedes elegir 30 o 60 FPS.',
     LosslessDllImportDesc:
-      'Importa lsfg-vk.dll de la rama lsfg-vk de Steam (compilación 24979361) o Lossless.dll de la rama predeterminada. Se usará el último archivo importado en la próxima transmisión.',
+      'Importa lsfg-vk.dll (Vulkan 1.1+) de la rama lsfg-vk de Steam (compilación 24979361) o Lossless.dll de la rama predeterminada. Se usará el último archivo importado en la próxima transmisión.',
     ImportLosslessDll: 'Importar DLL',
     LosslessDllImported:
       'Se importó {{file}}. La compatibilidad de la GPU se comprobará al iniciar la transmisión con LSFG activado.',

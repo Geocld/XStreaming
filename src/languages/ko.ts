@@ -438,7 +438,7 @@ export default {
     StreamInputFpsDesc:
       '스마트 프레임 생성 사용 시 자동 모드는 60 FPS 스트림에서 중복된 30 FPS 영상을 감지합니다. 30 또는 60 FPS를 직접 선택할 수도 있습니다.',
     LosslessDllImportDesc:
-      'Steam lsfg-vk 브랜치(빌드 24979361)의 lsfg-vk.dll 또는 기본 브랜치의 Lossless.dll 중 하나를 가져오세요. 다음 스트리밍에서는 마지막으로 가져온 파일이 사용됩니다.',
+      'Steam lsfg-vk 브랜치(빌드 24979361)의 lsfg-vk.dll (Vulkan 1.1+) 또는 기본 브랜치의 Lossless.dll 중 하나를 가져오세요. 다음 스트리밍에서는 마지막으로 가져온 파일이 사용됩니다.',
     ImportLosslessDll: 'DLL 가져오기',
     LosslessDllImported:
       '{{file}} 가져오기를 완료했습니다. LSFG를 켜고 스트리밍을 시작할 때 GPU 호환성을 확인합니다.',

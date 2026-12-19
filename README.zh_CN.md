@@ -64,10 +64,12 @@ XStreaming v2新增了双渲染内核机制，已兼容webview低于91的设备�
 
 | Steam 分支 | 文件名 | Android 插帧方式 |
 | --- | --- | --- |
-| `lsfg-vk`（构建 `24979361`） | `lsfg-vk.dll` | 在渲染设备上直接执行 Vulkan 计算。需要 Vulkan 1.2、足够的图像存储能力和描述符配额，已在 Adreno 840 验证。 |
+| `lsfg-vk`（构建 `24979361`） | `lsfg-vk.dll` | 需要 Vulkan 1.1 或更高版本、Android 硬件缓冲区、扩展存储图像格式、32×32 计算工作组和足够的描述符配额。已在 Adreno 840 验证。 |
 | 默认分支 | `Lossless.dll` | 原有 [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) 路径 |
 
 获取新版文件时，在 Steam 的 Lossless Scaling 属性中切换到 [lsfg-vk 分支](https://lsfg-vk.dev/docs/installation/)，从安装目录复制文件并保留原名。当前只接受已验证版本，SHA-256 为 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`。设备无法初始化新版时，串流会继续播放原画面。需要切回原版时导入默认分支的文件即可。应用不附带 DLL 或提取出的着色器。
+
+`lsfg-vk.dll` 要求每个描述符集和每个计算阶段均能使用 111 个采样图像和 111 个存储图像，每阶段至少支持 226 个资源。FP16 需要 `shaderFloat16`，在 Vulkan 1.1 上还需 `VK_KHR_shader_float16_int8`。不支持 FP16 时自动使用 FP32。缺少必要特性或配额不足时，串流界面会显示初始化失败原因。
 
 智能插帧默认关闭。首次开启后默认使用 2×，输入帧率自动识别。例如，识别到 30 FPS 时目标为 60 FPS。实际显示帧率受设备刷新率、温控和负载影响。WFG 无需导入 DLL。
 
