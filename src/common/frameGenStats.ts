@@ -1,10 +1,15 @@
+import {isWfgBackend} from './frameGenBackend';
+
 type FrameCounters = {
   generatedFrameCount: number;
   postedFrameCount: number;
   uniqueCaptureCount: number;
 };
 
-export type FrameSample = FrameCounters & {timestampMs: number};
+export type FrameSample = FrameCounters & {
+  timestampMs: number;
+  wfgInputFps?: number;
+};
 
 type NativeStats = Partial<FrameCounters> & {
   state?: string;
@@ -13,6 +18,7 @@ type NativeStats = Partial<FrameCounters> & {
   kernel?: string;
   backend?: string;
   auto?: boolean;
+  inputFps?: number;
   detectedFps?: number;
 };
 
@@ -27,7 +33,7 @@ export function sampleFrameGeneration(
     const failureReason = stats?.failureReason;
     return {sample: null, framegen: failureReason ? {failureReason} : null};
   }
-  const sample = {
+  const sample: FrameSample = {
     timestampMs,
     generatedFrameCount: Number(stats.generatedFrameCount),
     postedFrameCount: Number(stats.postedFrameCount),
@@ -35,6 +41,9 @@ export function sampleFrameGeneration(
   };
   if (!Object.values(sample).every(n => Number.isFinite(n) && n >= 0)) {
     return {sample: null, framegen: null};
+  }
+  if (isWfgBackend(stats.backend)) {
+    sample.wfgInputFps = stats.auto ? stats.detectedFps : stats.inputFps;
   }
   if (
     !previous ||
@@ -44,6 +53,14 @@ export function sampleFrameGeneration(
     sample.uniqueCaptureCount < previous.uniqueCaptureCount
   ) {
     return {sample, framegen: null};
+  }
+  // A 60 FPS menu can transition to 30 FPS gameplay mid-interval. Show
+  // the new WFG mode immediately, but wait for a full interval for rates.
+  if (
+    sample.wfgInputFps !== undefined &&
+    sample.wfgInputFps !== previous.wfgInputFps
+  ) {
+    return {sample, framegen: stats};
   }
   const fps = (delta: number) =>
     Math.round((delta * 10000) / (timestampMs - previous.timestampMs)) / 10;

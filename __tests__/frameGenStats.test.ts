@@ -11,6 +11,51 @@ const stats = {
 };
 const first = sampleFrameGeneration(stats, null, 1000);
 
+test.each(['wfg_fast', 'wfg_balance'])(
+  '%s counts one full interval after switching from a 60 Hz menu to gameplay',
+  backend => {
+    const menu = {...stats, backend, auto: true, detectedFps: 60};
+    const previous = sampleFrameGeneration(menu, null, 1000);
+    const game = {
+      ...menu,
+      detectedFps: 30,
+      postedFrameCount: 150,
+      uniqueCaptureCount: 75,
+      generatedFrameCount: 75,
+    };
+    const mixed = sampleFrameGeneration(game, previous.sample, 2000);
+    expect(mixed.framegen).toEqual(game);
+    const stable = sampleFrameGeneration(
+      {
+        ...game,
+        postedFrameCount: 210,
+        uniqueCaptureCount: 105,
+        generatedFrameCount: 105,
+      },
+      mixed.sample,
+      3000,
+    );
+    expect(stable.framegen).toMatchObject({
+      detectedFps: 30,
+      rawFps: 30,
+      generatedFps: 30,
+      totalFps: 60,
+    });
+    const manual = sampleFrameGeneration(
+      {
+        ...game,
+        auto: false,
+        detectedFps: 0,
+        inputFps: 60,
+        postedFrameCount: 240,
+      },
+      mixed.sample,
+      3000,
+    );
+    expect(manual.framegen).not.toHaveProperty('rawFps');
+  },
+);
+
 test('wait for actual output before replacing WebRTC FPS', () => {
   expect(first.framegen).toBeNull();
   expect(sampleFrameGeneration(stats, first.sample, 2000).framegen).toBeNull();
