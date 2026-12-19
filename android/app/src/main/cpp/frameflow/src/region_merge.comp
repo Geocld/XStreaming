@@ -60,14 +60,23 @@ void main() {
     vec3 alternate = reverseAt(q);
     float diff = peak(abs(base.rgb-alternate));
     if (diff<.004) return;
-    float direction = clamp((error(uv,f,base.rgb)-error(uv,r,alternate))*1.1,-.17,.17);
+    // There may be motion disagreement even on a continuous, fast-moving
+    // background. Only change the primary prediction when the reverse
+    // prediction explains the observed endpoints better in this patch.
+    float ef = error(uv,f,base.rgb);
+    float er = error(uv,r,alternate);
+    float gain = ef-er;
+    if (gain<=.008) return;
+    float evidence = smoothstep(.008,.060,gain) * (1.-smoothstep(.07,.20,er));
+    if (evidence<=0.) return;
+    float direction = clamp(gain*1.1,0.,.17);
     // A patch near a crop border may need a reference pixel outside it.
     // Trust the full-frame estimate when that happens.
     vec2 left = vec2(q) + r.xy * 2. * t * inverseScale;
     vec2 right = vec2(q) + r.zw * 2. * (1.-t) * inverseScale;
     vec2 avail = min(min(left,right),vec2(extent)-max(left,right));
     conflict *= smoothstep(-4.,18.,min(avail.x,avail.y));
-    float w = conflict * feather.x * feather.y * (.5+direction);
+    float w = evidence * conflict * feather.x * feather.y * (.5+direction);
     // A conflicting bright background must not overwrite a dark object
     // when the reverse view has no better endpoint support.
     w *= 1.-.85*smoothstep(.12,.37,diff)*(1.-smoothstep(.0,.16,direction));
