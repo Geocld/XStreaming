@@ -9,9 +9,13 @@
 #include <vector>
 
 #include "crash_reporter.hpp"
+#include "init_error.hpp"
 
 #define LOG_TAG "lsfg-vk-session"
-#define LOGE(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_ERROR, __VA_ARGS__)
+#define LOGE(...) do { \
+    ::lsfg_android::initFailed(__VA_ARGS__); \
+    ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_ERROR, __VA_ARGS__); \
+} while (false)
 #define LOGW(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_WARN,  __VA_ARGS__)
 #define LOGI(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_INFO,  __VA_ARGS__)
 
@@ -106,11 +110,14 @@ VkInstance make_instance(bool &hasSurfaceExts) {
         .ppEnabledExtensionNames = enabled.data(),
     };
     VkInstance inst = VK_NULL_HANDLE;
-    if (vkCreateInstance(&info, nullptr, &inst) != VK_SUCCESS) return VK_NULL_HANDLE;
+    if (auto rc = vkCreateInstance(&info, nullptr, &inst); rc != VK_SUCCESS) {
+        LOGE("vkCreateInstance (VkResult %d)", int(rc));
+        return VK_NULL_HANDLE;
+    }
     return inst;
 }
 
-VkPhysicalDevice pick_physical_device(VkInstance inst) {
+VkPhysicalDevice pick_physical_device(VkInstance inst, const char *&missing) {
     uint32_t count = 0;
     vkEnumeratePhysicalDevices(inst, &count, nullptr);
     if (count == 0) return VK_NULL_HANDLE;
@@ -127,7 +134,7 @@ VkPhysicalDevice pick_physical_device(VkInstance inst) {
 
         bool ok = true;
         for (const char *req : kRequiredDeviceExt) {
-            if (!has_extension(exts, req)) { ok = false; break; }
+            if (!has_extension(exts, req)) { missing = req; ok = false; break; }
         }
         if (ok) return d;
     }
@@ -208,9 +215,11 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         }
     }
 
-    out.physicalDevice = pick_physical_device(out.instance);
+    const char *missing = nullptr;
+    out.physicalDevice = pick_physical_device(out.instance, missing);
     if (out.physicalDevice == VK_NULL_HANDLE) {
-        LOGE("No physical device with all required extensions");
+        if (missing) LOGE("Missing %s", missing);
+        else LOGE("No Vulkan physical device");
         return kSessionMissingExtension;
     }
 
@@ -370,14 +379,27 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
     VkPhysicalDeviceFeatures required{};
     if (vulkanDll) {
         const auto &limits = props.limits;
-        if (!api12 || !features2Query.features.shaderStorageImageExtendedFormats ||
-            limits.maxPerStageDescriptorSampledImages < 111 ||
-            limits.maxPerStageDescriptorStorageImages < 111 ||
-            limits.maxDescriptorSetSampledImages < 111 ||
-            limits.maxDescriptorSetStorageImages < 111 ||
-            limits.maxPerStageResources < 226) {
-            LOGE("Vulkan DLL requires Vulkan 1.2 and extended storage image descriptors");
+        if (!api12) {
+            LOGE("Vulkan %u.%u < 1.2", VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion));
             return kSessionMissingExtension;
+        }
+        if (!features2Query.features.shaderStorageImageExtendedFormats) {
+            LOGE("Missing shaderStorageImageExtendedFormats");
+            return kSessionMissingExtension;
+        }
+        struct Limit { const char *name; uint32_t available, required; };
+        const Limit checks[] = {
+            {"maxPerStageDescriptorSampledImages", limits.maxPerStageDescriptorSampledImages, 111},
+            {"maxPerStageDescriptorStorageImages", limits.maxPerStageDescriptorStorageImages, 111},
+            {"maxDescriptorSetSampledImages", limits.maxDescriptorSetSampledImages, 111},
+            {"maxDescriptorSetStorageImages", limits.maxDescriptorSetStorageImages, 111},
+            {"maxPerStageResources", limits.maxPerStageResources, 226},
+        };
+        for (const auto &limit : checks) {
+            if (limit.available < limit.required) {
+                LOGE("%s %u < %u", limit.name, limit.available, limit.required);
+                return kSessionMissingExtension;
+            }
         }
         required.shaderStorageImageExtendedFormats = VK_TRUE;
         required.shaderSampledImageArrayDynamicIndexing = features2Query.features.shaderSampledImageArrayDynamicIndexing;
@@ -400,8 +422,8 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         .ppEnabledExtensionNames = enabledExts.data(),
         .pEnabledFeatures = vulkanDll ? &required : nullptr,
     };
-    if (vkCreateDevice(out.physicalDevice, &devInfo, nullptr, &out.device) != VK_SUCCESS) {
-        LOGE("vkCreateDevice failed");
+    if (auto rc = vkCreateDevice(out.physicalDevice, &devInfo, nullptr, &out.device); rc != VK_SUCCESS) {
+        LOGE("vkCreateDevice (VkResult %d)", int(rc));
         return kSessionDeviceCreateFailed;
     }
     // Populate per-device table — these pointers stay valid for our device
@@ -415,8 +437,8 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = out.computeFamilyIdx,
     };
-    if (out.fn.vkCreateCommandPool(out.device, &poolInfo, nullptr, &out.commandPool) != VK_SUCCESS) {
-        LOGE("vkCreateCommandPool failed");
+    if (auto rc = out.fn.vkCreateCommandPool(out.device, &poolInfo, nullptr, &out.commandPool); rc != VK_SUCCESS) {
+        LOGE("vkCreateCommandPool (VkResult %d)", int(rc));
         return kSessionDeviceCreateFailed;
     }
 
@@ -430,9 +452,9 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
         .commandBufferCount = kCommandRingSize,
     };
-    if (out.fn.vkAllocateCommandBuffers(out.device, &cbai,
-            out.ringCommandBuffers.data()) != VK_SUCCESS) {
-        LOGE("vkAllocateCommandBuffers(ring) failed");
+    if (auto rc = out.fn.vkAllocateCommandBuffers(out.device, &cbai,
+            out.ringCommandBuffers.data()); rc != VK_SUCCESS) {
+        LOGE("vkAllocateCommandBuffers (VkResult %d)", int(rc));
         return kSessionDeviceCreateFailed;
     }
     for (uint32_t i = 0; i < kCommandRingSize; ++i) {
@@ -440,8 +462,8 @@ int create_session(VulkanSession &out, bool vulkanDll, bool fp16) {
             .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
             // Unsignaled: first acquireCommandRing on this slot skips the wait.
         };
-        if (out.fn.vkCreateFence(out.device, &fi, nullptr, &out.ringFences[i]) != VK_SUCCESS) {
-            LOGE("vkCreateFence(ring %u) failed", i);
+        if (auto rc = out.fn.vkCreateFence(out.device, &fi, nullptr, &out.ringFences[i]); rc != VK_SUCCESS) {
+            LOGE("vkCreateFence (VkResult %d)", int(rc));
             return kSessionDeviceCreateFailed;
         }
         out.ringFenceArmed[i] = false;

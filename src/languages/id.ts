@@ -517,7 +517,9 @@ export default {
     LosslessDllImportDesc:
       'Impor lsfg-vk.dll dari cabang lsfg-vk Steam (build 24979361) atau Lossless.dll dari cabang bawaan. Streaming berikutnya menggunakan berkas yang terakhir diimpor.',
     ImportLosslessDll: 'Impor DLL',
-    LosslessDllImported: '{{file}} sudah diimpor dan interpolasi frame LSFG siap digunakan.',
+    LosslessDllImported:
+      '{{file}} telah diimpor. Kompatibilitas GPU diperiksa saat streaming dimulai dengan LSFG aktif.',
+    FrameGenFallback: 'Memutar streaming asli tanpa pembuatan frame',
     LosslessDllNotImported: 'LSFG DLL belum diimpor.',
     LosslessDllImportSuccess: 'LSFG DLL berhasil diimpor.',
     LosslessDllImportFailed: 'Gagal mengimpor LSFG DLL',

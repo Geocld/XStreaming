@@ -10,6 +10,7 @@
 #include "android_vk_probe.hpp"
 #include "crash_reporter.hpp"
 #include "lsfg_render_loop.hpp"
+#include "init_error.hpp"
 #include "nnapi_npu.hpp"
 
 #include <android/hardware_buffer_jni.h>
@@ -92,6 +93,7 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         jint targetFpsCap, jfloat emaAlpha,
         jfloat outlierRatio, jfloat vsyncSlackMs,
         jint queueDepth, jstring vulkanDll) {
+    lsfg_android::initError[0] = 0;
     const std::string cache = jstring_to_std(env, cacheDir);
     if (cache.empty() || width <= 0 || height <= 0) {
         return lsfg_android::kErrDllUnreadable;
@@ -136,6 +138,11 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         .vulkanDll = vulkanDll ? dll.c_str() : nullptr,
     };
     return lsfg_android::initRenderLoop(cache.c_str(), cfg);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_lsfg_android_session_NativeBridge_getInitError(JNIEnv *env, jclass) {
+    return env->NewStringUTF(lsfg_android::initError);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

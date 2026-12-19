@@ -493,7 +493,9 @@ export default {
     LosslessDllImportDesc:
       '只需导入一份正版文件。新版使用 Steam 的 lsfg-vk 分支（构建 24979361）中的 lsfg-vk.dll，原版使用默认分支的 Lossless.dll。下次串流使用最后导入的文件。',
     ImportLosslessDll: '导入 DLL',
-    LosslessDllImported: '已导入 {{file}}，下次串流时生效',
+    LosslessDllImported:
+      '已导入 {{file}}。开启 LSFG 后，开始串流时会检查 GPU 兼容性。',
+    FrameGenFallback: '插帧不可用，正在播放原始串流',
     LosslessDllNotImported: '尚未导入 LSFG DLL。',
     LosslessDllImportSuccess: 'LSFG DLL 导入成功',
     LosslessDllImportFailed: 'LSFG DLL 导入失败',

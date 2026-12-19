@@ -169,6 +169,11 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           </View>
         )}
       </View>
+      {!!framegen?.failureReason && (
+        <Text selectable style={styles.failure}>
+          {t('FrameGenFallback')} · {framegen.failureReason}
+        </Text>
+      )}
     </View>
   );
 };
@@ -190,6 +195,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   containerV: {
+    maxWidth: '100%',
     flex: 1,
     justifyContent: 'flex-start',
     position: 'absolute',
@@ -201,6 +207,15 @@ const styles = StyleSheet.create({
   wrapperV: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     padding: 2,
+  },
+  failure: {
+    alignSelf: 'center',
+    maxWidth: '98%',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    fontSize: 12,
+    color: '#ffda90',
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
   },
   text: {
     fontSize: 10,

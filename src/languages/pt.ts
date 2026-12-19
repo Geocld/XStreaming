@@ -496,7 +496,9 @@ export default {
     LosslessDllImportDesc:
       'Importe lsfg-vk.dll do ramo lsfg-vk do Steam (build 24979361) ou Lossless.dll do ramo padrão. A próxima transmissão usa o último arquivo importado.',
     ImportLosslessDll: 'Importar DLL',
-    LosslessDllImported: '{{file}} foi importado e a interpolação de quadros LSFG está pronta para uso.',
+    LosslessDllImported:
+      '{{file}} importado. A compatibilidade da GPU será verificada ao iniciar a transmissão com o LSFG ativado.',
+    FrameGenFallback: 'Reproduzindo a transmissão original sem geração de quadros',
     LosslessDllNotImported: 'LSFG DLL ainda não foi importado.',
     LosslessDllImportSuccess: 'LSFG DLL importado com sucesso.',
     LosslessDllImportFailed: 'Falha ao importar LSFG DLL',

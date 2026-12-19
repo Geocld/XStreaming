@@ -444,7 +444,9 @@ export default {
     LosslessDllImportDesc:
       'Steam の lsfg-vk ブランチ（ビルド 24979361）の lsfg-vk.dll または通常版の Lossless.dll をインポートしてください。次回の配信では最後にインポートしたファイルを使用します。',
     ImportLosslessDll: 'DLLをインポート',
-    LosslessDllImported: '{{file}}がインポートされ、LSFGフレーム補間を利用できます。',
+    LosslessDllImported:
+      '{{file}} をインポートしました。LSFG を有効にしてストリーミングを開始すると GPU の互換性を確認します。',
+    FrameGenFallback: 'フレーム生成なしで元の映像を再生中',
     LosslessDllNotImported: 'LSFG DLLはまだインポートされていません。',
     LosslessDllImportSuccess: 'LSFG DLLをインポートしました。',
     LosslessDllImportFailed: 'LSFG DLLをインポートできませんでした',

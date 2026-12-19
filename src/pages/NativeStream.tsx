@@ -49,6 +49,7 @@ import {
   frameGenQualityKeys,
 } from '../common/frameGenQuality';
 import PerfPanel from '../components/PerfPanel';
+import {sampleFrameGeneration, FrameSample} from '../common/frameGenStats';
 import RecordingIndicator from '../components/RecordingIndicator';
 import gameRecorder from '../utils/gameRecorder';
 import screenshot from '../utils/screenshot';
@@ -361,7 +362,20 @@ export function NativeStreamScreenBase({
   const audioGainRef = React.useRef(1);
   const keepaliveInterval = React.useRef<any>(null);
   const performanceInterval = React.useRef<any>(null);
-  const frameGenStatsSampleRef = React.useRef<any>(null);
+  const frameGenStatsSampleRef = React.useRef<FrameSample | null>(null);
+
+  React.useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      'XStreamingLsfgUnavailable',
+      (reason: string) => {
+        ToastAndroid.show(
+          `${t('FrameGenFallback')}\n${reason}`,
+          ToastAndroid.LONG,
+        );
+      },
+    );
+    return () => subscription.remove();
+  }, [t]);
   const connectStateRef = React.useRef<any>('');
   const reconnectTimerRef = React.useRef<any>(null);
   const reconnectPendingRef = React.useRef(false);
@@ -2977,9 +2991,6 @@ export function NativeStreamScreenBase({
       return;
     }
 
-    const roundFps = (value: number) =>
-      Number.isFinite(value) && value >= 0 ? Math.round(value * 10) / 10 : 0;
-
     const mergeVideoStats = async (streamPerformance: any) => {
       const wfgStatsSelected =
         smartFrameGenerationEnabled && isWfgBackend(frameGenBackend);
@@ -3008,60 +3019,13 @@ export function NativeStreamScreenBase({
           frameGenStatsSampleRef.current = null;
           return videoStats;
         }
-        const currentSample = {
-          timestampMs: Date.now(),
-          generatedFrameCount: Number(stats?.generatedFrameCount) || 0,
-          postedFrameCount: Number(stats?.postedFrameCount) || 0,
-          uniqueCaptureCount: Number(stats?.uniqueCaptureCount) || 0,
-        };
-        const previousSample = frameGenStatsSampleRef.current;
-        let rawFps = 0;
-        let generatedFps = 0;
-        let totalFps = rawFps;
-
-        if (
-          previousSample &&
-          currentSample.timestampMs > previousSample.timestampMs &&
-          currentSample.generatedFrameCount >=
-          previousSample.generatedFrameCount &&
-          currentSample.postedFrameCount >= previousSample.postedFrameCount &&
-          currentSample.uniqueCaptureCount >= previousSample.uniqueCaptureCount
-        ) {
-          const elapsedSeconds =
-            (currentSample.timestampMs - previousSample.timestampMs) / 1000;
-          const rawDelta =
-            currentSample.uniqueCaptureCount -
-            previousSample.uniqueCaptureCount;
-          const generatedDelta =
-            currentSample.generatedFrameCount -
-            previousSample.generatedFrameCount;
-          const totalDelta =
-            currentSample.postedFrameCount - previousSample.postedFrameCount;
-
-          if (elapsedSeconds > 0) {
-            rawFps = roundFps(rawDelta / elapsedSeconds);
-            generatedFps = roundFps(generatedDelta / elapsedSeconds);
-            totalFps = roundFps(totalDelta / elapsedSeconds);
-          }
-        }
-
-        frameGenStatsSampleRef.current = currentSample;
-        if (!previousSample) return videoStats;
-        return {
-          ...videoStats,
-          framegen: {
-            rawFps,
-            generatedFps,
-            totalFps,
-            multiplier: Number(stats?.multiplier) || 0,
-            auto: stats?.auto === true,
-            detectedFps: Number(stats?.detectedFps) || 0,
-            backend: stats?.backend || frameGenBackend,
-            kernel: stats?.kernel || (wfgStatsSelected ? 'WFG' : 'LSFG'),
-            state: stats?.state || 'active',
-            failureReason: stats?.failureReason || '',
-          },
-        };
+        const {sample, framegen} = sampleFrameGeneration(
+          stats,
+          frameGenStatsSampleRef.current,
+          Date.now(),
+        );
+        frameGenStatsSampleRef.current = sample;
+        return {...videoStats, framegen};
       } catch (e) {
         frameGenStatsSampleRef.current = null;
         return streamPerformance;

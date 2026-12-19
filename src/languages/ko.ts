@@ -440,7 +440,9 @@ export default {
     LosslessDllImportDesc:
       'Steam lsfg-vk 브랜치(빌드 24979361)의 lsfg-vk.dll 또는 기본 브랜치의 Lossless.dll 중 하나를 가져오세요. 다음 스트리밍에서는 마지막으로 가져온 파일이 사용됩니다.',
     ImportLosslessDll: 'DLL 가져오기',
-    LosslessDllImported: '{{file}}을 가져왔으며 LSFG 프레임 보간 기능을 사용할 수 있습니다.',
+    LosslessDllImported:
+      '{{file}} 가져오기를 완료했습니다. LSFG를 켜고 스트리밍을 시작할 때 GPU 호환성을 확인합니다.',
+    FrameGenFallback: '프레임 생성 없이 원본 스트림 재생 중',
     LosslessDllNotImported: 'LSFG DLL을 아직 가져오지 않았습니다.',
     LosslessDllImportSuccess: 'LSFG DLL을 성공적으로 가져왔습니다.',
     LosslessDllImportFailed: 'LSFG DLL을 가져오지 못했습니다',

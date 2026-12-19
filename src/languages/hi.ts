@@ -455,7 +455,9 @@ export default {
     LosslessDllImportDesc:
       'Steam की lsfg-vk शाखा (बिल्ड 24979361) से lsfg-vk.dll या डिफ़ॉल्ट शाखा से Lossless.dll आयात करें। अगली स्ट्रीम में अंतिम आयातित फ़ाइल इस्तेमाल होगी।',
     ImportLosslessDll: 'DLL आयात करें',
-    LosslessDllImported: '{{file}} आयात हो चुकी है और LSFG फ़्रेम इंटरपोलेशन उपयोग के लिए तैयार है।',
+    LosslessDllImported:
+      '{{file}} इंपोर्ट हो गई है। LSFG चालू होने पर स्ट्रीम शुरू करते समय GPU की संगतता जाँची जाएगी।',
+    FrameGenFallback: 'फ़्रेम जनरेशन के बिना मूल स्ट्रीम चल रही है',
     LosslessDllNotImported: 'LSFG DLL अभी आयात नहीं हुई है।',
     LosslessDllImportSuccess: 'LSFG DLL सफलतापूर्वक आयात हुई।',
     LosslessDllImportFailed: 'LSFG DLL आयात नहीं हो सकी',

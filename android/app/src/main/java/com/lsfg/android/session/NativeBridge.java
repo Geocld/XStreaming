@@ -23,6 +23,9 @@ public final class NativeBridge {
 
     public static native boolean isFramegenFp16Supported(String cacheDir);
 
+    // Read immediately after a failed initContext on the same worker.
+    public static native String getInitError();
+
     public static native int initContext(
             String cacheDir,
             int width,

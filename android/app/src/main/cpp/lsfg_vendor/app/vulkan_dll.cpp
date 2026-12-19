@@ -2,6 +2,7 @@
 // The stage names follow the MIT framegen renderer. No desktop runtime, shader
 // blobs, external semaphore handles or second Vulkan device are needed.
 #include "vulkan_dll.hpp"
+#include "init_error.hpp"
 #include "android_vk_session.hpp"
 #include <android/log.h>
 #include <pe-parse/parse.h>
@@ -31,8 +32,8 @@ int collect(void *opaque, const peparse::resource &res) {
     return 0;
 }
 
-void check(VkResult result) {
-    if (result != VK_SUCCESS) throw std::runtime_error("Vulkan result " + std::to_string(result));
+void check(const char *operation, VkResult result) {
+    if (result != VK_SUCCESS) throw std::runtime_error(std::string(operation) + " (VkResult " + std::to_string(result) + ")");
 }
 
 Extent ceilDiv(Extent input, unsigned divisor) {
@@ -121,7 +122,7 @@ struct VulkanDll::Impl {
             VkMemoryAllocateInfo info{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
             info.allocationSize = req.size;
             info.memoryTypeIndex = i;
-            check(fn.vkAllocateMemory(device, &info, nullptr, &out));
+            check("vkAllocateMemory", fn.vkAllocateMemory(device, &info, nullptr, &out));
             return;
         }
         throw std::runtime_error("No device-local memory");
@@ -142,18 +143,18 @@ struct VulkanDll::Impl {
         image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         if (binding != 4) image.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
         if (binding == 55) image.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        check(fn.vkCreateImage(device, &image, nullptr, &t.image));
+        check("vkCreateImage", fn.vkCreateImage(device, &image, nullptr, &t.image));
         VkMemoryRequirements req;
         fn.vkGetImageMemoryRequirements(device, t.image, &req);
         allocate(req, t.memory);
-        check(fn.vkBindImageMemory(device, t.image, t.memory, 0));
+        check("vkBindImageMemory", fn.vkBindImageMemory(device, t.image, t.memory, 0));
         VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         view.image = t.image;
         view.format = format;
         const bool array = binding == 4 || (format == rgba && binding != 55);
         view.viewType = array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
         view.subresourceRange = {color, 0, 1, 0, layers};
-        check(fn.vkCreateImageView(device, &view, nullptr, &t.view));
+        check("vkCreateImageView", fn.vkCreateImageView(device, &view, nullptr, &t.view));
         VkDescriptorImageInfo info{VK_NULL_HANDLE, t.view, general};
         bindings[binding].push_back(info);
         if (binding > 4 && binding < 55) bindings[binding + 1].push_back(info);
@@ -198,11 +199,11 @@ struct VulkanDll::Impl {
         VkBufferCreateInfo buf{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         buf.size = sizeof(Parameters);
         buf.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        check(fn.vkCreateBuffer(device, &buf, nullptr, &params));
+        check("vkCreateBuffer", fn.vkCreateBuffer(device, &buf, nullptr, &params));
         VkMemoryRequirements req;
         fn.vkGetBufferMemoryRequirements(device, params, &req);
         allocate(req, constants);
-        check(fn.vkBindBufferMemory(device, params, constants, 0));
+        check("vkBindBufferMemory", fn.vkBindBufferMemory(device, params, constants, 0));
 
         for (unsigned i = 0; i < 3; ++i) {
             VkSamplerCreateInfo info{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -211,7 +212,7 @@ struct VulkanDll::Impl {
                     ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
             info.borderColor = i == 1 ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
                                       : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-            check(fn.vkCreateSampler(device, &info, nullptr, &samplers[i]));
+            check("vkCreateSampler", fn.vkCreateSampler(device, &info, nullptr, &samplers[i]));
             bindings[i + 1].push_back({samplers[i], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED});
         }
 
@@ -224,19 +225,19 @@ struct VulkanDll::Impl {
         VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         sl.bindingCount = slots.size();
         sl.pBindings = slots.data();
-        check(fn.vkCreateDescriptorSetLayout(device, &sl, nullptr, &layout));
+        check("vkCreateDescriptorSetLayout", fn.vkCreateDescriptorSetLayout(device, &sl, nullptr, &layout));
 
         const VkDescriptorPoolSize sizes[]{{uniform, 1}, {sampler, 3}, {sampled, 111}, {storage, 111}};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.maxSets = 1;
         pi.poolSizeCount = 4;
         pi.pPoolSizes = sizes;
-        check(fn.vkCreateDescriptorPool(device, &pi, nullptr, &pool));
+        check("vkCreateDescriptorPool", fn.vkCreateDescriptorPool(device, &pi, nullptr, &pool));
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = pool;
         ai.descriptorSetCount = 1;
         ai.pSetLayouts = &layout;
-        check(fn.vkAllocateDescriptorSets(device, &ai, &set));
+        check("vkAllocateDescriptorSets", fn.vkAllocateDescriptorSets(device, &ai, &set));
 
         VkDescriptorBufferInfo bi{params, 0, sizeof(Parameters)};
         for (const auto &slot : slots) {
@@ -255,7 +256,7 @@ struct VulkanDll::Impl {
         li.pSetLayouts = &layout;
         li.pushConstantRangeCount = 1;
         li.pPushConstantRanges = &range;
-        check(fn.vkCreatePipelineLayout(device, &li, nullptr, &pipelineLayout));
+        check("vkCreatePipelineLayout", fn.vkCreatePipelineLayout(device, &li, nullptr, &pipelineLayout));
     }
 
     void load(const char *path, bool half, bool performance) {
@@ -268,12 +269,14 @@ struct VulkanDll::Impl {
         // 24 lightweight kernels in this DLL revision.
         const unsigned start = 3 + (half ? 48 : 0) + (performance ? 24 : 0);
         for (unsigned i = 0; i < shaders.size(); ++i) {
-            const auto &words = resources.at(i < 2 ? i : start + i - 2);
+            const auto id = i < 2 ? i : start + i - 2;
+            if (!resources.count(id)) throw std::runtime_error("Missing shader " + std::to_string(id));
+            const auto &words = resources.at(id);
             VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
             sm.pCode = words.data();
             sm.codeSize = words.size() * sizeof(uint32_t);
             VkShaderModule module{};
-            check(fn.vkCreateShaderModule(device, &sm, nullptr, &module));
+            check("vkCreateShaderModule", fn.vkCreateShaderModule(device, &sm, nullptr, &module));
             VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
             pi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             pi.stage.stage = cs;
@@ -282,7 +285,10 @@ struct VulkanDll::Impl {
             pi.layout = pipelineLayout;
             auto result = fn.vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pi, nullptr, &shaders[i]);
             fn.vkDestroyShaderModule(device, module, nullptr);
-            check(result);
+            if (result != VK_SUCCESS) {
+                initFailed("vkCreateComputePipelines shader %u FP%d (VkResult %d)", id, half ? 16 : 32, int(result));
+                check("vkCreateComputePipelines", result);
+            }
         }
     }
 
@@ -394,10 +400,10 @@ struct VulkanDll::Impl {
         const unsigned passes = midpoint ? 1 : count;
         for (unsigned i = 0; i < passes; ++i) {
             const auto cb = commands[i];
-            check(fn.vkResetCommandBuffer(cb, 0));
+            check("vkResetCommandBuffer", fn.vkResetCommandBuffer(cb, 0));
             VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-            check(fn.vkBeginCommandBuffer(cb, &begin));
+            check("vkBeginCommandBuffer", fn.vkBeginCommandBuffer(cb, &begin));
             if (!initialized) prepareImages(cb);
             barrier(cb);
             if (i == 0) copy(cb, input[current].image, true, sequence % 2);
@@ -408,12 +414,12 @@ struct VulkanDll::Impl {
             if (i == 0) extract(cb);
             interpolate(cb);
             copy(cb, output[midpoint ? 1 : i].image, false, 0);
-            check(fn.vkEndCommandBuffer(cb));
+            check("vkEndCommandBuffer", fn.vkEndCommandBuffer(cb));
             VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers = &cb;
-            check(fn.vkResetFences(device, 1, &fences[i]));
-            check(fn.vkQueueSubmit(vk.computeQueue, 1, &submitInfo, fences[i]));
+            check("vkResetFences", fn.vkResetFences(device, 1, &fences[i]));
+            check("vkQueueSubmit", fn.vkQueueSubmit(vk.computeQueue, 1, &submitInfo, fences[i]));
             initialized = true;
         }
         ++sequence;
@@ -428,14 +434,20 @@ bool VulkanDll::init(const char *path, const AhbImage *inputs, const std::vector
                      float inverseScale, bool half, bool performance) {
     auto &s = *state;
     if (!path || !*path || outputs.empty() || outputs.size() > s.commands.size() ||
-        !(inverseScale >= 1 && inverseScale <= 4)) return false;
+        !(inverseScale >= 1 && inverseScale <= 4)) {
+        initFailed("Invalid Vulkan DLL inputs");
+        return false;
+    }
     s.input = inputs;
     s.output = outputs.data();
     s.count = outputs.size();
     s.scale = inverseScale;
     s.full = inputs[0].extent;
     s.flow = {uint32_t(s.full.width / s.scale), uint32_t(s.full.height / s.scale)};
-    if (s.flow.width < 128 || s.flow.height < 128) return false;
+    if (s.flow.width < 128 || s.flow.height < 128) {
+        initFailed("Optical flow %ux%u < 128x128", s.flow.width, s.flow.height);
+        return false;
+    }
     try {
         s.makeFeatures(performance);
         s.makeSet();
@@ -443,12 +455,13 @@ bool VulkanDll::init(const char *path, const AhbImage *inputs, const std::vector
         VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         ai.commandPool = s.vk.commandPool;
         ai.commandBufferCount = s.count;
-        check(s.fn.vkAllocateCommandBuffers(s.device, &ai, s.commands.data()));
+        check("vkAllocateCommandBuffers", s.fn.vkAllocateCommandBuffers(s.device, &ai, s.commands.data()));
         VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         for (unsigned i = 0; i < s.count; ++i)
-            check(s.fn.vkCreateFence(s.device, &fi, nullptr, &s.fences[i]));
+            check("vkCreateFence", s.fn.vkCreateFence(s.device, &fi, nullptr, &s.fences[i]));
         return true;
     } catch (const std::exception &e) {
+        initFailed("%s", e.what());
         __android_log_print(ANDROID_LOG_ERROR, "LSFG-DLL", "Setup failed: %s", e.what());
         return false;
     }

@@ -513,7 +513,9 @@ export default {
     LosslessDllImportDesc:
       'Import one file from your copy of Lossless Scaling. Use lsfg-vk.dll from the Steam lsfg-vk branch (build 24979361) or Lossless.dll from the default branch. The next stream uses the last file imported.',
     ImportLosslessDll: 'Import DLL',
-    LosslessDllImported: '{{file}} is imported and LSFG frame interpolation is ready to use.',
+    LosslessDllImported:
+      '{{file}} imported. GPU compatibility is checked when you start a stream with LSFG enabled.',
+    FrameGenFallback: 'Using the original stream without frame generation',
     LosslessDllNotImported: 'LSFG DLL has not been imported.',
     LosslessDllImportSuccess: 'LSFG DLL imported successfully.',
     LosslessDllImportFailed: 'Failed to import LSFG DLL',
