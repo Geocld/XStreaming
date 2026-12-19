@@ -383,10 +383,10 @@ export default {
     FSR_desc: 'Mejora la imagen con FSR.',
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
-      'Tras importar Lossless.dll, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Esta función aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, considera usar el motor de generación WFG.',
+      'Tras importar LSFG DLL, genera fotogramas intermedios en la transmisión nativa para mejorar la fluidez. Esta función aumenta la carga de la GPU y puede ser incompatible o inestable en algunos dispositivos. Recomendado para dispositivos con Snapdragon 8 Gen o superior; en Dimensity u otros dispositivos, considera usar el motor de generación WFG.',
     FrameGenBackendTitle: 'Motor de generación de fotogramas',
     FrameGenBackendDesc:
-      'LSFG se usa de forma predeterminada. WFG Equilibrado y WFG Rápido usan 2× fijo y no requieren Lossless.dll.',
+      'LSFG se usa de forma predeterminada. WFG Equilibrado y WFG Rápido usan 2× fijo y no requieren LSFG DLL.',
     FrameGenBackendLsfg: 'LSFG (predeterminado)',
     FrameGenBackendWfgBalance: 'WFG Equilibrado',
     FrameGenBackendWfgFast: 'WFG Rápido',
@@ -403,14 +403,15 @@ export default {
       'Frecuencia de fotogramas de entrada de la interpolación',
     StreamInputFpsDesc:
       'Con la generación inteligente de fotogramas, el modo automático detecta contenido de 30 FPS duplicado en una transmisión de 60 FPS. También puedes elegir 30 o 60 FPS.',
-    LosslessDllImportTitle: 'Importar Lossless.dll',
     LosslessDllImportDesc:
-      'Prepara un archivo de origen legal llamado Lossless.dll e impórtalo una sola vez. Se guarda en el almacenamiento privado de la aplicación y no tendrás que importarlo cada vez que la inicies.',
+      'Importa lsfg-vk.dll de la rama lsfg-vk de Steam (compilación 24979361) o Lossless.dll de la rama predeterminada. Se usará el último archivo importado en la próxima transmisión.',
     ImportLosslessDll: 'Importar DLL',
-    LosslessDllImported: 'Lossless.dll se importó y la interpolación de fotogramas LSFG ya está lista para usar.',
-    LosslessDllNotImported: 'Lossless.dll aún no se ha importado.',
-    LosslessDllImportSuccess: 'Lossless.dll se importó correctamente.',
-    LosslessDllImportFailed: 'No se pudo importar Lossless.dll',
+    LosslessDllImported:
+      'Se importó {{file}}. La compatibilidad de la GPU se comprobará al iniciar la transmisión con LSFG activado.',
+    FrameGenFallback: 'Reproduciendo la transmisión original sin generación de fotogramas',
+    LosslessDllNotImported: 'LSFG DLL aún no se ha importado.',
+    LosslessDllImportSuccess: 'LSFG DLL se importó correctamente.',
+    LosslessDllImportFailed: 'No se pudo importar LSFG DLL',
     LosslessDllImportUnavailable: 'La importación de DLL no está disponible en este dispositivo.',
     fsr_sharpness_title: 'Nitidez FSR',
     fsr_sharpness_desc: 'Ajusta la nitidez.',

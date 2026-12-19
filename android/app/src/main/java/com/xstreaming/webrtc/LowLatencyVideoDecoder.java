@@ -40,7 +40,10 @@ class LowLatencyVideoDecoder implements VideoDecoder {
         if (com.xstreaming.MainActivity.instance != null && com.xstreaming.LowLatencyDecoderConfig.isEnabled(com.xstreaming.MainActivity.instance)) {
             patchMediaCodecWrapperFactory();
         }
-        return delegate.initDecode(settings, decodeCallback);
+        return delegate.initDecode(settings, (frame, time, qp) -> {
+            com.xstreaming.framegen.DecodedTime.record(frame.getBuffer(), frame.getTimestampNs());
+            decodeCallback.onDecodedFrame(frame, time, qp);
+        });
     }
 
     @Override

@@ -422,10 +422,10 @@ export default {
     FSR_desc: 'FSRで画質向上',
     SmartFrameGenerationTitle: 'スマートフレーム生成',
     SmartFrameGenerationDesc:
-      'Lossless.dllをインポート後、ネイティブストリーミングで中間フレームを生成して滑らかさを向上します。この機能はGPU負荷を増加させ、一部の端末では非対応または動作が不安定になる場合があります。Snapdragon 8 Gen以降の端末での使用を推奨し、Dimensityやその他の端末ではWFGフレーム生成エンジンの使用を検討してください。',
+      'LSFG DLLをインポート後、ネイティブストリーミングで中間フレームを生成して滑らかさを向上します。この機能はGPU負荷を増加させ、一部の端末では非対応または動作が不安定になる場合があります。Snapdragon 8 Gen以降の端末での使用を推奨し、Dimensityやその他の端末ではWFGフレーム生成エンジンの使用を検討してください。',
     FrameGenBackendTitle: 'フレーム生成エンジン',
     FrameGenBackendDesc:
-      '既定では LSFG を使用します。WFG バランスと WFG 高速は 2× 固定で、Lossless.dll は不要です。',
+      '既定では LSFG を使用します。WFG バランスと WFG 高速は 2× 固定で、LSFG DLL は不要です。',
     FrameGenBackendLsfg: 'LSFG（既定）',
     FrameGenBackendWfgBalance: 'WFG バランス',
     FrameGenBackendWfgFast: 'WFG 高速',
@@ -441,14 +441,15 @@ export default {
     StreamInputFpsTitle: 'フレーム補間の入力フレームレート',
     StreamInputFpsDesc:
       'スマートフレーム生成が有効なとき、自動モードは60 FPS配信に含まれる30 FPS映像の重複フレームを検出します。30または60 FPSに固定することもできます。',
-    LosslessDllImportTitle: 'Lossless.dllをインポート',
     LosslessDllImportDesc:
-      '正規に入手したLossless.dllを一度インポートしてください。アプリ専用ストレージに保存されるため、起動のたびに再インポートする必要はありません。',
+      'Steam の lsfg-vk ブランチ（ビルド 24979361）の lsfg-vk.dll または通常版の Lossless.dll をインポートしてください。次回の配信では最後にインポートしたファイルを使用します。',
     ImportLosslessDll: 'DLLをインポート',
-    LosslessDllImported: 'Lossless.dllがインポートされ、LSFGフレーム補間を利用できます。',
-    LosslessDllNotImported: 'Lossless.dllはまだインポートされていません。',
-    LosslessDllImportSuccess: 'Lossless.dllをインポートしました。',
-    LosslessDllImportFailed: 'Lossless.dllをインポートできませんでした',
+    LosslessDllImported:
+      '{{file}} をインポートしました。LSFG を有効にしてストリーミングを開始すると GPU の互換性を確認します。',
+    FrameGenFallback: 'フレーム生成なしで元の映像を再生中',
+    LosslessDllNotImported: 'LSFG DLLはまだインポートされていません。',
+    LosslessDllImportSuccess: 'LSFG DLLをインポートしました。',
+    LosslessDllImportFailed: 'LSFG DLLをインポートできませんでした',
     LosslessDllImportUnavailable: 'この端末ではDLLをインポートできません。',
     fsr_sharpness_title: 'FSR鮮明度',
     fsr_sharpness_desc: '鮮明度調整',

@@ -13,6 +13,12 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     // Like the native counters, this describes the single active LSFG session.
     private static volatile int autoFps = -1;
     private static volatile int multiplier;
+    // null = waiting for output, empty = visible, otherwise a fallback reason.
+    private static volatile String outputStatus;
+
+    public static void reportOutput(String status) {
+        outputStatus = status;
+    }
 
     public static void reportMultiplier(int value) {
         multiplier = value;
@@ -39,6 +45,15 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
             promise.resolve(stats);
             return;
         }
+        String output = outputStatus;
+        if (output == null || !output.isEmpty()) {
+            stats.putString("state", output == null ? "pending" : "failed");
+            stats.putString("failureReason", output);
+            promise.resolve(stats);
+            return;
+        }
+        stats.putString("state", "active");
+        stats.putString("kernel", LsfgRuntime.activeKernel);
         stats.putInt("multiplier", multiplier);
         int fps = autoFps;
         stats.putBoolean("auto", fps >= 0);
@@ -50,6 +65,8 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
             stats.putDouble("averageQueueMs", NativeBridge.getAverageQueueMs());
             stats.putDouble("averageLatencyMs", NativeBridge.getAverageLatencyMs());
         } catch (Throwable t) {
+            stats.putString("state", "failed");
+            stats.putString("failureReason", "LSFG stats unavailable");
             stats.putDouble("generatedFrameCount", 0);
             stats.putDouble("postedFrameCount", 0);
             stats.putDouble("uniqueCaptureCount", 0);

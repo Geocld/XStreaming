@@ -459,10 +459,10 @@ export default {
       'Enable FSR (FidelityFX Super Resolution) to improve image clarity without increasing bandwidth. It increases CPU/GPU load and may cause overheating on some devices. Use with care.',
     SmartFrameGenerationTitle: 'Smart Frame Generation',
     SmartFrameGenerationDesc:
-      'Generiert nach dem Import von Lossless.dll Zwischenbilder für flüssigeres natives Streaming. Diese Funktion erhöht die GPU-Last und kann auf einigen Geräten inkompatibel oder instabil sein. Empfohlen für Geräte mit Snapdragon 8 Gen oder neuer; auf Dimensity- oder anderen Geräten sollte die WFG-Frame-Generierungs-Engine in Betracht gezogen werden.',
+      'Generiert nach dem Import von LSFG DLL Zwischenbilder für flüssigeres natives Streaming. Diese Funktion erhöht die GPU-Last und kann auf einigen Geräten inkompatibel oder instabil sein. Empfohlen für Geräte mit Snapdragon 8 Gen oder neuer; auf Dimensity- oder anderen Geräten sollte die WFG-Frame-Generierungs-Engine in Betracht gezogen werden.',
     FrameGenBackendTitle: 'Frame-Generierungs-Engine',
     FrameGenBackendDesc:
-      'LSFG wird standardmäßig verwendet. WFG Ausgewogen und WFG Schnell verwenden fest 2× und benötigen keine Lossless.dll.',
+      'LSFG wird standardmäßig verwendet. WFG Ausgewogen und WFG Schnell verwenden fest 2× und benötigen keine LSFG DLL.',
     FrameGenBackendLsfg: 'LSFG (Standard)',
     FrameGenBackendWfgBalance: 'WFG Ausgewogen',
     FrameGenBackendWfgFast: 'WFG Schnell',
@@ -478,14 +478,15 @@ export default {
     StreamInputFpsTitle: 'Eingabebildrate der Frame-Interpolation',
     StreamInputFpsDesc:
       'Bei aktivierter Frame-Generierung erkennt Automatisch doppelte Bilder von 30-FPS-Spielen im 60-FPS-Stream. Alternativ 30 oder 60 FPS auswählen.',
-    LosslessDllImportTitle: 'Lossless.dll importieren',
     LosslessDllImportDesc:
-      'Stelle eine legal bezogene Datei namens Lossless.dll bereit und importiere sie einmal. Sie wird im privaten App-Speicher abgelegt und muss nicht bei jedem Start erneut importiert werden.',
+      'Eine Datei genügt. Importiere lsfg-vk.dll aus dem Steam-Zweig lsfg-vk (Build 24979361) oder Lossless.dll aus dem Standardzweig. Der nächste Stream verwendet die zuletzt importierte Datei.',
     ImportLosslessDll: 'DLL importieren',
-    LosslessDllImported: 'Lossless.dll wurde importiert und die LSFG-Frame-Interpolation ist einsatzbereit.',
-    LosslessDllNotImported: 'Lossless.dll wurde noch nicht importiert.',
-    LosslessDllImportSuccess: 'Lossless.dll wurde erfolgreich importiert.',
-    LosslessDllImportFailed: 'Lossless.dll konnte nicht importiert werden',
+    LosslessDllImported:
+      '{{file}} wurde importiert. Die GPU-Kompatibilität wird beim Streamstart mit aktiviertem LSFG geprüft.',
+    FrameGenFallback: 'Originalstream ohne Frame-Generierung',
+    LosslessDllNotImported: 'LSFG DLL wurde noch nicht importiert.',
+    LosslessDllImportSuccess: 'LSFG DLL wurde erfolgreich importiert.',
+    LosslessDllImportFailed: 'LSFG DLL konnte nicht importiert werden',
     LosslessDllImportUnavailable: 'Der DLL-Import ist auf diesem Gerät nicht verfügbar.',
     fsr_sharpness_title: 'FSR sharpness',
     fsr_sharpness_desc: 'Adjust FSR sharpness',

@@ -23,6 +23,9 @@ public final class NativeBridge {
 
     public static native boolean isFramegenFp16Supported(String cacheDir);
 
+    // Read immediately after a failed initContext on the same worker.
+    public static native String getInitError();
+
     public static native int initContext(
             String cacheDir,
             int width,
@@ -56,13 +59,14 @@ public final class NativeBridge {
             float emaAlpha,
             float outlierRatio,
             float vsyncSlackMs,
-            int queueDepth
+            int queueDepth,
+            String vulkanDll
     );
 
     public static native void setOutputSurface(Surface surface, int w, int h);
 
-    // Keep the actual draw time separate from the nominal pacing interval.
-    public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs);
+    // WebRTC media time (GL fallback), nominal cadence and post-sampling sequence.
+    public static native void pushFrame(HardwareBuffer hardwareBuffer, long timestampNs, long intervalNs, long sequence);
 
     public static native void setVsyncPeriodNs(long periodNs);
 
@@ -80,6 +84,8 @@ public final class NativeBridge {
     public static native long getPostedFrameCount();
 
     public static native long getUniqueCaptureCount();
+
+    public static native int getProfileWindowNs(long[] window);
 
     public static native double getAverageQueueMs();
 

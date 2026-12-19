@@ -78,6 +78,7 @@ struct RenderLoopConfig {
     float outlierRatio;    // 2.0 .. 8.0 (default 4.0)
     float vsyncSlackMs;    // 1.0 .. 5.0 (default 2.0)
     int queueDepth;        // 2 .. 6 (default 4)
+    const char *vulkanDll; // borrowed only during initRenderLoop
 };
 
 // Initialise render loop: create Vulkan session, allocate ping-pong inputs +
@@ -94,10 +95,10 @@ void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 
 // Push a capture frame. The render loop acquires a reference to `ahb`
 // (so it stays valid past the caller's Image.close()) and processes it
-// asynchronously. `timestampNs` should come from Image.getTimestamp() when
-// available so output pacing can follow the real capture cadence.
+// asynchronously. Sequence numbers are assigned after duplicate filtering
+// but before EGL export, so losses in either queue remain visible.
 // Safe to call from any thread.
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs);
+void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence);
 
 // Shut down everything. Idempotent.
 void shutdownRenderLoop();

@@ -166,7 +166,6 @@ public class VideoProcessingGLSurfaceView extends GLSurfaceView {
     }
 
     private final class VideoRenderer implements Renderer {
-
         private final AtomicBoolean frameAvailable = new AtomicBoolean(false);
         private final AtomicBoolean pendingBufferSizeUpdate = new AtomicBoolean(false);
         private final float[] transformMatrix = new float[16];

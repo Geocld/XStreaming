@@ -64,7 +64,7 @@ function SettingDetailScreen({navigation, route}) {
   const [value2, setValue2] = React.useState<any>('');
   const [currentMetas, setCurrentMetas] = React.useState<any>(null);
   const [settings, setSettings] = React.useState<any>({});
-  const [losslessDllImported, setLosslessDllImported] = React.useState(false);
+  const [importedDll, setImportedDll] = React.useState('');
   const regions = React.useRef<any>([]);
   const xgpuRegions = React.useRef<any>([]);
 
@@ -171,12 +171,12 @@ function SettingDetailScreen({navigation, route}) {
         name === 'smart_frame_generation' ||
         name === 'smart_frame_generation_dll'
       ) {
-        if (typeof FrameGenAssetModule?.isLosslessDllImported === 'function') {
-          FrameGenAssetModule.isLosslessDllImported()
-            .then((imported: boolean) => setLosslessDllImported(!!imported))
-            .catch(() => setLosslessDllImported(false));
+        if (FrameGenAssetModule?.getImportedDllName) {
+          FrameGenAssetModule.getImportedDllName()
+            .then(setImportedDll)
+            .catch(() => setImportedDll(''));
         } else {
-          setLosslessDllImported(false);
+          setImportedDll('');
         }
       }
       navigation.setOptions({
@@ -231,7 +231,7 @@ function SettingDetailScreen({navigation, route}) {
       currentMetas?.name === 'smart_frame_generation' &&
       (value === true || value === 'true') &&
       !isWfgBackend(settings.framegen_backend) &&
-      !losslessDllImported
+      !importedDll
     ) {
       Alert.alert(t('Warning'), t('LosslessDllNotImported'));
       return;
@@ -243,8 +243,9 @@ function SettingDetailScreen({navigation, route}) {
         return;
       }
       FrameGenAssetModule.importLosslessDll()
-        .then(() => {
-          setLosslessDllImported(true);
+        .then(() => FrameGenAssetModule.getImportedDllName())
+        .then((name: string) => {
+          setImportedDll(name);
           Alert.alert(t('Warning'), t('LosslessDllImportSuccess'));
         })
         .catch((error: any) => {
@@ -403,7 +404,7 @@ function SettingDetailScreen({navigation, route}) {
     currentMetas?.name === 'smart_frame_generation' &&
     item.value === true &&
     !isWfgBackend(settings.framegen_backend) &&
-    !losslessDllImported;
+    !importedDll;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
   const saveButtonIndex = isSliderType
     ? 1
@@ -506,8 +507,8 @@ function SettingDetailScreen({navigation, route}) {
     if (currentMetas.type === 'action') {
       return (
         <Text style={styles.actionStatus}>
-          {losslessDllImported
-            ? t('LosslessDllImported')
+          {importedDll
+            ? t('LosslessDllImported', {file: importedDll})
             : t('LosslessDllNotImported')}
         </Text>
       );

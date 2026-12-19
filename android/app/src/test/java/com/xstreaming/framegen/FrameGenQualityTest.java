@@ -14,6 +14,10 @@ public class FrameGenQualityTest {
         }
     }
 
+    @Test public void allModelsPreferHalfPrecisionByDefault() {
+        assertTrue(FrameGenQuality.DEFAULT_FP16);
+    }
+
     @Test public void unknownValuesUseBalancedPreset() {
         assertSame(FrameGenQuality.BALANCED, FrameGenQuality.fromSetting(-1));
         assertSame(FrameGenQuality.BALANCED, FrameGenQuality.fromSetting(3));

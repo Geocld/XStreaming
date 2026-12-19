@@ -8,6 +8,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.hardware.HardwareBuffer;
+import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.opengl.GLES20;
@@ -18,6 +19,8 @@ import android.os.HandlerThread;
 import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -27,10 +30,14 @@ import androidx.media3.common.util.GlUtil.GlException;
 import androidx.media3.common.util.UnstableApi;
 
 import com.facebook.react.bridge.ReactContext;
+import com.facebook.react.modules.core.DeviceEventManagerModule;
 import com.lsfg.android.session.NativeBridge;
 import com.xstreaming.framegen.FrameCadence;
 import com.xstreaming.framegen.FrameSampler;
+import com.xstreaming.framegen.FrameTimeline;
 import com.xstreaming.framegen.FrameMultiplier;
+import com.xstreaming.framegen.FrameLoad;
+import com.xstreaming.framegen.FrameOutputMonitor;
 import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameGenStatsModule;
 import com.xstreaming.framegen.FrameGenExportProcessor;
@@ -46,7 +53,11 @@ import org.webrtc.RendererCommon;
 import org.webrtc.RendererCommon.RendererEvents;
 import org.webrtc.RendererCommon.ScalingType;
 import org.webrtc.SurfaceViewRenderer;
+import org.webrtc.VideoFrame;
+import org.webrtc.VideoSink;
 import org.webrtc.VideoTrack;
+import com.xstreaming.framegen.FrameClock;
+import com.xstreaming.framegen.DecodedTime;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -71,7 +82,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private static final int EXPORT_BACKLOG_KEEP_FRAMES = 2;
     private static final int DEBUG_FRAME_LOG_LIMIT = 12;
     private static final long DISPLAY_MONITOR_INTERVAL_MS = 500L;
-    private static final long DISPLAY_STALL_FALLBACK_MS = 1500L;
     private static final int DRAW_LOG_LIMIT = 12;
     private static final int[] FRAMEGEN_EGL_CONFIG = EglBase.CONFIG_RECORDABLE;
 
@@ -103,12 +113,19 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private boolean fsrEnabled;
     private float fsrSharpness = 2f;
     private boolean logVerbose;
-    private boolean framegenFp16;
+    private boolean framegenFp16 = FrameGenQuality.DEFAULT_FP16;
     private volatile boolean bypass;
     private volatile int requestedFps = 60;
     private int activeMode = 60;
+    private int lastAutoFps = -1;
+    private long probeStartNs;
     private volatile int videoFps = 60;
     // Only touched by the GL drawer, before exporting to the ImageReader.
+    private final FrameClock frameClock = new FrameClock();
+    private final TimedTexture.Stamp stamp = new TimedTexture.Stamp();
+    private final VideoSink timedSink = this::renderFrame;
+    private int sourceSamples;
+    private int clockSamples;
     private final FrameSampler sampler = new FrameSampler();
     private boolean sampleAt30;
 
@@ -119,32 +136,36 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int session;
     private FrameGenQuality requestedQuality = FrameGenQuality.BALANCED;
     private FrameGenQuality activeQuality;
-    private int requestedMultiplier;
+    private final FrameLoad frameLoad = new FrameLoad();
+    private final long[] loadWindow = new long[6];
+    private long lastWindow;
+    private int requestedMultiplier = FrameMultiplier.DEFAULT_MULTIPLIER;
     private int allocatedMultiplier;
     private int currentMultiplier;
     private int pendingMultiplier;
     private float activeRefreshRate;
+    private float stableRefreshRate;
     private Window refreshWindow;
-    private boolean tripleRateRequested;
+    private int requestedContentRate;
     private float previousWindowRate;
     private float requestedWindowRate;
     private int requestedModeId;
     private volatile boolean framegenActive;
-    private boolean framegenDisplayActive;
+    private volatile boolean framegenDisplayActive;
     private boolean framegenUnavailable;
     private volatile boolean bootstrapInProgress;
     private boolean exportProcessorInitialized;
     private boolean pendingDisplayModeLayout;
     private boolean displayMonitorScheduled;
-    private long lastObservedPostedFrameCount;
-    private long lastPostedFrameProgressMs;
+    private final FrameOutputMonitor outputMonitor = new FrameOutputMonitor();
     private Object framegenDrawerProxy;
     private Object fallbackDrawer;
 
     private ImageReader inputReader;
+    private volatile FrameTimeline exportTimeline;
     private HandlerThread inputThread;
     private Handler inputHandler;
-    private int exportedFrameLogCount;
+    private volatile int exportedFrameLogCount;
     private int drawLogCount;
     private Surface pendingExportSurface;
     private int pendingExportWidth;
@@ -206,6 +227,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     }
                 }
         );
+        // SurfaceView can replace its visible buffer queue independently of
+        // the offscreen texture (including a 1x1 -> fullscreen transition).
+        outputDisplayView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder holder) {}
+            @Override public void surfaceDestroyed(SurfaceHolder holder) {}
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                if (refreshWindow != null && width > 1 && height > 1) {
+                    requestOutputRefreshRate(holder.getSurface(), requestedWindowRate);
+                }
+            }
+        });
         addView(outputDisplayView);
 
         setMirror(false);
@@ -215,7 +247,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        DisplayManager displays = getContext().getSystemService(DisplayManager.class);
+        if (displays != null) displays.registerDisplayListener(refreshListener, getHandler());
         framegenUnavailable = false;
+        FrameGenStatsModule.reportOutput(null);
         updateWindowRefreshRate();
         com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(true);
         outputDisplayView.onResume();
@@ -225,6 +260,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     @Override
     protected void onDetachedFromWindow() {
         try {
+            DisplayManager displays = getContext().getSystemService(DisplayManager.class);
+            if (displays != null) displays.unregisterDisplayListener(refreshListener);
             restoreWindowRefreshRate();
             com.xstreaming.recording.GameRecorder.getInstance().setFrameGenActive(false);
             removeRendererFromVideoTrack();
@@ -434,27 +471,35 @@ public class RTCFrameGenVideoView extends ViewGroup {
         FrameGenQuality quality = FrameGenQuality.fromSetting(value);
         if (requestedQuality == quality) return;
         requestedQuality = quality;
+        frameLoad.reset();
         // Allow recovery if this GPU could not initialize the previous preset.
         if (framegenUnavailable && activeQuality != null) {
             framegenUnavailable = false;
+            FrameGenStatsModule.reportOutput(null);
             updateWindowRefreshRate();
         }
     }
 
     public void setFramegenMultiplier(int multiplier) {
+        if (requestedMultiplier == multiplier) return;
+        frameLoad.reset();
         requestedMultiplier = multiplier;
+        // Auto and manual can have the same factor and the same window mode.
+        // Switch the native pacing policy even if neither value changed.
+        if (framegenActive) updatePacing();
     }
 
     private int selectedMultiplier() {
         int fps = requestedFps == 0 ? videoFps : requestedFps;
-        return FrameMultiplier.select(requestedMultiplier, fps, activeRefreshRate);
+        return frameLoad.select(requestedMultiplier, fps, stableRefreshRate);
     }
 
     private void applyMultiplier(int multiplier) {
         NativeBridge.setOutputMultiplier(multiplier);
         currentMultiplier = multiplier;
         FrameGenStatsModule.reportMultiplier(multiplier);
-        FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate);
+        FrameGenLog.milestone(TAG, "FG multiplier=" + multiplier + " refresh=" + activeRefreshRate
+                + " requested=" + requestedMultiplier + " input=" + videoFps);
     }
 
     public void setBypass(boolean bypass) {
@@ -474,15 +519,21 @@ public class RTCFrameGenVideoView extends ViewGroup {
         requestedFps = fps == 0 || fps == 30 ? fps : 60;
     }
 
-    private void updateInputCadence(int texture, float[] matrix, long timeNs, int width, int height) {
+    private boolean updateInputCadence(int texture, float[] matrix, long timeNs, int width, int height) {
         int mode = requestedFps;
         if (mode != activeMode) {
             exportProcessor.resetCadence();
             activeMode = mode;
+            probeStartNs = timeNs;
+            lastAutoFps = -1;
         }
         FrameCadence cadence = mode == 0
                 ? exportProcessor.observeCadence(texture, matrix, timeNs, width, height) : null;
         int detected = cadence == null ? 0 : cadence.fps();
+        if (cadence != null && detected != lastAutoFps) {
+            lastAutoFps = detected;
+            Log.i(TAG, "FG auto FPS=" + detected + " elapsedMs=" + (timeNs - probeStartNs) / 1_000_000);
+        }
         FrameGenStatsModule.reportAutoFps(cadence != null ? detected : -1);
         int fps = mode == 30 || detected == 30 ? 30 : 60;
         boolean drop = mode == 30 || (cadence != null && cadence.dropAlternate());
@@ -491,6 +542,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
             videoFps = fps;
             if (framegenActive) applyAntiArtifactsPolicy();
         }
+        // Let WebRTC draw while the probe warms up, without asking LSFG for
+        // 120 FPS on an unknown stream. Never hide an active native surface.
+        // Bound the wait for ambiguous content; manual modes and failed probes
+        // must always keep exporting.
+        return cadence == null || detected != 0 || framegenDisplayActive
+                || timeNs - probeStartNs >= 750_000_000L;
     }
 
     // The anti-artifact gate compares luma delta between consecutive input
@@ -550,6 +607,18 @@ public class RTCFrameGenVideoView extends ViewGroup {
         inputRenderer.clearImage();
     }
 
+    private void renderFrame(VideoFrame frame) {
+        VideoFrame.Buffer buffer = frame.getBuffer();
+        if (buffer instanceof VideoFrame.TextureBuffer
+                && ((VideoFrame.TextureBuffer) buffer).getType() == VideoFrame.TextureBuffer.Type.OES) {
+            TimedTexture texture = new TimedTexture((VideoFrame.TextureBuffer) buffer,
+                    DecodedTime.resolve(buffer, frame.getTimestampNs()), stamp);
+            inputRenderer.onFrame(new VideoFrame(texture, frame.getRotation(), frame.getTimestampNs()));
+        } else {
+            inputRenderer.onFrame(frame);
+        }
+    }
+
     private void tryAddRendererToVideoTrack() {
         if (!rendererAttached && videoTrack != null && ViewCompat.isAttachedToWindow(this)) {
             EglBase.Context sharedContext = EglUtils.getRootEglBaseContext();
@@ -562,13 +631,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 boolean initOk = initRendererWithFrameGenDrawer(sharedContext, rendererEvents);
                 if (!initOk) {
                     inputRenderer.init(sharedContext, rendererEvents);
-                    framegenUnavailable = true;
-                    restoreWindowRefreshRate();
+                    reportStartupFailure("LSFG EGL drawer");
                     FrameGenLog.w(TAG, "FG drawer init failed; fallback to default renderer");
                 } else {
                     FrameGenLog.milestone(TAG, "FG drawer initialized with recordable EGL config");
                 }
                 surfaceViewRendererInstances++;
+                DecodedTime.attach();
             } catch (Exception e) {
                 FrameGenLog.w(TAG, "FG renderer initialization failed", e);
                 Logging.e(TAG, "Failed to initialize framegen SurfaceViewRenderer on instance "
@@ -578,7 +647,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.addSink(inputRenderer);
+                    videoTrack.addSink(timedSink);
                 } catch (Throwable tr) {
                     Log.e(TAG, "Failed to add renderer", tr);
                 }
@@ -594,7 +663,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (videoTrack != null) {
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.removeSink(inputRenderer);
+                    videoTrack.removeSink(timedSink);
                 } catch (Throwable ignored) {
                     // Ignore track lifecycle race.
                 }
@@ -602,6 +671,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         }
         inputRenderer.release();
         releaseDrawerResources();
+        DecodedTime.detach();
         surfaceViewRendererInstances--;
         rendererAttached = false;
         synchronized (layoutSyncRoot) {
@@ -734,17 +804,30 @@ public class RTCFrameGenVideoView extends ViewGroup {
             boolean exported = false;
             try {
                 ensureExportProcessorInitialized();
-                long timeNs = System.nanoTime();
+                long drawNs = System.nanoTime();
+                long sourceNs = stamp.take();
+                long timeNs = frameClock.sample(sourceNs, drawNs);
+                if (clockSamples < 120) {
+                    if (frameClock.usingSource()) sourceSamples++;
+                    if (++clockSamples == 120) {
+                        Log.i(TAG, "FG WebRTC timestamp deltas=" + sourceSamples + "/119");
+                    }
+                }
                 // The WebRTC stream keeps running while Vulkan reallocates.
                 // Keep sampling here so a rebuild cannot look like a stream gap.
-                updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
-                if (framegenActive && pendingExportSurface == null) {
+                boolean ready = updateInputCadence(textureId, texMatrix, timeNs, frameWidth, frameHeight);
+                FrameTimeline timeline = exportTimeline;
+                if (ready && framegenActive && pendingExportSurface == null && timeline != null) {
                     // Probe every decoded frame, but don't export a second full-size
                     // texture for the same 30 FPS sample. Keep fallback drawing
                     // until the first native output has actually been posted.
-                    exported = !sampler.accept(timeNs, sampleAt30 && !bypass)
-                            || exportProcessor.draw(textureId, timeNs / 1000L,
-                                    frameWidth, frameHeight, texMatrix);
+                    if (sampler.accept(timeNs, sampleAt30 && !bypass)) {
+                        long timestampUs = drawNs / 1000L;
+                        timeline.submit(timestampUs, videoFps, timeNs);
+                        exported = exportProcessor.draw(textureId, timestampUs, frameWidth, frameHeight, texMatrix);
+                    } else {
+                        exported = true;
+                    }
                 }
             } catch (Throwable t) {
                 FrameGenLog.w(TAG, "Framegen export failed; fallback to default OES drawer", t);
@@ -817,6 +900,23 @@ public class RTCFrameGenVideoView extends ViewGroup {
         pendingExportSurface = null;
     }
 
+    private void reportStartupFailure(String reason) {
+        framegenUnavailable = true;
+        restoreWindowRefreshRate();
+        setFramegenDisplayActive(false);
+        reportOutputFailure(reason);
+    }
+
+    private void reportOutputFailure(String reason) {
+        FrameGenStatsModule.reportOutput(reason);
+        // Show a one-shot warning even if performance polling is turned off.
+        ReactContext context = (ReactContext) getContext();
+        if (context.hasActiveCatalystInstance()) {
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                    .emit("XStreamingLsfgUnavailable", reason);
+        }
+    }
+
     private void maybeStartFramegen(int width, int height) {
         if (framegenActive || framegenUnavailable || bootstrapInProgress || !outputSurfaceReady) {
             return;
@@ -829,36 +929,45 @@ public class RTCFrameGenVideoView extends ViewGroup {
             return;
         }
         if (!ViewCompat.isAttachedToWindow(this)) return;
+        FrameGenStatsModule.reportOutput(null);
         bootstrapInProgress = true;
         final int generation = ++session;
         activeRefreshRate = currentRefreshRate();
+        stableRefreshRate = frameLoad.refresh(activeRefreshRate);
         final int multiplier = selectedMultiplier();
         final FrameGenQuality quality = requestedQuality;
+        final boolean requestFp16 = framegenFp16;
         activeQuality = quality;
         final int capacity = FrameMultiplier.capacity(requestedMultiplier, multiplier,
                 Math.max(activeRefreshRate, requestedWindowRate));
         FrameGenLog.configure(getContext(), logVerbose);
         FrameGenLog.milestone(TAG, "FG bootstrap start " + width + "x" + height
                 + " outputReady=" + outputSurfaceReady
-                + " quality=" + quality + " fp16=" + framegenFp16);
+                + " quality=" + quality);
         final Context appContext = getContext().getApplicationContext();
         final int renderWidth = width;
         final int renderHeight = height;
         LSFG_WORKER.execute(() -> {
             LsfgRuntime.PrepareResult prepareResult = LsfgRuntime.ensureReady(appContext);
-            boolean enableLsfg = prepareResult.ready;
-            if (enableLsfg) {
-                int rc = LsfgRuntime.initContext(
-                        appContext,
-                        renderWidth,
-                        renderHeight,
-                        false,
-                        framegenFp16,
-                        capacity,
-                        quality
-                );
-                enableLsfg = rc == 0;
-                if (!enableLsfg) {
+            String failure = prepareResult.ready ? null : prepareResult.message;
+            if (prepareResult.ready) {
+                boolean half = requestFp16 && LsfgRuntime.supportsFp16(appContext);
+                FrameGenLog.milestone(TAG, "LSFG quality=" + quality + " fp16=" + half
+                        + " flow=" + quality.flowScale);
+                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
+                        false, half, capacity, quality);
+                if (half && rc == 1) {
+                    // A failed shader init leaves a capture-only worker. Stop it
+                    // before retrying with the original FP32 shader family.
+                    destroyNativeContext();
+                    FrameGenLog.w(TAG, "LSFG FP16 unavailable at startup, retrying FP32");
+                    rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
+                            false, false, capacity, quality);
+                }
+                if (rc != 0) {
+                    String detail = NativeBridge.getInitError();
+                    String backend = LsfgRuntime.usesVulkanDll(appContext) ? "LSFG Vulkan" : "LSFG";
+                    failure = backend + " · " + (detail.isEmpty() ? "initContext" : detail) + " (rc=" + rc + ")";
                     FrameGenLog.w(TAG, "LSFG initContext failed rc=" + rc);
                     // A disabled LSFG context may still own a capture worker.
                     if (rc == 1) destroyNativeContext();
@@ -867,7 +976,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 FrameGenLog.w(TAG, "LSFG runtime unavailable: " + prepareResult.message);
             }
 
-            final boolean finalEnableLsfg = enableLsfg;
+            final String startupFailure = failure;
             mainHandler.post(() -> {
                 if (generation != session) return;
                 bootstrapInProgress = false;
@@ -876,22 +985,26 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     maybeStartFramegen(width, height);
                     return;
                 }
-                if (!finalEnableLsfg) {
-                    framegenUnavailable = true;
-                    restoreWindowRefreshRate();
-                    setFramegenDisplayActive(false);
+                if (startupFailure != null) {
+                    reportStartupFailure(startupFailure);
                     FrameGenLog.milestone(TAG, "FG bootstrap failed before input reader");
                     return;
                 }
-                if ((inputReader == null || inputReader.getWidth() != renderWidth
-                        || inputReader.getHeight() != renderHeight)
-                        && !prepareInputReader(renderWidth, renderHeight)) {
-                    framegenUnavailable = true;
-                    restoreWindowRefreshRate();
-                    teardownLsfg();
-                    setFramegenDisplayActive(false);
-                    FrameGenLog.milestone(TAG, "FG input reader preparation failed");
-                    return;
+                if (inputReader == null || inputReader.getWidth() != renderWidth
+                        || inputReader.getHeight() != renderHeight) {
+                    String reason = "LSFG ImageReader " + renderWidth + "x" + renderHeight;
+                    try {
+                        if (prepareInputReader(renderWidth, renderHeight)) reason = null;
+                    } catch (RuntimeException | LinkageError e) {
+                        reason += " · " + e.getClass().getSimpleName();
+                        FrameGenLog.w(TAG, "FG input reader preparation failed", e);
+                    }
+                    if (reason != null) {
+                        teardownLsfg();
+                        releaseInputReader();
+                        reportStartupFailure(reason);
+                        return;
+                    }
                 }
                 allocatedMultiplier = capacity;
                 applyMultiplier(multiplier);
@@ -914,8 +1027,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     private void startFramegenDisplayMonitor() {
         stopFramegenDisplayMonitor();
-        lastObservedPostedFrameCount = readPostedFrameCount();
-        lastPostedFrameProgressMs = System.currentTimeMillis();
+        exportedFrameLogCount = 0;
+        outputMonitor.reset(android.os.SystemClock.elapsedRealtime(), readPostedFrameCount());
         scheduleFramegenDisplayMonitor();
     }
 
@@ -924,8 +1037,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
             removeCallbacks(framegenDisplayMonitorRunnable);
             displayMonitorScheduled = false;
         }
-        lastObservedPostedFrameCount = 0;
-        lastPostedFrameProgressMs = 0;
     }
 
     private void scheduleFramegenDisplayMonitor() {
@@ -936,18 +1047,49 @@ public class RTCFrameGenVideoView extends ViewGroup {
         postDelayed(framegenDisplayMonitorRunnable, DISPLAY_MONITOR_INTERVAL_MS);
     }
 
+    // Keep display pacing current, but do not reconfigure the model from
+    // transient display callbacks. Auto follows the filtered display rate.
+    private final DisplayManager.DisplayListener refreshListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+
+        @Override public void onDisplayChanged(int id) {
+            Display display = getDisplay();
+            if (!framegenActive || display == null || display.getDisplayId() != id) return;
+            updateTiming(currentRefreshRate());
+        }
+    };
+
+    private void updatePacing() {
+        NativeBridge.setVsyncPeriodNs(FrameMultiplier.pacingPeriodNs(requestedMultiplier, activeRefreshRate));
+    }
+
+    private void updateTiming(float hz) {
+        if (hz != activeRefreshRate) {
+            activeRefreshRate = hz;
+            FrameGenLog.milestone(TAG, "FG display=" + hz + " target=" + requestedWindowRate + " factor=" + currentMultiplier);
+            updatePacing();
+        }
+    }
+
     private void monitorFramegenDisplay() {
         if (!framegenActive) {
             return;
         }
 
-        if (refreshWindow != null && tripleRateRequested != prefersTripleRate()) {
+        if (requestedContentRate != contentRate()) {
             updateWindowRefreshRate();
         }
         float hz = currentRefreshRate();
-        if (hz != activeRefreshRate) {
-            activeRefreshRate = hz;
-            NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / hz));
+        updateTiming(hz);
+        stableRefreshRate = frameLoad.refresh(hz);
+        long tickMs = android.os.SystemClock.elapsedRealtime();
+        frameLoad.tick(tickMs);
+        if (!bypass && currentMultiplier > 1 && NativeBridge.getProfileWindowNs(loadWindow) == 6
+                && loadWindow[5] > 0 && loadWindow[4] != lastWindow) {
+            lastWindow = loadWindow[4];
+            double workMs = lastWindow / (1e6 * loadWindow[5]);
+            frameLoad.observe(currentMultiplier, workMs, NativeBridge.getAverageQueueMs(), tickMs);
         }
         int next = selectedMultiplier();
         // Flow scale and shader family are fixed at Vulkan initialization.
@@ -956,12 +1098,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
             restartFramegen();
             return;
         }
-        // Wait for two consecutive samples before rebuilding GPU resources
-        // in auto mode. A display mode switch can briefly report a lower Hz.
-        if (next != currentMultiplier && (requestedMultiplier != 0 || next == pendingMultiplier)) {
+        // Raising the factor only needs a second tick if it would rebuild Vulkan.
+        boolean reusable = FrameMultiplier.canReuse(allocatedMultiplier, next);
+        if (next != currentMultiplier && (reusable || next < currentMultiplier || next == pendingMultiplier)) {
             // Pass-through works with any allocation. Retain the GPU context
             // while a 60 FPS menu temporarily replaces a 30 FPS game.
-            if (!FrameMultiplier.canReuse(allocatedMultiplier, next)) {
+            if (!reusable) {
                 restartFramegen();
                 return;
             }
@@ -969,22 +1111,24 @@ public class RTCFrameGenVideoView extends ViewGroup {
         }
         pendingMultiplier = next;
 
-        long nowMs = System.currentTimeMillis();
         long postedFrames = readPostedFrameCount();
-        if (postedFrames > lastObservedPostedFrameCount) {
-            lastObservedPostedFrameCount = postedFrames;
-            lastPostedFrameProgressMs = nowMs;
-            if (!framegenDisplayActive) {
+        FrameOutputMonitor.State previous = outputMonitor.state();
+        FrameOutputMonitor.State state = outputMonitor.update(tickMs, postedFrames,
+                !bypass && outputSurfaceReady && isShown());
+        if (state != previous) {
+            if (state == FrameOutputMonitor.State.VISIBLE) {
                 setFramegenDisplayActive(true);
+                FrameGenStatsModule.reportOutput("");
                 FrameGenLog.milestone(TAG, "FG output visible, posted=" + postedFrames);
+            } else if (state == FrameOutputMonitor.State.NO_OUTPUT) {
+                // Leave the monitor running so a late first frame can recover.
+                reportOutputFailure(LsfgRuntime.activeKernel + (exportedFrameLogCount == 0
+                        ? " · no input from ImageReader (5s)" : " · no first output (5s)"));
+            } else if (state == FrameOutputMonitor.State.STALLED) {
+                setFramegenDisplayActive(false);
+                FrameGenStatsModule.reportOutput(LsfgRuntime.activeKernel + " · output stalled");
+                FrameGenLog.w(TAG, "FG output stalled; fallback to WebRTC renderer posted=" + postedFrames);
             }
-        } else if (
-                framegenDisplayActive
-                        && lastPostedFrameProgressMs > 0
-                        && nowMs - lastPostedFrameProgressMs > DISPLAY_STALL_FALLBACK_MS
-        ) {
-            setFramegenDisplayActive(false);
-            FrameGenLog.w(TAG, "FG output stalled; fallback to WebRTC renderer posted=" + postedFrames);
         }
 
         scheduleFramegenDisplayMonitor();
@@ -1019,6 +1163,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         exportedFrameLogCount = 0;
         drawLogCount = 0;
 
+        FrameTimeline timeline = new FrameTimeline(EXPORT_QUEUE_DEPTH * 2);
         inputReader.setOnImageAvailableListener(reader -> {
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
             try {
@@ -1036,7 +1181,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     }
                     pendingImages.addLast(nextImage);
                     if (pendingImages.size() > EXPORT_BACKLOG_KEEP_FRAMES) {
-                        pendingImages.removeFirst().close();
+                        try (Image stale = pendingImages.removeFirst()) {
+                            timeline.acquire(stale.getTimestamp());
+                        }
                         droppedStaleFrames++;
                     }
                 }
@@ -1049,16 +1196,15 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 while (!pendingImages.isEmpty()) {
                     try (Image image = pendingImages.removeFirst();
                          HardwareBuffer buffer = image.getHardwareBuffer()) {
-                        if (buffer == null || !framegenActive) continue;
-                        // EGL stamps the original GL draw time. Preserve gaps even
-                        // when ImageReader or the native FIFO discarded a frame.
                         long timestampNs = image.getTimestamp();
+                        FrameTimeline.Sample sample = timeline.acquire(timestampNs);
+                        if (sample == null || buffer == null || !framegenActive || timeline != exportTimeline) continue;
                         if (exportedFrameLogCount < DEBUG_FRAME_LOG_LIMIT) {
                             FrameGenLog.milestone(TAG, "FG ImageReader frame #" + (exportedFrameLogCount + 1)
                                     + " ts=" + timestampNs
                                     + " size=" + image.getWidth() + "x" + image.getHeight());
                         }
-                        NativeBridge.pushFrame(buffer, timestampNs, 1_000_000_000L / videoFps);
+                        NativeBridge.pushFrame(buffer, sample.timestampNs, sample.intervalNs, sample.sequence);
                         exportedFrameLogCount++;
                     }
                 }
@@ -1083,6 +1229,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         pendingExportSurface = exportSurface;
         pendingExportWidth = width;
         pendingExportHeight = height;
+        exportTimeline = timeline;
         FrameGenLog.milestone(TAG, "FG created ImageReader "
                 + width + "x" + height
                 + " usage=0x" + Long.toHexString(readerUsage));
@@ -1090,6 +1237,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     }
 
     private void releaseInputReader() {
+        exportTimeline = null;
         pendingExportSurface = null;
         if (inputReader != null) {
             inputReader.close();
@@ -1164,7 +1312,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), targetRefreshRate);
         NativeBridge.setOutputSurface(outputSurface, outputSurfaceWidth, outputSurfaceHeight);
         activeRefreshRate = currentRefreshRate();
-        NativeBridge.setVsyncPeriodNs((long) (1_000_000_000d / activeRefreshRate));
+        updatePacing();
         lastBoundOutputSurface = outputSurface;
         lastBoundOutputWidth = outputSurfaceWidth;
         lastBoundOutputHeight = outputSurfaceHeight;
@@ -1185,8 +1333,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
         return hz > 1f ? hz : 60f;
     }
 
-    private boolean prefersTripleRate() {
-        return requestedMultiplier == 3 && (requestedFps == 0 ? videoFps : requestedFps) == 30;
+    private int contentRate() {
+        return FrameMultiplier.targetRate(requestedMultiplier, requestedFps == 0 ? videoFps : requestedFps);
     }
 
     private Display.Mode preferredMode() {
@@ -1220,8 +1368,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private void updateWindowRefreshRate() {
         if (!isAttachedToWindow() || getWindowVisibility() != VISIBLE
                 || framegenUnavailable) return;
-        boolean triple = prefersTripleRate();
-        if (refreshWindow != null && tripleRateRequested == triple) return;
+        int content = contentRate();
+        if (refreshWindow != null && requestedContentRate == content) return;
         Context context = getContext();
         Activity activity = context instanceof ReactContext
                 ? ((ReactContext) context).getCurrentActivity()
@@ -1240,8 +1388,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
             return;
         }
         Display.Mode mode = preferredMode();
-        if (mode == null || mode.getRefreshRate() <= 60.5f) return;
-        tripleRateRequested = triple;
+        if (mode == null) return;
+        requestedContentRate = content;
         if (refreshWindow != null && requestedModeId == mode.getModeId()) return;
         float target = mode.getRefreshRate();
         requestedModeId = mode.getModeId();
@@ -1250,13 +1398,24 @@ public class RTCFrameGenVideoView extends ViewGroup {
         attrs.preferredRefreshRate = target;
         attrs.preferredDisplayModeId = requestedModeId;
         window.setAttributes(attrs);
-        if (framegenActive) requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), target);
+        // During a model change the old Surface may outlive the LSFG worker.
+        // Keep the View, Window and Surface requests in sync even during startup.
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Public API on Android 15+. This project still compiles against API 34.
+            try {
+                View.class.getMethod("setRequestedFrameRate", float.class).invoke(outputDisplayView, target);
+            } catch (ReflectiveOperationException e) {
+                Log.w(TAG, "View refresh request unavailable", e);
+            }
+        }
+        requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), target);
     }
 
     private void restoreWindowRefreshRate() {
         Window window = refreshWindow;
         if (window == null) return;
         refreshWindow = null;
+        requestedContentRate = 0;
         WindowManager.LayoutParams attrs = window.getAttributes();
         boolean ownedRate = attrs.preferredRefreshRate == requestedWindowRate;
         boolean ownedMode = attrs.preferredDisplayModeId == requestedModeId;
@@ -1269,11 +1428,12 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (surface == null || !surface.isValid()
                 || refreshRate <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
         try {
+            FrameGenLog.milestone(TAG, "FG surface request=" + refreshRate);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                        Surface.CHANGE_FRAME_RATE_ALWAYS);
+                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                        Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
             } else {
-                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                surface.setFrameRate(refreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
             }
         } catch (IllegalArgumentException | IllegalStateException e) {
             Log.w(TAG, "setFrameRate(" + refreshRate + "Hz) failed", e);
@@ -1293,6 +1453,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         bootstrapInProgress = false;
         framegenActive = false;
         allocatedMultiplier = currentMultiplier = pendingMultiplier = 0;
+        FrameGenStatsModule.reportOutput(null);
         FrameGenStatsModule.reportMultiplier(0);
         LSFG_WORKER.execute(RTCFrameGenVideoView::destroyNativeContext);
         lastBoundOutputSurface = null;

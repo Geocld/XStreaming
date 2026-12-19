@@ -418,10 +418,10 @@ export default {
     FSR_desc: 'FSR로 화질 개선',
     SmartFrameGenerationTitle: '스마트 프레임 생성',
     SmartFrameGenerationDesc:
-      'Lossless.dll을 가져온 후 네이티브 스트리밍에 중간 프레임을 생성해 부드러움을 향상합니다. 이 기능은 GPU 부하를 증가시키며 일부 기기에서는 호환되지 않거나 불안정할 수 있습니다. Snapdragon 8 Gen 이상 기기에서 사용을 권장하며, Dimensity나 기타 기기에서는 WFG 프레임 생성 엔진 사용을 고려하세요.',
+      'LSFG DLL을 가져온 후 네이티브 스트리밍에 중간 프레임을 생성해 부드러움을 향상합니다. 이 기능은 GPU 부하를 증가시키며 일부 기기에서는 호환되지 않거나 불안정할 수 있습니다. Snapdragon 8 Gen 이상 기기에서 사용을 권장하며, Dimensity나 기타 기기에서는 WFG 프레임 생성 엔진 사용을 고려하세요.',
     FrameGenBackendTitle: '프레임 생성 엔진',
     FrameGenBackendDesc:
-      '기본적으로 LSFG를 사용합니다. WFG 균형 및 WFG 빠름은 2×로 고정되며 Lossless.dll이 필요하지 않습니다.',
+      '기본적으로 LSFG를 사용합니다. WFG 균형 및 WFG 빠름은 2×로 고정되며 LSFG DLL이 필요하지 않습니다.',
     FrameGenBackendLsfg: 'LSFG (기본값)',
     FrameGenBackendWfgBalance: 'WFG 균형',
     FrameGenBackendWfgFast: 'WFG 빠름',
@@ -437,14 +437,15 @@ export default {
     StreamInputFpsTitle: '프레임 보간 입력 프레임 레이트',
     StreamInputFpsDesc:
       '스마트 프레임 생성 사용 시 자동 모드는 60 FPS 스트림에서 중복된 30 FPS 영상을 감지합니다. 30 또는 60 FPS를 직접 선택할 수도 있습니다.',
-    LosslessDllImportTitle: 'Lossless.dll 가져오기',
     LosslessDllImportDesc:
-      '합법적으로 준비한 Lossless.dll 파일을 한 번 가져오세요. 앱의 비공개 저장소에 보관되므로 앱을 실행할 때마다 다시 가져올 필요가 없습니다.',
+      'Steam lsfg-vk 브랜치(빌드 24979361)의 lsfg-vk.dll 또는 기본 브랜치의 Lossless.dll 중 하나를 가져오세요. 다음 스트리밍에서는 마지막으로 가져온 파일이 사용됩니다.',
     ImportLosslessDll: 'DLL 가져오기',
-    LosslessDllImported: 'Lossless.dll을 가져왔으며 LSFG 프레임 보간 기능을 사용할 수 있습니다.',
-    LosslessDllNotImported: 'Lossless.dll을 아직 가져오지 않았습니다.',
-    LosslessDllImportSuccess: 'Lossless.dll을 성공적으로 가져왔습니다.',
-    LosslessDllImportFailed: 'Lossless.dll을 가져오지 못했습니다',
+    LosslessDllImported:
+      '{{file}} 가져오기를 완료했습니다. LSFG를 켜고 스트리밍을 시작할 때 GPU 호환성을 확인합니다.',
+    FrameGenFallback: '프레임 생성 없이 원본 스트림 재생 중',
+    LosslessDllNotImported: 'LSFG DLL을 아직 가져오지 않았습니다.',
+    LosslessDllImportSuccess: 'LSFG DLL을 성공적으로 가져왔습니다.',
+    LosslessDllImportFailed: 'LSFG DLL을 가져오지 못했습니다',
     LosslessDllImportUnavailable: '이 기기에서는 DLL 가져오기를 사용할 수 없습니다.',
     fsr_sharpness_title: 'FSR 선명도',
     fsr_sharpness_desc: '선명도 조절',

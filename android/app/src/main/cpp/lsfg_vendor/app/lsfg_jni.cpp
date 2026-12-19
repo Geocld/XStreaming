@@ -10,6 +10,7 @@
 #include "android_vk_probe.hpp"
 #include "crash_reporter.hpp"
 #include "lsfg_render_loop.hpp"
+#include "init_error.hpp"
 #include "nnapi_npu.hpp"
 
 #include <android/hardware_buffer_jni.h>
@@ -91,19 +92,16 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         jfloat gpuSharpness, jfloat gpuStrength,
         jint targetFpsCap, jfloat emaAlpha,
         jfloat outlierRatio, jfloat vsyncSlackMs,
-        jint queueDepth) {
+        jint queueDepth, jstring vulkanDll) {
+    lsfg_android::initError[0] = 0;
     const std::string cache = jstring_to_std(env, cacheDir);
     if (cache.empty() || width <= 0 || height <= 0) {
         return lsfg_android::kErrDllUnreadable;
     }
-    // Sanity check: at least one cached SPIR-V file must exist. Without shaders,
-    // LSFG_3_1::initialize() will throw inside framegen (we catch it but the
-    // pipeline will be useless anyway). Failing fast here gives a cleaner error
-    // path back to Kotlin so the service can stay in mirror mode.
-    auto probeShader = lsfg_android::load_cached_spirv(cache, 255);
-    if (probeShader.empty()) {
+    if (!vulkanDll && lsfg_android::load_cached_spirv(cache, 255).empty()) {
         return lsfg_android::kErrMissingResource;
     }
+    const std::string dll = jstring_to_std(env, vulkanDll);
     const lsfg_android::RenderLoopConfig cfg{
         .width = static_cast<uint32_t>(width),
         .height = static_cast<uint32_t>(height),
@@ -137,8 +135,14 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         .outlierRatio = static_cast<float>(outlierRatio),
         .vsyncSlackMs = static_cast<float>(vsyncSlackMs),
         .queueDepth = static_cast<int>(queueDepth),
+        .vulkanDll = vulkanDll ? dll.c_str() : nullptr,
     };
     return lsfg_android::initRenderLoop(cache.c_str(), cfg);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_lsfg_android_session_NativeBridge_getInitError(JNIEnv *env, jclass) {
+    return env->NewStringUTF(lsfg_android::initError);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -149,15 +153,12 @@ Java_com_lsfg_android_session_NativeBridge_isNpuAvailable(JNIEnv * /*env*/, jobj
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_lsfg_android_session_NativeBridge_isFramegenFp16Supported(
         JNIEnv *env, jobject /*thiz*/, jstring cacheDir) {
-    // Two prerequisites: the GPU has to expose shaderFloat16, AND the FP16
-    // SPIR-V cache must already be populated by the DLL extraction step.
-    // The UI ANDs them so the toggle appears only when the user can actually
-    // enable it without surprises.
+    // A null cache denotes direct SPIR-V loading from the Vulkan DLL.
     if (!lsfg_android::device_supports_float16()) {
         return JNI_FALSE;
     }
     if (cacheDir == nullptr) {
-        return JNI_FALSE;
+        return JNI_TRUE;
     }
     const std::string cache = jstring_to_std(env, cacheDir);
     if (cache.empty()) {
@@ -186,10 +187,10 @@ Java_com_lsfg_android_session_NativeBridge_setOutputSurface(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_lsfg_android_session_NativeBridge_pushFrame(
-        JNIEnv *env, jobject /*thiz*/, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs) {
+        JNIEnv *env, jobject /*thiz*/, jobject hardwareBuffer, jlong timestampNs, jlong intervalNs, jlong sequence) {
     if (hardwareBuffer == nullptr) return;
     AHardwareBuffer *ahb = AHardwareBuffer_fromHardwareBuffer(env, hardwareBuffer);
-    lsfg_android::pushFrame(ahb, timestampNs, intervalNs);
+    lsfg_android::pushFrame(ahb, timestampNs, intervalNs, sequence);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

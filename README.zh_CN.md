@@ -60,7 +60,16 @@ XStreaming是一款开源的Xbox/云游戏串流移动端客户端，借鉴了[G
 XStreaming v2新增了双渲染内核机制，已兼容webview低于91的设备，如果串流界面出现白屏或无响应的情况，请在`设置 - 渲染引擎 - 选择Native`，即可用安卓原生渲染引擎播放视频流。
 
 ## 关于帧生成
-`XStreaming`帧生成基于[LSFG-Android](https://github.com/FrankBarretta/LSFG-Android)，需要使用正版`Lossless.dll`导入后方可使用完整的帧生成功能，本项目不会提供`Lossless.dll`文件，请支持正版LSFG并获取正版`Lossless.dll`。
+在原生串流模式下，从自己购买的 Steam 版 Lossless Scaling 中选择**一份**文件，进入「设置 → 显示 → 导入 DLL」，选择 LSFG 并开启智能插帧。下次串流使用最后一次成功导入的文件。
+
+| Steam 分支 | 文件名 | Android 插帧方式 |
+| --- | --- | --- |
+| `lsfg-vk`（构建 `24979361`） | `lsfg-vk.dll` | 在渲染设备上直接执行 Vulkan 计算。需要 Vulkan 1.2、足够的图像存储能力和描述符配额，已在 Adreno 840 验证。 |
+| 默认分支 | `Lossless.dll` | 原有 [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) 路径 |
+
+获取新版文件时，在 Steam 的 Lossless Scaling 属性中切换到 [lsfg-vk 分支](https://lsfg-vk.dev/docs/installation/)，从安装目录复制文件并保留原名。当前只接受已验证版本，SHA-256 为 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`。设备无法初始化新版时，串流会继续播放原画面。需要切回原版时导入默认分支的文件即可。应用不附带 DLL 或提取出的着色器。
+
+智能插帧默认关闭。首次开启后默认使用 2×，输入帧率自动识别。例如，识别到 30 FPS 时目标为 60 FPS。实际显示帧率受设备刷新率、温控和负载影响。WFG 无需导入 DLL。
 
 ## 本地开发
 
