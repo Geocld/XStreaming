@@ -65,21 +65,19 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
         return "FrameGenAssetModule";
     }
 
-    @Override
-    public java.util.Map<String, Object> getConstants() {
-        return java.util.Collections.singletonMap("frameFlowAvailable", BuildConfig.FRAMEFLOW_AVAILABLE);
-    }
-
     @ReactMethod
-    public void isLosslessDllImported(Promise promise) {
-        File dll = LsfgRuntime.asset(reactContext);
-        promise.resolve(dll.isFile() && dll.length() > 0);
+    public void isLosslessDllImported(boolean legacy, Promise promise) {
+        promise.resolve(LsfgRuntime.imported(reactContext, LsfgAsset.forModel(legacy)));
     }
 
     @ReactMethod
     public void getImportedDllName(Promise promise) {
-        File dll = LsfgRuntime.asset(reactContext);
-        promise.resolve(dll.isFile() && dll.length() > 0 ? dll.getName() : "");
+        StringBuilder names = new StringBuilder();
+        for (LsfgAsset a : LsfgAsset.values()) if (LsfgRuntime.imported(reactContext, a)) {
+            if (names.length() > 0) names.append(" · ");
+            names.append(a.file);
+        }
+        promise.resolve(names.toString());
     }
 
     @ReactMethod
@@ -108,9 +106,9 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
     private void importDll(Uri uri, Promise promise) {
         File temporary = null;
         try {
-            String name = LsfgAsset.canonicalName(getDisplayName(uri));
-            boolean direct = LsfgAsset.VULKAN.equals(name);
-            File destination = LsfgRuntime.asset(reactContext, name);
+            String name = getDisplayName(uri);
+            LsfgAsset asset = LsfgAsset.forImport(name);
+            File destination = LsfgRuntime.asset(reactContext, asset);
             File parent = destination.getParentFile();
             if (!parent.isDirectory() && !parent.mkdirs()) {
                 throw new IllegalStateException("Unable to create private frame generation directory");
@@ -123,26 +121,19 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
                     throw new IllegalStateException("Unable to read selected file");
                 }
                 byte[] buffer = new byte[64 * 1024];
+                int total = 0;
                 int read;
                 while ((read = input.read(buffer)) != -1) {
+                    if ((total += read) > asset.size) throw new IllegalArgumentException(asset.required);
                     output.write(buffer, 0, read);
                 }
                 output.getFD().sync();
             }
-            if (temporary.length() == 0) {
-                throw new IllegalArgumentException("Selected DLL is empty");
+            if (temporary.length() != asset.size || !asset.matchesLayout(LsfgRuntime.sha256(temporary))) {
+                throw new IllegalArgumentException(asset.required);
             }
-            if (!LsfgAsset.matchesLayout(name, LsfgRuntime.sha256(temporary))) {
-                throw new IllegalArgumentException(direct
-                        ? "Unsupported lsfg-vk.dll (expected Steam build 24979361)"
-                        : "Keep the original filename lsfg-vk.dll");
-            }
-            // Atomic replacement within the private directory. A failed import
-            // leaves the installed file and its cache intact.
+            // Never replace a working import on failure.
             android.system.Os.rename(temporary.getPath(), destination.getPath());
-            if (!direct) clearShaderCache();
-            reactContext.getSharedPreferences("lsfg", 0).edit()
-                    .putBoolean("useVulkanDll", direct).apply();
             UiThreadUtil.runOnUiThread(() -> promise.resolve(true));
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
@@ -168,21 +159,5 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
             }
         }
         return null;
-    }
-
-    private void clearShaderCache() {
-        File cache = new File(reactContext.getFilesDir(), "spirv");
-        deleteRecursively(cache);
-    }
-
-    private void deleteRecursively(File file) {
-        File[] children = file.listFiles();
-        if (children != null) {
-            for (File child : children) {
-                deleteRecursively(child);
-            }
-        }
-        //noinspection ResultOfMethodCallIgnored
-        file.delete();
     }
 }

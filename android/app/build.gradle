@@ -73,8 +73,6 @@ def xstreamingTargetAbis = (project.findProperty("reactNativeArchitectures") ?: 
         .collect { it.trim() }
         .findAll { it }
 
-def frameFlowEnabled = providers.gradleProperty("frameFlow").getOrElse("true").toBoolean()
-
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -90,7 +88,6 @@ android {
         buildConfig true
     }
     defaultConfig {
-        buildConfigField "boolean", "FRAMEFLOW_AVAILABLE", frameFlowEnabled.toString()
         versionCode 1
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -103,7 +100,6 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags ""
-                arguments "-DXSTREAMING_FRAMEFLOW=" + (frameFlowEnabled ? "ON" : "OFF")
             }
         }
     }

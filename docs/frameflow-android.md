@@ -3,12 +3,12 @@
 ## Testing the two backends
 
 1. Select the native player and turn on frame generation. Set input FPS to Auto. Use a scene with steady motion. A game can render its menu at 60 FPS and its gameplay at 30 FPS while the stream stays at 60 FPS.
-2. For FrameFlow, import your own supported `lsfg-vk.dll` in Display settings, select LSFG and use 2×. See the [supported build and GPU requirements](../README.md). If the same file is already imported, keep it. The performance panel should report **FrameFlow VK**.
-3. During the stream, open the quick menu and turn on **FrameFlow · Edge guard**. The panel should report **FrameFlow VK + Edge**. This option starts off. Changing it restarts the interpolation context and briefly resets the input history. It only affects the Vulkan DLL.
+2. For FrameFlow, import your own supported `lsfg-vk.dll` in Display settings, select LSFG 3.1 and use 2×. See the [supported build and GPU requirements](../README.md). If the same file is already imported, keep it. The performance panel should report **LSFG 3.1**.
+3. During the stream, open **Smart frame generation** and select Lite or Full under edge protection. The panel should report **+ Lite** or **+ Guard**. This option starts off. Changing it restarts the interpolation context and briefly resets the input history. The Full option adds a local reverse prediction.
 4. Repeat with WFG Balanced. WFG needs no DLL and generates one intermediate frame per input pair. Try Auto, manual 30 and manual 60. Allow time to re-detect the cadence after switching. Keep the same scene, screen refresh policy and scaling settings across runs.
 5. If initialization fails, share a screenshot of the error and the device and Android version. Redact personal information. Keep the DLL, game captures and full logs private.
 
-Frame generation itself defaults to off. The first LSFG selection defaults to 2× with automatic input detection. The original `Lossless.dll` uses the existing LSFG Android backend. WebView streaming does not use this pipeline.
+Frame generation itself defaults to off. The first LSFG selection defaults to 2× with automatic input detection. For 4.0, import the [supported Lossless.dll build](lsfg4-android.md) and select LSFG 4.0. Earlier 3.1 builds of Lossless.dll are not supported. WebView streaming does not use this pipeline.
 
 ## Implementation
 
@@ -20,6 +20,6 @@ WFG uses the capture timeline for each sample, including across input mode chang
 
 ## Building and checking
 
-Use the normal Android build with an NDK that includes `glslc`. The app includes the host code and PicoSHA2 sources. No additional checkout, environment variables, DLL or extracted shaders are needed at build time. The four project-authored compute shaders compile locally for Vulkan 1.1. See [provenance and licenses](../android/app/src/main/cpp/frameflow/NOTICE.md). For development, pass `-PframeFlow=false` to Gradle to build the previous Vulkan DLL host without the edge option.
+Use the normal Android build with an NDK that includes `glslc`. The app includes the host code and PicoSHA2 sources. No additional checkout, environment variables, DLL or extracted shaders are needed at build time. The project-authored compute shaders compile locally for Vulkan 1.1. See [provenance and licenses](../android/app/src/main/cpp/frameflow/NOTICE.md).
 
 For timing, collect actual presentation timestamps on the visible SurfaceView via SurfaceFlinger. Compare the interval distribution, including P95 and alternating short/long gaps. Generated and posted counters alone cannot show which frames reached the display or how long they remained visible. For quality, feed both backends the same frames, hold out alternating originals as references and compare the same contour regions. This doubles the motion between input frames. Evaluate normal-speed panning separately.

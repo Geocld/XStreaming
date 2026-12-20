@@ -3,7 +3,6 @@ package com.oney.WebRTCModule;
 import com.facebook.react.uimanager.SimpleViewManager;
 import com.facebook.react.uimanager.ThemedReactContext;
 import com.facebook.react.uimanager.annotations.ReactProp;
-import com.xstreaming.framegen.FrameGenQuality;
 import com.xstreaming.framegen.FrameMultiplier;
 
 public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVideoView> {
@@ -59,14 +58,24 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setLogVerbose(enabled);
     }
 
-    @ReactProp(name = "framegenFp16", defaultBoolean = FrameGenQuality.DEFAULT_FP16)
-    public void setFramegenFp16(RTCFrameGenVideoView view, boolean enabled) {
-        view.setFramegenFp16(enabled);
+    @ReactProp(name = "framegenLegacy", defaultBoolean = false)
+    public void setFramegenLegacy(RTCFrameGenVideoView view, boolean legacy) {
+        view.setFramegenLegacy(legacy);
     }
 
-    @ReactProp(name = "frameflowGuard", defaultBoolean = false)
-    public void setFrameflowGuard(RTCFrameGenVideoView view, boolean enabled) {
-        view.setFrameflowGuard(enabled);
+    @ReactProp(name = "framegenGuard", defaultInt = 0)
+    public void setFramegenGuard(RTCFrameGenVideoView view, int guard) {
+        view.setFramegenGuard(guard);
+    }
+
+    @ReactProp(name = "framegenMixed", defaultBoolean = false)
+    public void setFramegenMixed(RTCFrameGenVideoView view, boolean mixed) {
+        view.setFramegenMixed(mixed);
+    }
+
+    @ReactProp(name = "framegenPyramid", defaultInt = 0)
+    public void setFramegenPyramid(RTCFrameGenVideoView view, int mode) {
+        view.setFramegenPyramid(mode);
     }
 
     @ReactProp(name = "framegenQuality", defaultInt = 1)

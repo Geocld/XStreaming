@@ -12,13 +12,15 @@ target_include_directories(frameflow PUBLIC include PRIVATE thirdparty/picosha2 
 function(frameflow_shader name source)
     set(inc "${guard_dir}/${name}.inc")
     add_custom_command(OUTPUT "${inc}"
-        COMMAND "${FRAMEFLOW_GLSLC}" --target-env=vulkan1.1 -O -mfmt=c
+        COMMAND "${FRAMEFLOW_GLSLC}" --target-env=vulkan1.1 -O -mfmt=c ${ARGN}
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}.comp" -o "${inc}"
         DEPENDS "src/${source}.comp" VERBATIM)
     target_sources(frameflow PRIVATE "${inc}")
 endfunction()
 
 frameflow_shader(static_guard layers_guard)
+frameflow_shader(light_guard layers_guard -DFRAMEFLOW_LIGHT_GUARD=1)
+frameflow_shader(mip16 mip16)
 foreach(stage region_select region_crop region_merge)
     frameflow_shader(${stage} ${stage})
 endforeach()

@@ -1,5 +1,4 @@
 #include "ahb_image_bridge.hpp"
-#include "android_shader_loader.hpp"  // for kOk
 
 #include <volk.h>
 

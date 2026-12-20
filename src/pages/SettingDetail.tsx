@@ -126,6 +126,18 @@ function SettingDetailScreen({navigation, route}) {
         }
       });
 
+      if (name === 'framegen_guard') {
+        const legacy = _settings.framegen_model === 1;
+        metas = {
+          ...metas,
+          data: metas.data
+            .filter((opt: any) => legacy || opt.value !== 2)
+            .map((opt: any) =>
+              legacy && opt.value === 1 ? {...opt, text: t('LsfgFull')} : opt,
+            ),
+        };
+        if (!legacy && currentVal === 2) currentVal = 1;
+      }
       if (name === 'xhome_bitrate_mode') {
         setValue2(_settings.xhome_bitrate);
       }
@@ -226,14 +238,16 @@ function SettingDetailScreen({navigation, route}) {
     saveSettings(settings);
   };
 
+  const modelFile = settings.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+  const selectedImported = importedDll.split(' · ').includes(modelFile);
   const handleSave = () => {
     if (
       currentMetas?.name === 'smart_frame_generation' &&
       (value === true || value === 'true') &&
       !isWfgBackend(settings.framegen_backend) &&
-      !importedDll
+      !selectedImported
     ) {
-      Alert.alert(t('Warning'), t('LosslessDllNotImported'));
+      Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + modelFile);
       return;
     }
 
@@ -404,7 +418,7 @@ function SettingDetailScreen({navigation, route}) {
     currentMetas?.name === 'smart_frame_generation' &&
     item.value === true &&
     !isWfgBackend(settings.framegen_backend) &&
-    !importedDll;
+    !selectedImported;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
   const saveButtonIndex = isSliderType
     ? 1

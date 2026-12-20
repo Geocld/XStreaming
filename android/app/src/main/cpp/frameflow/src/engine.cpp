@@ -282,14 +282,26 @@ struct Engine::Impl {
     }
 
     void load(const std::array<std::vector<uint32_t>, 26>& resources) {
-        for (unsigned i = 0; i < resources.size(); ++i)
-            createPipeline(i, resources[i].data(), resources[i].size());
+        static constexpr uint32_t compact[] =
+#include "mip16.inc"
+        ;
+        for (unsigned i = 0; i < resources.size(); ++i) {
+            if (i == 0 && config.tiled)
+                createPipeline(i, compact, sizeof(compact) / sizeof(uint32_t));
+            else createPipeline(i, resources[i].data(), resources[i].size());
+        }
 #ifdef FRAMEFLOW_STATIC_GUARD
         if (config.staticGuard) {
             static constexpr uint32_t guard[] =
 #include "static_guard.inc"
             ;
-            createPipeline(26, guard, sizeof(guard) / sizeof(uint32_t));
+            static constexpr uint32_t light[] =
+#include "light_guard.inc"
+            ;
+            if (config.lightGuard)
+                createPipeline(26, light, sizeof(light) / sizeof(uint32_t));
+            else
+                createPipeline(26, guard, sizeof(guard) / sizeof(uint32_t));
         }
 #endif
     }
@@ -676,7 +688,7 @@ void Engine::init(Device device, Config config, const std::vector<uint8_t>& dll,
     s->makeSet();
     s->load(shaders);
 #ifdef FRAMEFLOW_LOCAL_REVERSE
-    if (config.staticGuard) s->makeReverse(shaders);
+    if (config.staticGuard && !config.lightGuard) s->makeReverse(shaders);
 #endif
     s->prepareCommands();
     impl_ = std::move(s);

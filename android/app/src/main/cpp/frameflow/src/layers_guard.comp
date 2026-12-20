@@ -132,6 +132,10 @@ void main() {
     vec4 ofg=fg*scale, obg=bg*scale;
     vec4 pred=imageLoad(prediction,p);
     pred.rgb=rebuild(uv,texel,scale,bg,fg,pred.rgb);
+#ifdef FRAMEFLOW_LIGHT_GUARD
+    // Reuse the forward flow. Leave foreground synthesis to the model.
+    imageStore(prediction,p,pred);
+#else
     // The wide and local flows can carry a different surface at the
     // edge of a moving object. Retain predicted light and restrict
     // corrections to chroma backed by the visible pair.
@@ -194,4 +198,5 @@ void main() {
         }
     }
     imageStore(prediction,p,vec4(outColor,pred.a));
+#endif
 }

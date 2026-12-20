@@ -38,6 +38,22 @@ constexpr int timelyFactor(int factor, int64_t interval, int64_t age) {
     return factor > 2 && age >= interval / factor ? 2 : factor;
 }
 
+// Predict only sustained 2x overload. A fresh pair is always attempted.
+// Reserve a quarter period after the midpoint for displaying the real frame.
+// Keep the normal expiration check in the presenter as a hard upper bound.
+struct PairCost {
+    int64_t work = 0;
+    constexpr void observe(int64_t ns, int64_t interval) {
+        if (interval <= 0 || ns <= 0) return;
+        if (ns > interval * 2) ns = interval * 2;
+        work = work ? (3 * work + ns) / 4 : ns;
+    }
+    constexpr bool tooLate(int64_t queued, int64_t interval) const {
+        return interval > 0 && queued > interval / 4 && work >= interval &&
+               queued + work >= interval + interval / 4;
+    }
+};
+
 // Queue age alone misses a sustained slowdown that starts *after*
 // submission. Use the presenter's actual missed slots as feedback.
 // The worker owns this state. Recreate it when factor or cadence changes.
@@ -80,6 +96,17 @@ constexpr int displaySlots(int factor, int64_t nominalNs, int64_t vsyncNs) {
     if (nominalNs <= 0 || vsyncNs <= 0) return factor;
     const auto fit = (nominalNs + vsyncNs / 100) / vsyncNs;
     return fit < 1 ? 1 : fit < factor ? static_cast<int>(fit) : factor;
+}
+
+// Account for GPU latency separately from transport / queue lateness.
+// With two output banks the compositor can pace one pair while the GPU
+// computes the next. Never shift by an entire input period, nor hide a
+// late arrival behind a new deadline. Only LSFG 4 uses this offset.
+constexpr int64_t presentationOffset(int64_t work, int64_t interval, int slots) {
+    if (interval <= 0 || slots < 2) return 0;
+    const int64_t step = interval / slots;
+    if (work <= step) return 0;
+    return (work < interval ? work : interval) - step;
 }
 
 // One-based slots. Pick the closest prediction to each presentation time.

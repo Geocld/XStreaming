@@ -1,3 +1,4 @@
+// LSFG4 modification: SPIR-V 1.4 / 1.5 targets for Vulkan 1.1 + KHR and Vulkan 1.2.
 #pragma once
 
 #include "dxbc_options.h"
@@ -54,6 +55,9 @@ namespace dxvk {
     DxbcOptions   options;
     DxbcTessInfo* tess;
     DxbcXfbInfo*  xfb;
+    // LSFG4 targets SPIR-V 1.4 on Vulkan 1.1 + KHR, 1.5 on Vulkan 1.2.
+    uint32_t      spirvMinor = 6;
+    bool mixedWeightDots = false;
   };
 
 }

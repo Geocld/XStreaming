@@ -111,7 +111,10 @@ export type Settings = {
   framegen_backend: FrameGenBackend;
   framegen_multiplier: number;
   framegen_quality: number;
-  frameflow_guard: boolean;
+  framegen_pyramid: number;
+  framegen_precision: number;
+  framegen_model: number;
+  framegen_guard: number;
   stream_fps: number;
   coop: boolean;
   use_msal_login: boolean;
@@ -210,7 +213,10 @@ const defaultSettings: Settings = {
   framegen_backend: DEFAULT_FRAME_GEN_BACKEND,
   framegen_multiplier: DEFAULT_FRAME_GEN_MULTIPLIER,
   framegen_quality: DEFAULT_FRAME_GEN_QUALITY,
-  frameflow_guard: false,
+  framegen_pyramid: 0,
+  framegen_precision: 1,
+  framegen_model: 0,
+  framegen_guard: 0,
   stream_fps: 0,
   coop: false,
   use_msal_login: false,

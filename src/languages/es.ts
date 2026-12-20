@@ -390,13 +390,23 @@ export default {
     FrameGenBackendLsfg: 'LSFG (predeterminado)',
     FrameGenBackendWfgBalance: 'WFG Equilibrado',
     FrameGenBackendWfgFast: 'WFG Rápido',
-    FrameFlowEdgeGuard: 'Protección de bordes',
+    PyramidMode: 'Preprocessing',
+    PyramidOriginal: 'Original',
+    PyramidTiled: 'Tiled',
+    LsfgModel: 'LSFG model',
+    LsfgEdge: 'LSFG edge protection',
+    LsfgOff: 'Off',
+    LsfgOn: 'On',
+    LsfgLite: 'Lite',
+    LsfgFull: 'Full',
+    LsfgEdgeHelp: '3.1 Lite reuses forward flow to repair the background. Full adds foreground correction and local reverse prediction. 4.0 protects stable edges only.',
+    LsfgHalfHelp: '3.1 supports FP16 on Vulkan 1.1 with the extension. 4.0 uses mixed precision on Vulkan 1.2+. Check the performance overlay.',
+    PyramidHelp: 'Auto uses original on 3.1 and benchmarks both paths on 4.0. Try Tiled on older GPUs.',
     FrameGenQualityTitle: 'Calidad de generación',
     FrameGenPerformance: 'Rendimiento',
     FrameGenBalanced: 'Equilibrado',
     FrameGenQuality: 'Calidad',
-    FrameGenQualityDesc:
-      'El porcentaje indica la resolución del flujo óptico. Calidad usa LSFG estándar y requiere más GPU. Al cambiar se recarga LSFG.',
+    FrameGenQualityDesc: 'Flow resolution is 75%, 85% or 100%. 3.1 uses the light model for the first two presets and standard for Quality.',
     FrameGenMultiplier: 'Multiplicador de fotogramas',
     FrameGenMultiplierDesc:
       'El modo automático selecciona el factor según los FPS del juego y la frecuencia de la pantalla, y conserva los fotogramas originales cuando no hace falta interpolar.',
@@ -404,8 +414,7 @@ export default {
       'Frecuencia de fotogramas de entrada de la interpolación',
     StreamInputFpsDesc:
       'Con la generación inteligente de fotogramas, el modo automático detecta contenido de 30 FPS duplicado en una transmisión de 60 FPS. También puedes elegir 30 o 60 FPS.',
-    LosslessDllImportDesc:
-      'Importa lsfg-vk.dll (Vulkan 1.1+) de la rama lsfg-vk de Steam (compilación 24979361) o Lossless.dll de la rama predeterminada. Se usará el último archivo importado en la próxima transmisión.',
+    LosslessDllImportDesc: '3.1 requires lsfg-vk.dll (Steam 24979361). 4.0 requires Lossless.dll (Steam 27515791). Import either or both from your licensed copy.',
     ImportLosslessDll: 'Importar DLL',
     LosslessDllImported:
       'Se importó {{file}}. La compatibilidad de la GPU se comprobará al iniciar la transmisión con LSFG activado.',

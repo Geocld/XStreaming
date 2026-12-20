@@ -109,7 +109,7 @@ std::vector<uint8_t> readDll(const char* path) {
 
 struct FrameFlowAdapter::Impl {
     Ownership ownership{};
-    bool guard{};
+    int guard{};
     unsigned factor{};
     unsigned measuredFactor{};
     Clock::time_point start;
@@ -134,7 +134,7 @@ FrameFlowAdapter::~FrameFlowAdapter() { delete state; }
 bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
                             const char* path, VkExtent2D extent, const VkImage* outputs,
                             AHardwareBuffer* const* buffers, unsigned count,
-                            float inverseScale, bool half, bool performance, bool guard,
+                            float inverseScale, bool half, bool performance, int guard, bool tiled,
                             char* error, std::size_t errorCapacity) noexcept {
     try {
         auto s = std::make_unique<Impl>();
@@ -142,7 +142,9 @@ bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue 
         s->guard = guard;
         frameflow::Config config{extent, inverseScale, half, performance};
         config.reuseCommands = true;
-        config.staticGuard = guard;
+        config.staticGuard = guard != 0;
+        config.lightGuard = guard == 2;
+        config.tiled = tiled;
         config.externalBarrier = transferOwnership;
         config.user = &s->ownership;
         const auto dll = readDll(path);

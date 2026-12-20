@@ -353,7 +353,7 @@ export function NativeStreamScreenBase({
   const handleExitRef = React.useRef<(off?: boolean) => void | Promise<void>>(
     () => { },
   );
-  const openOptionsModalRef = React.useRef<() => void>(() => {});
+  const openOptionsModalRef = React.useRef<(focusId?: string) => void>(() => {});
 
   // webrtc
   const [webrtcClient, setWebrtcClient] = React.useState<any>(undefined);
@@ -3616,8 +3616,8 @@ export function NativeStreamScreenBase({
     [],
   );
 
-  const openOptionsModal = React.useCallback(async () => {
-    if (optionsDialogOpenRef.current) {
+  const openOptionsModal = React.useCallback(async (initialFocus?: string) => {
+    if (optionsDialogOpenRef.current || isRequestExit.current) {
       return;
     }
     if (portraitMode || isInPictureInPicture) {
@@ -3638,6 +3638,7 @@ export function NativeStreamScreenBase({
       active?: boolean;
       category?: string;
     }> = [];
+    const frameItems: typeof items = [];
     if (connectState === CONNECTED) {
       ensureSessionStartTime();
       if (
@@ -3714,7 +3715,9 @@ export function NativeStreamScreenBase({
       // Input cadence and frame multiplier are independent settings.
       // Reuses the settings-page values so both stay in sync.
       const frameGenMode = getFrameGenQuickMode(settings);
-      items.push({
+      const wfg = isWfgBackend(frameGenBackend);
+      const inputItems = wfg ? items : frameItems;
+      inputItems.push({
         id: 'toggleStreamInputFps',
         title: `${t('StreamInputFpsTitle')}: ${
           frameGenMode === 'auto'
@@ -3725,7 +3728,7 @@ export function NativeStreamScreenBase({
         }`,
         active: frameGenMode !== 'off',
       });
-      if (frameGenMode !== 'off' && isWfgBackend(frameGenBackend)) {
+      if (frameGenMode !== 'off' && wfg) {
         items.push({
           id: 'wfgProfileInfo',
           title: `${
@@ -3734,35 +3737,56 @@ export function NativeStreamScreenBase({
               : t('FrameGenBackendWfgBalance')
           } · ${t('FrameGenMultiplier')}: 2×`,
         });
-      } else if (frameGenMode !== 'off') {
+      } else if (!wfg) {
         const factor = settings.framegen_multiplier;
+        const model = settings.framegen_model === 1 ? '3.1' : '4.0';
+        const multiplier = factor ? `${factor}×` : t('Auto');
+        const summary = frameGenMode === 'off' ? t('LsfgOff') : `LSFG ${model} · ${multiplier}`;
         items.push({
+          id: 'framegenOptions',
+          title: `${t('SmartFrameGenerationTitle')} · ${summary}`,
+          category: 'controller',
+        });
+        frameItems.push({
           id: 'toggleFrameMultiplier',
-          title: `LSFG · ${t('FrameGenMultiplier')}: ${
-            factor ? `${factor}×` : t('Auto')
-          }`,
+          category: 'tool',
+          title: `${t('FrameGenMultiplier')}: ${multiplier}`,
           active: !!factor,
         });
-        items.push({
+        frameItems.push({
+          id: 'toggleLsfgModel',
+          category: 'tool',
+          title: t('LsfgModel') + ' · ' + model,
+        });
+        frameItems.push({
+          id: 'toggleLsfgGuard',
+          title: t('LsfgEdge') + ' · ' + t(
+            !settings.framegen_guard ? 'LsfgOff'
+              : settings.framegen_model !== 1 ? 'LsfgOn'
+              : settings.framegen_guard === 2 ? 'LsfgLite' : 'LsfgFull',
+          ),
+          active: !!settings.framegen_guard,
+        });
+        frameItems.push({
+          id: 'togglePrecision',
+          title: 'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
+          active: settings.framegen_precision === 1,
+        });
+        frameItems.push({
+          id: 'togglePyramid',
+          title: `${t('PyramidMode')}: ${t(
+            ['Auto', 'PyramidOriginal', 'PyramidTiled'][settings.framegen_pyramid ?? 0],
+          )}`,
+          active: !!settings.framegen_pyramid,
+        });
+        frameItems.push({
           id: 'toggleFrameQuality',
-          title: `LSFG · ${t('FrameGenQualityTitle')}: ${t(
+          category: 'tool',
+          title: `${t('FrameGenQualityTitle')}: ${t(
             frameGenQualityKey(settings.framegen_quality),
           )}`,
           active: settings.framegen_quality > 0,
         });
-        if (
-          FrameGenAssetModule?.frameFlowAvailable &&
-          (await FrameGenAssetModule.getImportedDllName().catch(() => '')) ===
-            'lsfg-vk.dll'
-        ) {
-          items.push({
-            id: 'toggleFrameFlowGuard',
-            title: `FrameFlow · ${t('FrameFlowEdgeGuard')}: ${t(
-              settings.frameflow_guard ? 'Enable' : 'Disable',
-            )}`,
-            active: !!settings.frameflow_guard,
-          });
-        }
       }
       items.push({
         id: 'toggleVirtualGamepad',
@@ -3818,13 +3842,9 @@ export function NativeStreamScreenBase({
         });
       }
     }
-    items.push({
-      id: 'disconnect',
-      title: t('Disconnect'),
-    });
-
-    const result = await showNativeOptionsDialog(items, {
-      showAudioGainControl: connectState === CONNECTED,
+    const disconnect = {id: 'disconnect', title: t('Disconnect')};
+    items.push(disconnect);
+    const dialogOptions = {
       audioGain,
       sessionStartTime: sessionStartTimeRef.current,
       sessionLimitSeconds: sessionLimitSecondsRef.current,
@@ -3836,7 +3856,31 @@ export function NativeStreamScreenBase({
       })
         .replace('888', '%d')
         .replace('999', '%d'),
-    });
+    };
+    // Keep controller input captured while navigating between the two pages.
+    let focusId = initialFocus;
+    let inFramePage = !!focusId && frameItems.length > 0;
+    let result;
+    for (;;) {
+      result = await showNativeOptionsDialog(
+        inFramePage ? [...frameItems, disconnect] : items,
+        {
+          ...dialogOptions,
+          showAudioGainControl: !inFramePage && connectState === CONNECTED,
+          backLabel: inFramePage ? t('Back') : '',
+          focusId,
+        },
+      );
+      if (result?.action === 'select' && result.id === 'framegenOptions') {
+        inFramePage = true;
+        focusId = 'toggleStreamInputFps';
+      } else if (inFramePage && result?.action === 'back') {
+        inFramePage = false;
+        focusId = 'framegenOptions';
+      } else {
+        break;
+      }
+    }
     optionsDialogOpenRef.current = false;
 
     if (result?.action !== 'select') {
@@ -3850,11 +3894,46 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
-      case 'toggleFrameFlowGuard': {
+      case 'toggleLsfgModel':
+      case 'toggleLsfgGuard': {
         const current = getSettings();
-        const next = {...current, frameflow_guard: !current.frameflow_guard};
+        const key = result.id === 'toggleLsfgModel' ? 'framegen_model' : 'framegen_guard';
+        // Keep value 1 for existing full-guard users. Cycle Off → Lite → Full on 3.1.
+        const value = key === 'framegen_guard' && current.framegen_model === 1
+          ? current[key] === 2 ? 1 : current[key] === 1 ? 0 : 2
+          : current[key] ? 0 : 1;
+        const next = {...current, [key]: value};
+        if (key === 'framegen_model' &&
+            !(await FrameGenAssetModule?.isLosslessDllImported?.(next.framegen_model === 1).catch(() => false))) {
+          ToastAndroid.show(t('LosslessDllNotImported') + ' ' +
+            (next.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll'), ToastAndroid.LONG);
+        } else {
+          saveSettings(next);
+          setSettings(next);
+        }
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
+      case 'togglePrecision': {
+        const current = getSettings();
+        const next = {
+          ...current,
+          framegen_precision: current.framegen_precision === 1 ? 0 : 1,
+        };
         saveSettings(next);
         setSettings(next);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
+      case 'togglePyramid': {
+        const current = getSettings();
+        const next = {
+          ...current,
+          framegen_pyramid: ((current.framegen_pyramid ?? 0) + 1) % 3,
+        };
+        saveSettings(next);
+        setSettings(next);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleFrameQuality': {
@@ -3869,7 +3948,7 @@ export function NativeStreamScreenBase({
         };
         saveSettings(nextSettings);
         setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleFrameMultiplier': {
@@ -3882,7 +3961,7 @@ export function NativeStreamScreenBase({
         };
         saveSettings(nextSettings);
         setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleStreamInputFps': {
@@ -3922,13 +4001,13 @@ export function NativeStreamScreenBase({
           if (nextMode !== 'off' && !isWfgBackend(frameGenBackend)) {
             const dllImported =
               typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
-                ? await FrameGenAssetModule.isLosslessDllImported().catch(
+                ? await FrameGenAssetModule.isLosslessDllImported(settings.framegen_model === 1).catch(
                     () => false,
                   )
                 : undefined;
             if (dllImported === false) {
               ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
-              setTimeout(() => openOptionsModalRef.current?.(), 80);
+              setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
               break;
             }
           }
@@ -3951,7 +4030,7 @@ export function NativeStreamScreenBase({
           );
         }
         // Return to the in-stream controls sheet after picking or cancelling.
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleVirtualGamepad':
@@ -4067,7 +4146,11 @@ export function NativeStreamScreenBase({
     settings.stream_fps,
     settings.framegen_multiplier,
     settings.framegen_quality,
-    settings.frameflow_guard,
+    settings.framegen_pyramid,
+    settings.framegen_model,
+    settings.framegen_guard,
+    settings.framegen_precision,
+    frameGenBackend,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4217,7 +4300,10 @@ export function NativeStreamScreenBase({
             framegenMultiplier={
               settings.framegen_multiplier ?? DEFAULT_FRAME_GEN_MULTIPLIER
             }
-            frameflowGuard={!!settings.frameflow_guard}
+            framegenLegacy={settings.framegen_model === 1}
+            framegenGuard={settings.framegen_guard ?? 0}
+            framegenMixed={settings.framegen_precision === 1}
+            framegenPyramid={settings.framegen_pyramid ?? 0}
             framegenQuality={
               settings.framegen_quality ?? DEFAULT_FRAME_GEN_QUALITY
             }

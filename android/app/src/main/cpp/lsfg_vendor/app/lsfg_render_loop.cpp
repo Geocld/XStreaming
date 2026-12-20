@@ -1,23 +1,15 @@
 #include "lsfg_render_loop.hpp"
 #include <volk.h>
-#ifdef XSTREAMING_FRAMEFLOW
-#include "frameflow_adapter.hpp"
+#include "lsfg4_adapter.hpp"
 #include "init_error.hpp"
-#else
-#include "vulkan_dll.hpp"
-#endif
 #include "frame_continuity.hpp"
 #include "android_vk_session.hpp"
-#include "android_vk_probe.hpp"
 #include "ahb_image_bridge.hpp"
-#include "android_shader_loader.hpp"
 #include "gpu_postprocess.hpp"
 #include "nnapi_npu.hpp"
 #include "nnapi_postprocess.hpp"
 #include "cpu_postprocess.hpp"
 
-#include "lsfg_3_1.hpp"
-#include "lsfg_3_1p.hpp"
 
 #include <android/log.h>
 #include <android/native_window.h>
@@ -62,21 +54,14 @@ unsigned long long log_handle_value(T handle) {
 }
 
 struct State {
+    bool model4 = false;
     using Clock = std::chrono::steady_clock;
 
     std::mutex mu;
     bool initialized = false;
-    bool performanceMode = false;
-#ifdef XSTREAMING_FRAMEFLOW
-    std::unique_ptr<FrameFlowAdapter> adapter;
-#else
-    std::unique_ptr<VulkanDll> adapter;
-#endif
-    bool framegenInitOk = false;  // tracks whether LSFG_3_1::initialize succeeded
-    bool framegenFp16 = false;    // load IDs 304..351 (FP16 SPIR-V) instead of 255..302 (DXBC->SPIR-V)
+    std::unique_ptr<Lsfg4Adapter> adapter;
     bool hdr = false;
     float flowScale = 1.0f;
-    int32_t framegenCtxId = -1;
     int multiplier = 2;          // generationCount
 
     VulkanSession vk{};
@@ -131,7 +116,6 @@ struct State {
     // succeeds, framegen runs again. Stuck-on means the next presentContext
     // would error too, so passthrough is the right behaviour anyway.
     std::atomic<bool> framegenAutoDisabled{false};
-    std::atomic<bool> antiArtifacts{false};
     bool npuPostProcessing = false;
     int npuPreset = 0;
     int npuUpscaleFactor = 1;
@@ -198,16 +182,15 @@ struct State {
     };
     std::deque<PendingFrame> pending;
     std::condition_variable pendingCv;
-    std::atomic<bool> hasPendingBacklog{false};
     std::atomic<bool> stopRequested{false};
 
     std::thread worker;
 
     struct BlitJob {
         bool valid = false;
+
         size_t firstOutput = 0;
         size_t outputCount = 0;
-        bool suppressGeneratedFrames = false;
         int newSlot = 0;
         int64_t nominalNs = 0;
         Clock::duration captureInterval{};
@@ -222,16 +205,11 @@ struct State {
     bool outputFailed = false;
     bool blitBusy = false;
     bool blitOutputsBusy = false;
+    size_t blitFirstOutput = 0;
     bool blitSlotBusy[2] = {false, false};
     std::thread blitWorker;
     std::atomic<int64_t> lastBlitWorkNs{0};
 
-    static constexpr uint32_t kSuppressGridX = 32;
-    static constexpr uint32_t kSuppressGridY = 18;
-    std::array<uint8_t, kSuppressGridX * kSuppressGridY> prevLumaGrid{};
-    bool hasPrevLumaGrid = false;
-    uint32_t prevLumaW = 0;
-    uint32_t prevLumaH = 0;
 
     VkFence copyFence = VK_NULL_HANDLE;
     std::atomic<uint64_t> generatedFrames{0};
@@ -442,58 +420,6 @@ void noteGpuShaderPassPending() {
     LOGI("GPU method %s active stage=%s scale=%.2f sharp=%.2f strength=%.2f",
          gpuMethodName(g.gpuMethod), gpuStageName(g.gpuStage),
          g.gpuUpscaleFactor, g.gpuSharpness, g.gpuStrength);
-}
-
-bool shouldSuppressGeneratedFrames(const AhbImage & /*prev*/, const AhbImage &cur) {
-    if (cur.ahb == nullptr) return false;
-    if (cur.extent.width == 0 || cur.extent.height == 0) return false;
-
-    AHardwareBuffer_Desc curDesc{};
-    AHardwareBuffer_describe(cur.ahb, &curDesc);
-    if (curDesc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) {
-        return false;
-    }
-
-    void *curPtr = nullptr;
-    if (AHardwareBuffer_lock(cur.ahb, AHARDWAREBUFFER_USAGE_CPU_READ_RARELY,
-            -1, nullptr, &curPtr) != 0 || curPtr == nullptr) {
-        return false;
-    }
-
-    constexpr uint32_t kGridX = State::kSuppressGridX;
-    constexpr uint32_t kGridY = State::kSuppressGridY;
-    constexpr uint32_t kLumaDeltaThreshold = 26;
-    const uint32_t w = curDesc.width;
-    const uint32_t h = curDesc.height;
-    const uint32_t curStride = curDesc.stride * 4;
-    const auto *curBytes = static_cast<const uint8_t *>(curPtr);
-
-    const bool canCompare = g.hasPrevLumaGrid && g.prevLumaW == w && g.prevLumaH == h;
-    uint64_t totalDelta = 0;
-    uint32_t samples = 0;
-    for (uint32_t gy = 0; gy < kGridY; ++gy) {
-        const uint32_t y = std::min((gy * h) / kGridY, h - 1);
-        for (uint32_t gx = 0; gx < kGridX; ++gx) {
-            const uint32_t x = std::min((gx * w) / kGridX, w - 1);
-            const uint8_t *b = curBytes + y * curStride + x * 4;
-            const uint8_t curLuma = static_cast<uint8_t>((77u * b[0] + 150u * b[1] + 29u * b[2]) >> 8);
-            const size_t idx = static_cast<size_t>(gy) * kGridX + gx;
-            if (canCompare) {
-                const int prevLuma = g.prevLumaGrid[idx];
-                // Cap outliers so a small high-contrast edge cannot suppress a whole pair.
-                const auto delta = static_cast<uint32_t>(std::abs(static_cast<int>(curLuma) - prevLuma));
-                totalDelta += std::min(delta, 4u * kLumaDeltaThreshold);
-                samples++;
-            }
-            g.prevLumaGrid[idx] = curLuma;
-        }
-    }
-
-    AHardwareBuffer_unlock(cur.ahb, nullptr);
-    g.hasPrevLumaGrid = true;
-    g.prevLumaW = w;
-    g.prevLumaH = h;
-    return canCompare && samples > 0 && (totalDelta / samples) >= kLumaDeltaThreshold;
 }
 
 // Keep consecutive posts apart where the display has room, but never sleep
@@ -1052,7 +978,7 @@ void initInSlotImageLayout(VkImage image) {
 // on Adreno the per-frame vkAllocateCommandBuffers/vkFreeCommandBuffers
 // pair runs in single-digit microseconds, while vkResetCommandBuffer +
 // vkWaitForFences (the ring path) was measurably slower in field testing.
-bool copyAhbImage(const AhbImage &src, const AhbImage &dst) {
+bool copyAhbImage(const AhbImage &src, const AhbImage &dst, VkCommandBuffer* deferred = nullptr) {
     VkCommandBufferAllocateInfo cbai{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = g.vk.commandPool,
@@ -1185,6 +1111,10 @@ bool copyAhbImage(const AhbImage &src, const AhbImage &dst) {
              dst.extent.width, dst.extent.height);
         g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &cb);
         return false;
+    }
+    if (deferred) {
+        *deferred = cb;
+        return true;
     }
     g.vk.fn.vkWaitForFences(g.vk.device, 1, &g.copyFence, VK_TRUE, UINT64_MAX);
     g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &cb);
@@ -1333,141 +1263,7 @@ bool processRealFrameIntoSlot(const AhbImage &src, const AhbImage &dst) {
     return copyAhbImage(src, dst);
 }
 
-bool initFramegen(const char *cacheDir) {
-    const std::string cache(cacheDir ? cacheDir : "");
-
-    // There are three shader sources, in order of preference for a given
-    // session:
-    //
-    //   1. FP16 SPIR-V (Lossless.dll IDs 304..351): user-requested half-precision.
-    //   2. FP32 SPIR-V (Lossless.dll IDs 353..400): default for a normal session.
-    //   3. DXBC translated by dxvk (Lossless.dll IDs 255..302): legacy fallback.
-    //
-    // Why FP32 SPIR-V is the new default instead of the dxvk-translated DXBC:
-    // the bundled dxvk DXBC→SPIR-V compiler (thirdparty/dxbc/src/dxbc/
-    // dxbc_compiler.cpp:34) emits `OpCapability VulkanMemoryModel` on EVERY
-    // shader. That feature is optional in Vulkan 1.2/1.3 and absent on Mali
-    // Bifrost/Valhall (G57/G68/G77) — those drivers silently accept the
-    // request at vkCreateDevice time, then DEVICE_LOST on the first compute
-    // dispatch (see Mali-G57 field log "presentContext threw: Unable to
-    // submit command buffer (error -4)").
-    //
-    // The precompiled FP32 SPIR-V from the DLL uses `OpMemoryModel Logical
-    // GLSL450` with NO VMM capability — verified across the entire 353..400
-    // range via _analysis/dump_fp32_spv.py / _analysis/fp32/. Same shader
-    // outputs as the DXBC path, no Float16 dependency, and bypasses dxvk
-    // entirely. So when both caches are populated, FP32 SPIR-V is strictly a
-    // win: same precision, broader device coverage, no translation step.
-    const bool fp16Available = fp16_shaders_available(cache);
-    const bool fp32SpirvAvailable = fp32_spirv_shaders_available(cache);
-    const bool deviceHasVMM = device_supports_vulkan_memory_model();
-
-    bool useFp16 = g.framegenFp16 && fp16Available;
-    if (g.framegenFp16 && !useFp16) {
-        LOGW("FP16 framegen requested but SPIR-V FP16 cache is incomplete in %s — falling back",
-             cache.c_str());
-    }
-
-    // Auto-flip to FP16 when the device can't run the dxvk path AND can't run
-    // the FP32 SPIR-V path either, but FP16 is available. This is the rescue
-    // route for an FP16-only DLL extraction on a Mali device.
-    if (!useFp16 && !fp32SpirvAvailable && fp16Available
-            && device_supports_float16()
-            && !deviceHasVMM) {
-        LOGW("Device lacks vulkanMemoryModel and FP32 SPIR-V cache is missing — "
-             "auto-forcing FP16 framegen path so dxvk is bypassed.");
-        useFp16 = true;
-    }
-
-    // Pick FP32 SPIR-V over DXBC whenever both options exist and the user
-    // hasn't asked for FP16. On VMM-less devices this is mandatory; on devices
-    // that DO support VMM it's still the better default (no dxvk translation
-    // cost at session-start, smaller binary surface, identical shader output).
-    const bool useFp32Spirv = !useFp16 && fp32SpirvAvailable;
-    if (useFp16) {
-        LOGI("Loading framegen shaders from FP16 SPIR-V cache (Lossless.dll resource IDs 304..351)");
-    } else if (useFp32Spirv) {
-        LOGI("Loading framegen shaders from FP32 SPIR-V cache (Lossless.dll resource IDs 353..400) "
-             "— bypasses dxvk DXBC translator (deviceVMM=%d)", (int)deviceHasVMM);
-    } else {
-        LOGI("Loading framegen shaders from DXBC cache (Lossless.dll resource IDs 255..302) "
-             "— translated via dxvk; requires vulkanMemoryModel (deviceVMM=%d)",
-             (int)deviceHasVMM);
-    }
-
-    auto loader = [cache, useFp16, useFp32Spirv](const std::string &name) -> std::vector<uint8_t> {
-        // Framegen requests shaders by symbolic name (e.g. "p_mipmaps");
-        // we cache them on disk by numeric resource ID. Each of the three
-        // sources has its own ID range and on-disk subdirectory, all keyed
-        // off the canonical DXBC id via constant offsets.
-        uint32_t id = 0;
-        ShaderCache source = ShaderCache::Dxbc;
-        if (useFp16) {
-            id = shader_name_to_resource_id_fp16(name);
-            source = ShaderCache::Fp16Spirv;
-        } else if (useFp32Spirv) {
-            id = shader_name_to_resource_id_fp32_spirv(name);
-            source = ShaderCache::Fp32Spirv;
-        } else {
-            id = shader_name_to_resource_id(name);
-            source = ShaderCache::Dxbc;
-        }
-        if (id == 0) {
-            LOGE("Unknown shader name '%s' from framegen", name.c_str());
-            return {};
-        }
-        auto spirv = load_cached_spirv(cache, id, source);
-
-        // Per-shader fallback chain: FP16 → FP32 SPIR-V → DXBC. A single
-        // missing blob shouldn't kill the session if a lower-tier cache can
-        // serve it. Skipping a missing FP32 SPIR-V → DXBC also means the
-        // device must support VMM for that one shader to dispatch — that's
-        // correct: if the FP32 cache was complete we wouldn't be here.
-        if (spirv.empty() && source == ShaderCache::Fp16Spirv) {
-            const uint32_t fp32Id = shader_name_to_resource_id_fp32_spirv(name);
-            if (fp32Id != 0) {
-                LOGW("FP16 shader '%s' (id %u) missing — falling back to FP32 SPIR-V (id %u)",
-                     name.c_str(), id, fp32Id);
-                spirv = load_cached_spirv(cache, fp32Id, ShaderCache::Fp32Spirv);
-            }
-        }
-        if (spirv.empty() && (source == ShaderCache::Fp16Spirv || source == ShaderCache::Fp32Spirv)) {
-            const uint32_t dxbcId = shader_name_to_resource_id(name);
-            if (dxbcId != 0) {
-                LOGW("SPIR-V shader '%s' (id %u) missing — falling back to DXBC (id %u)",
-                     name.c_str(), id, dxbcId);
-                spirv = load_cached_spirv(cache, dxbcId, ShaderCache::Dxbc);
-            }
-        }
-        if (spirv.empty()) {
-            LOGE("Shader '%s' (id %u) missing from cache (%s)",
-                 name.c_str(), id, cache.c_str());
-        }
-        return spirv;
-    };
-
-    try {
-        if (g.performanceMode) {
-            LSFG_3_1P::initialize(g.vk.deviceUuid, g.hdr, g.flowScale,
-                                  static_cast<uint64_t>(g.multiplier), loader);
-        } else {
-            LSFG_3_1::initialize(g.vk.deviceUuid, g.hdr, g.flowScale,
-                                 static_cast<uint64_t>(g.multiplier), loader);
-        }
-        return true;
-    } catch (const std::exception &e) {
-        LOGE("LSFG_3_1::initialize threw: %s — likely missing extension or shader. Continuing in capture-only mode.", e.what());
-        return false;
-    } catch (...) {
-        LOGE("LSFG_3_1::initialize threw unknown exception");
-        return false;
-    }
-}
-
 bool createFramegenContext(const RenderLoopConfig &cfg) {
-    // Pass AHardwareBuffer pointers to framegen's Android variant. Framegen
-    // imports them in its own VkDevice and shares pixel storage with us via
-    // the AHB itself — we keep ownership and refcount on the Android side.
     if (g.inSlot[0].ahb == nullptr || g.inSlot[1].ahb == nullptr) {
         LOGE("Input AhbImages have no AHB pointer");
         return false;
@@ -1482,41 +1278,18 @@ bool createFramegenContext(const RenderLoopConfig &cfg) {
         outAhbs.push_back(o.ahb);
     }
 
-    if (cfg.vulkanDll != nullptr) {
-        if (g.hdr) return false;
-#ifdef XSTREAMING_FRAMEFLOW
-        std::array<VkImage, 3> targets{};
-        if (g.outputs.empty() || g.outputs.size() > targets.size()) return false;
-        for (size_t i = 0; i < g.outputs.size(); ++i) targets[i] = g.outputs[i].image;
-        auto adapter = std::make_unique<FrameFlowAdapter>();
-        if (!adapter->init(g.vk.physicalDevice, g.vk.device, g.vk.computeQueue, g.vk.computeFamilyIdx,
-                           cfg.vulkanDll, g.inSlot[0].extent, targets.data(), outAhbs.data(), g.outputs.size(),
-                           g.flowScale, g.framegenFp16, g.performanceMode, cfg.frameFlowGuard,
-                           initError, sizeof(initError))) return false;
-#else
-        auto adapter = std::make_unique<VulkanDll>(g.vk);
-        if (!adapter->init(cfg.vulkanDll, g.inSlot, g.outputs, g.flowScale,
-                           g.framegenFp16, g.performanceMode)) return false;
-#endif
-        g.adapter = std::move(adapter);
-        g.framegenCtxId = 1; // one Vulkan DLL context per render loop
-        return true;
-    }
-
-    try {
-        if (g.performanceMode) {
-            g.framegenCtxId = LSFG_3_1P::createContextFromAHB(
-                g.inSlot[0].ahb, g.inSlot[1].ahb, outAhbs,
-                g.inSlot[0].extent, g.inSlot[0].format);
-        } else {
-            g.framegenCtxId = LSFG_3_1::createContextFromAHB(
-                g.inSlot[0].ahb, g.inSlot[1].ahb, outAhbs,
-                g.inSlot[0].extent, g.inSlot[0].format);
-        }
-    } catch (const std::exception &e) {
-        LOGE("createContextFromAHB threw: %s", e.what());
-        return false;
-    }
+    if (g.hdr) return false;
+    std::array<VkImage, 6> targets{};
+    if (g.outputs.empty() || g.outputs.size() > targets.size()) return false;
+    for (size_t i = 0; i < g.outputs.size(); ++i) targets[i] = g.outputs[i].image;
+    auto adapter = std::make_unique<Lsfg4Adapter>();
+    if (!adapter->init(g.vk.physicalDevice, g.vk.device, g.vk.computeQueue, g.vk.computeFamilyIdx,
+                       cfg.vulkanDll, cfg.cacheDir, g.inSlot[0].extent, g.inSlot[0].image, g.inSlot[1].image,
+                       targets.data(), outAhbs.data(), g.outputs.size(),
+                       g.flowScale, cfg.pyramidMode, selectedMixed, &selectedTiled,
+                       cfg.legacy, cfg.flowScale < 1.0f, cfg.edgeGuard,
+                       initError, sizeof(initError))) return false;
+    g.adapter = std::move(adapter);
     return true;
 }
 
@@ -1908,7 +1681,7 @@ void blitThreadFunc() {
             }
         };
 
-        if (job.outputCount > 0 && !job.suppressGeneratedFrames) {
+        if (job.outputCount > 0) {
             // Include queue time. Never burst overdue predictions in front of
             // the real frame. Start with the newest still-useful slot.
             using ns = std::chrono::nanoseconds;
@@ -1941,8 +1714,7 @@ void blitThreadFunc() {
                 g.generatedFrames.fetch_add(1, std::memory_order_relaxed);
                 if (i + 1 == job.outputCount) releaseOutputs();
                 const auto deadline = std::min(realDeadline, now + step);
-                if (!g.hasPendingBacklog.load(std::memory_order_relaxed)
-                        && deadline > State::Clock::now()) {
+                if (deadline > State::Clock::now()) {
                     sleepUntilVsyncAligned(now, deadline, realDeadline);
                 }
             }
@@ -1985,7 +1757,7 @@ void workerThread() {
     //
     // Rolling accumulators over a 60-frame window. The 4 segments are:
     //   copy     — importAhbImage + processRealFrameIntoSlot (input prep)
-    //   present  — LSFG_3_1::presentContext (framegen submit; usually <1 ms)
+    //   present  — LSFG4 submit (framegen submit; usually <1 ms)
     //   waitIdle — host time waiting on all submitted output fences
     //   blit     — output blit loop (CPU memcpy + ANativeWindow_unlockAndPost,
     //              one per generated + real frame)
@@ -2010,6 +1782,7 @@ void workerThread() {
     int profileFactor = 0;
     int64_t profileInterval = 0;
     PresentationBudget budget{0};
+    PairCost cost{};
 
     // The original LSFG capture app clears the overlay before MediaProjection
     // starts consuming it, to avoid a feedback loop from stale overlay pixels.
@@ -2054,7 +1827,6 @@ void workerThread() {
         if (!g.pending.empty()) {
             LOGI("workerThread: draining %zu stale init frames", g.pending.size());
             stale.swap(g.pending);
-            g.hasPendingBacklog.store(false, std::memory_order_relaxed);
         }
     }
 
@@ -2066,7 +1838,6 @@ void workerThread() {
             if (g.stopRequested.load(std::memory_order_acquire)) return;
             pendingFrame = std::move(g.pending.front());
             g.pending.pop_front();
-            g.hasPendingBacklog.store(!g.pending.empty(), std::memory_order_relaxed);
         }
         const auto frameWorkStartedAt = State::Clock::now();
         prof.queueNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -2083,53 +1854,8 @@ void workerThread() {
             continue;
         }
 
-        // Framegen tracks an internal frameIdx and treats inImg_0 as the
-        // "current" frame when frameIdx % 2 == 0, inImg_1 when % 2 == 1
-        // (see lsfg-vk-android/framegen/v3.1_include/v3_1/context.hpp:61).
-        // We must write the new capture into the slot framegen will consider
-        // "current" at the upcoming present — otherwise it computes the optical
-        // flow backwards (treating yesterday's frame as "now"), which collapses
-        // moving objects like a head or torso.
+        // Match the active input bank in Lsfg4Adapter.
         const int newSlot = (g.presentsDone % 2 == 0) ? 0 : 1;
-        const int prevSlot = 1 - newSlot;
-
-        // Diagnostic helper: CPU-lock any AHB and sample a 4×4 luma grid.
-        // Safe before copyAhbImage (no Vulkan queue ops yet on src) and after
-        // (vkQueueWaitIdle ran inside copyAhbImage / processRealFrameIntoSlot).
-        auto sampleAhb = [](AHardwareBuffer *a, const char *label) {
-            AHardwareBuffer_Desc d{};
-            AHardwareBuffer_describe(a, &d);
-            void *ptr = nullptr;
-            if (AHardwareBuffer_lock(a, AHARDWAREBUFFER_USAGE_CPU_READ_RARELY,
-                    -1, nullptr, &ptr) != 0 || ptr == nullptr) {
-                LOGI("%s: lock failed", label);
-                return;
-            }
-            const auto *b = static_cast<const uint8_t*>(ptr);
-            const uint32_t stride = d.stride * 4;
-            uint64_t sum = 0;
-            for (uint32_t row = 0; row < 4; row++) {
-                for (uint32_t col = 0; col < 4; col++) {
-                    const uint32_t y = row * d.height / 4;
-                    const uint32_t x = col * d.width  / 4;
-                    const uint8_t *p = b + y * stride + x * 4;
-                    sum += (77u*p[0] + 150u*p[1] + 29u*p[2]) >> 8;
-                }
-            }
-            LOGI("%s: %ux%u stride=%u luma=%llu",
-                 label, d.width, d.height, d.stride,
-                 (unsigned long long)(sum / 16u));
-            AHardwareBuffer_unlock(a, nullptr);
-        };
-
-        // Pre-copy: sample the MediaProjection source AHB before any GPU work.
-        // Extended to 30 frames to capture any delayed dark-onset pattern.
-        if (g.framesCopied < 30) {
-            char lbl[40];
-            std::snprintf(lbl, sizeof(lbl), "pre_copy_src[%llu]",
-                         (unsigned long long)g.framesCopied);
-            sampleAhb(src.ahb, lbl);
-        }
 
         // Wait until blitThread is no longer reading the destination inSlot(s)
         // from two frames ago before overwriting them via Vulkan transfer.
@@ -2150,7 +1876,7 @@ void workerThread() {
         // again when returning from a 60 FPS menu to a 30 FPS game.
         // Snapshot once: submission, pacing and counters must agree for this pair.
         const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
-        const bool runFramegen = g.framegenCtxId >= 0 && factor != 1
+        const bool runFramegen = g.adapter != nullptr && factor != 1
                                  && !g.bypass.load(std::memory_order_relaxed)
                                  && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
         // A missed game tick can double apparent motion. Advance LSFG's
@@ -2160,6 +1886,7 @@ void workerThread() {
         const auto interval = timing.intervalNs;
         if (profileFactor != factor || profileInterval != interval || !runFramegen) {
             prof = ProfileAccum{};
+            cost = PairCost{};
             budget = PresentationBudget{g.expiredFrames.load(std::memory_order_relaxed)};
             g.profileSnapshotSamples.store(0, std::memory_order_relaxed);
             profileFactor = factor;
@@ -2175,147 +1902,89 @@ void workerThread() {
                  static_cast<long long>(previous.sequence), static_cast<long long>(timing.sequence),
                  static_cast<unsigned long long>(gapCount));
         }
-        if (runFramegen && needHistory) {
-            if (!processRealFrameIntoSlot(src, g.inSlot[0]) ||
-                    !processRealFrameIntoSlot(src, g.inSlot[1])) {
-                LOGW("bootstrap frame input processing failed");
-                destroyAhbImage(g.vk, src);
-                continue;
+        // Model 4 submits to the same queue. Record and submit inference
+        // immediately, then retire the transfer fence before returning the
+        // decoder buffer. Preserve the synchronous path for all other modes.
+        VkCommandBuffer transfer{};
+        auto retireInput = [&] {
+            if (transfer) {
+                g.vk.fn.vkWaitForFences(g.vk.device, 1, &g.copyFence, VK_TRUE, UINT64_MAX);
+                g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &transfer);
+                transfer = VK_NULL_HANDLE;
             }
-        } else {
-            if (!processRealFrameIntoSlot(src, g.inSlot[newSlot])) {
-                LOGW("frame input processing failed");
-                destroyAhbImage(g.vk, src);
-                continue;
-            }
-        }
-        // Both copies have retired. Keep the slot through the copy fence,
-        // but not through interpolation, pacing or display.
-        destroyAhbImage(g.vk, src);
-        pendingFrame.ahb.reset();
-        // Post-copy: verify the destination slot was written correctly.
-        // Extended to 8 copies to capture the frame-4 failure.
-        if (g.framesCopied < 8) {
-            auto sampleSlot = [&sampleAhb](int slot) {
-                char lbl[32];
-                std::snprintf(lbl, sizeof(lbl), "post_copy slot%d", slot);
-                sampleAhb(g.inSlot[slot].ahb, lbl);
-            };
-            if (g.framesCopied == 0) {
-                sampleSlot(0);
-                sampleSlot(1);
-            } else {
-                sampleSlot(newSlot);
-            }
+            destroyAhbImage(g.vk, src);
+            pendingFrame.ahb.reset();
+        };
+        const bool defer = runFramegen && g.model4 && !needHistory && !gpuWantsPreLsfg();
+        const bool copied = defer ? copyAhbImage(src, g.inSlot[newSlot], &transfer)
+            : runFramegen && needHistory
+                ? processRealFrameIntoSlot(src, g.inSlot[0]) && processRealFrameIntoSlot(src, g.inSlot[1])
+                : processRealFrameIntoSlot(src, g.inSlot[newSlot]);
+        if (!copied || !defer) retireInput();
+        if (!copied) {
+            LOGW("frame input processing failed");
+            continue;
         }
 
         g.framesCopied++;
-        const bool checkLuma = runFramegen && g.antiArtifacts.load(std::memory_order_relaxed);
-        if (!checkLuma || realOnly) g.hasPrevLumaGrid = false;
-        const bool suppressGeneratedFrames = checkLuma
-            && shouldSuppressGeneratedFrames(g.inSlot[prevSlot], g.inSlot[newSlot]);
 
         // PROFILE: input copy phase done.
         const auto tCopyDone = State::Clock::now();
 
         needHistory = !runFramegen;
         if (runFramegen) {
-            const bool midpointOnly = factor == 2 && g.outputs.size() == 3;
-#ifdef XSTREAMING_FRAMEFLOW
-            // FrameFlow writes factor-1 consecutive outputs starting at 0,
-            // including the 1/2 prediction when a 4x context runs at 2x.
-            // The classic 4x engine retains its original midpoint slot 1.
-            const bool frameFlow = g.adapter != nullptr;
-#else
-            constexpr bool frameFlow = false;
-#endif
-            const size_t first = midpointOnly && !frameFlow ? 1 : 0;
+            const size_t first = g.adapter->nextOutput();
             // Ensure blitThread has finished reading g.outputs before presentContext
             // overwrites them. Because copy ran concurrently, blitOutputsBusy is
             // normally already false here.
             {
                 std::unique_lock<std::mutex> blitLock(g.blitMu);
-                g.blitDoneCv.wait(blitLock, [] { return !g.blitOutputsBusy; });
+                g.blitDoneCv.wait(blitLock, [first] {
+                    return !g.blitOutputsBusy || g.blitFirstOutput != first;
+                });
             }
             // Account for waits on the previous output as well as queueing
             // and import. Never revive a pair rejected by continuity checks.
             int renderFactor = factor;
-            if (frameFlow) {
-                if (realOnly || suppressGeneratedFrames) {
+            {
+                if (realOnly) {
                     renderFactor = 1;
                 } else {
                     const auto age = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             State::Clock::now() - pendingFrame.queuedAt).count();
                     renderFactor = budget.select(factor, interval, age,
                             g.expiredFrames.load(std::memory_order_relaxed));
+                    if (g.model4 && renderFactor == 2 && factor == 2 &&
+                        cost.tooLate(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            frameWorkStartedAt - pendingFrame.queuedAt).count(), interval))
+                        renderFactor = 1;
                     if (renderFactor == 1) ++prof.lateHistory;
                     else if (renderFactor < factor) ++prof.lateMidpoints;
                 }
             }
             // A history-only submit still has one completion fence.
-            const bool historyOnly = frameFlow && renderFactor == 1;
-            const size_t count = historyOnly ? 1 : frameFlow ? size_t(renderFactor - 1)
-                                                        : midpointOnly ? 1 : g.outputs.size();
-            // Each submitted pass has its own host-visible completion fence.
-            std::vector<int> outSems;  // empty
-            try {
-                if (g.adapter) {
-#ifdef XSTREAMING_FRAMEFLOW
-                    if (!g.adapter->submit(g.inSlot[newSlot].image, renderFactor)) {
-#else
-                    if (!g.adapter->submit(newSlot, midpointOnly)) {
-#endif
-                        g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
-                        continue;
-                    }
-                } else if (g.performanceMode)
-                    LSFG_3_1P::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
-                else
-                    LSFG_3_1::presentContext(g.framegenCtxId, /*inSem*/ -1, outSems, midpointOnly);
-            } catch (const std::exception &e) {
-                const char *what = e.what() != nullptr ? e.what() : "(null)";
-                LOGE("presentContext threw: %s", what);
-                // Detect VK_ERROR_DEVICE_LOST (-4): framegen's compute device
-                // is gone (driver crash, OOM, surface-instance state mishap on
-                // Mali-G57 etc.). Every subsequent submit on a lost device
-                // returns -4 too — auto-disable framegen for this session and
-                // fall through to passthrough so the overlay still shows the
-                // captured stream instead of erroring on every frame. Cleared
-                // on the next initRenderLoop, when the device is recreated.
-                const bool isDeviceLost = std::strstr(what, "error -4") != nullptr ||
-                                          std::strstr(what, "DEVICE_LOST")  != nullptr;
-                if (isDeviceLost && !g.framegenAutoDisabled.load(std::memory_order_relaxed)) {
-                    LOGE("presentContext: VK_ERROR_DEVICE_LOST — auto-disabling framegen for this session (passthrough until next context reinit)");
-                    g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
-                }
+            const bool historyOnly = renderFactor == 1;
+            const size_t count = historyOnly ? 1 : size_t(renderFactor - 1);
+            const bool submitted = g.adapter->submit(g.inSlot[newSlot].image, renderFactor);
+            if (defer) retireInput();
+            if (!submitted) {
+                g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                 continue;
             }
-            // PROFILE: presentContext returned (CPU-side; the GPU work is
-            // still pending on framegen's queue).
             const auto tPresentDone = State::Clock::now();
-            // The LSFG device releases each output AHB in its own submission.
-            // Wait for the last output before reusing inputs, even for suppressed pairs.
+            // 3.1 has per-output fences. 4.0 completes a whole bank at once.
             auto waitOutput = [](size_t index) {
-                try {
-                    if (g.adapter) {
-                        if (g.adapter->wait(index)) return true;
-                    } else if (g.performanceMode
-                            ? LSFG_3_1P::waitOutput(g.framegenCtxId, index)
-                            : LSFG_3_1::waitOutput(g.framegenCtxId, index)) return true;
-                } catch (const std::exception& e) {
-                    LOGE("LSFG output fence %zu failed: %s", index, e.what());
-                }
-                if (!g.adapter) {
-                    if (g.performanceMode) LSFG_3_1P::waitIdle();
-                    else LSFG_3_1::waitIdle();
-                }
+                if (g.adapter->wait(index)) return true;
                 g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                 return false;
             };
-            const bool publishPasses = !realOnly && !suppressGeneratedFrames && !historyOnly;
+            const bool publishPasses = !realOnly && !historyOnly;
             if (!waitOutput(publishPasses ? 0 : count - 1)) continue;
             const auto firstReady = State::Clock::now();
             auto fenceTime = firstReady - tPresentDone;
+            if (g.model4 && factor == 2 && renderFactor == 2)
+                cost.observe(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    firstReady - frameWorkStartedAt).count(), interval);
 
             // Accumulator for the actual time spent inside blitOutputToWindow
             // calls — excludes pacing sleep_until() time, which is idle, not
@@ -2397,17 +2066,6 @@ void workerThread() {
                     if (rawNs < capFloorNs) rawNs = capFloorNs;
                 }
 
-                // Anti-jitter gate disabled: on at least one device pairing
-                // (Adreno 840 + Shizuku capture service on Snapdragon) the
-                // reported pacingJitterNs is dominated by the sampling noise of
-                // the metrics service rather than actual render-rate jitter,
-                // so jitter routinely exceeds 35% of rawNs and this gate
-                // suppressed every generated frame — the user saw only the
-                // real capture rate even though the HUD claimed framegen was
-                // active. The original purpose was to avoid optical-flow
-                // artefacts on fast camera motion; that case is already handled
-                // by the antiArtifacts content-similarity check earlier in this
-                // function (shouldSuppressGeneratedFrames).
                 (void)haveShizukuCadence;
 
                 captureInterval = std::chrono::nanoseconds(
@@ -2422,6 +2080,15 @@ void workerThread() {
             // can change the multiplier while the blit thread is still pacing it.
             const size_t outputCount = realOnly || historyOnly ? 0 : count;
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
+            auto scheduleOrigin = pendingFrame.queuedAt;
+            if (publishPasses && interval > 0) {
+                using Nanoseconds = std::chrono::nanoseconds;
+                const auto work = std::chrono::duration_cast<Nanoseconds>(firstReady - frameWorkStartedAt).count();
+                const auto slots = displaySlots(renderFactor, interval, g.vsyncPeriodNs.load(std::memory_order_relaxed));
+                scheduleOrigin += Nanoseconds(presentationOffset(work, interval, slots));
+                // Don't amplify WebRTC arrival jitter into 3x/4x slot lengths.
+                captureInterval = Nanoseconds(interval);
+            }
 
             {
                 std::unique_lock<std::mutex> blitLock(g.blitMu);
@@ -2430,12 +2097,12 @@ void workerThread() {
                     .valid = true,
                     .firstOutput = first,
                     .outputCount = outputCount,
-                    .suppressGeneratedFrames = suppressGeneratedFrames,
                     .newSlot = newSlot,
                     .nominalNs = interval,
                     .captureInterval = captureInterval,
-                    .queuedAt = pendingFrame.queuedAt,
+                    .queuedAt = scheduleOrigin,
                 };
+                g.blitFirstOutput = first;
                 g.readyOutputs = 1;
                 g.outputFailed = false;
                 g.blitOutputsBusy = publishPasses;
@@ -2537,7 +2204,7 @@ void workerThread() {
 
 } // namespace
 
-int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
+int initRenderLoop(const RenderLoopConfig &cfg) {
     std::unique_lock<std::mutex> lock(g.mu);
     if (g.initialized) return kRenderLoopAlreadyInit;
 
@@ -2547,10 +2214,7 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     // (Mirrors lsfg-vk-android/src/context.cpp:80-81,101.)
     const int totalMult = cfg.multiplier > 1 ? cfg.multiplier : 2;
     g.multiplier = totalMult - 1;  // generationCount = N extra frames per pair
-    g.performanceMode = cfg.performance;
-    g.framegenFp16 = cfg.framegenFp16;
     g.hdr = cfg.hdr;
-    g.antiArtifacts.store(cfg.antiArtifacts, std::memory_order_relaxed);
     const bool requestedNpu = cfg.npuPostProcessing;
     g.npuPreset = cfg.npuPreset < 0 ? 0 : (cfg.npuPreset > 4 ? 0 : cfg.npuPreset);
     g.npuUpscaleFactor = cfg.npuUpscaleFactor == 2 ? 2 : 1;
@@ -2598,10 +2262,8 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         LOGI("CPU post-processing enabled: preset=%d strength=%.2f sat=%.2f vibrance=%.2f vignette=%.2f",
              g.cpuPreset, g.cpuStrength, g.cpuSaturation, g.cpuVibrance, g.cpuVignette);
     }
-    // flowScale on the prefs slider is "0.25..1.0" in user-friendly form, but
-    // framegen wants the reciprocal (Linux passes 1.0f / conf.flowScale at
-    // src/context.cpp:101). Larger user value = finer flow grid = better quality.
-    const float userFlow = (cfg.flowScale >= 0.25f && cfg.flowScale <= 1.0f) ? cfg.flowScale : 1.0f;
+    // The Android presets preserve at least 75% of each flow dimension.
+    const float userFlow = (cfg.flowScale >= 0.75f && cfg.flowScale <= 1.0f) ? cfg.flowScale : 1.0f;
     g.flowScale = 1.0f / userFlow;
     applyPacingParamsImpl(cfg.targetFpsCap, cfg.emaAlpha, cfg.outlierRatio,
                           cfg.vsyncSlackMs, cfg.queueDepth);
@@ -2637,7 +2299,9 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     // bad submit, even on a healthy new device.
     g.framegenAutoDisabled.store(false, std::memory_order_relaxed);
 
-    int rc = create_session(g.vk, cfg.vulkanDll != nullptr, cfg.framegenFp16);
+    g.model4 = !cfg.legacy;
+    selectedMixed = cfg.mixed;
+    int rc = create_session(g.vk, selectedMixed, cfg.legacy);
     if (rc != kOk) {
         LOGE("create_session failed rc=%d", rc);
         if (g.copyFence != VK_NULL_HANDLE && g.vk.device != VK_NULL_HANDLE) {
@@ -2670,9 +2334,12 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
         }
         initInSlotImageLayout(g.inSlot[i].image);
     }
-    // Number of outputs = generationCount, matching framegen "level".
-    g.outputs.resize(g.multiplier);
-    for (int i = 0; i < g.multiplier; ++i) {
+    // LSFG 4 shares features across outputs and completes the entire pair
+    // together. Keep a second AHB bank so CPU presentation can overlap the
+    // next inference without overwriting the previous pair.
+    const int outputBuffers = g.multiplier * (cfg.legacy ? 1 : 2);
+    g.outputs.resize(outputBuffers);
+    for (int i = 0; i < outputBuffers; ++i) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.outputs[i]);
         if (rc != kOk) {
             LOGE("createAhbImage(output %d) failed rc=%d", i, rc);
@@ -2680,25 +2347,17 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
             shutdownRenderLoop();
             return kRenderLoopBufferAlloc;
         }
-        if (cfg.vulkanDll != nullptr) initInSlotImageLayout(g.outputs[i].image);
+        initInSlotImageLayout(g.outputs[i].image);
     }
 
-    g.framegenInitOk = cfg.vulkanDll == nullptr && initFramegen(cacheDir);
-    if (cfg.vulkanDll != nullptr || g.framegenInitOk) {
-        if (!createFramegenContext(cfg)) {
-            LOGE("createFramegenContext failed — running in capture-only mode (counter will stay at 0)");
-            g.framegenCtxId = -1;
-        }
-    } else {
-        g.framegenCtxId = -1;
+    if (!createFramegenContext(cfg)) {
+        lock.unlock();
+        shutdownRenderLoop();
+        return kRenderLoopFramegenDisabled;
     }
 
     g.initialized = true;
     g.stopRequested.store(false, std::memory_order_release);
-    g.hasPendingBacklog.store(false, std::memory_order_relaxed);
-    g.hasPrevLumaGrid = false;
-    g.prevLumaW = 0;
-    g.prevLumaH = 0;
     g.pendingBlit = {};
     g.blitBusy = false;
     g.blitOutputsBusy = false;
@@ -2713,15 +2372,12 @@ int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg) {
     // ImageReader). Creating the swapchain before that point races against
     // ANativeWindow's single-producer rule. The first blitOutputToWindow
     // call after LSFG mode is live builds it lazily.
-    LOGI("Render loop initialised: capture=%ux%u render=%ux%u totalMult=%dx (gen=%d extra) flowScale=%.2f(internal=%.2f) hdr=%d perf=%d npu=%d cpu=%d gpu=%d ctxId=%d",
+    LOGI("Render loop initialised: capture=%ux%u render=%ux%u totalMult=%dx (gen=%d extra) flowScale=%.2f(internal=%.2f) hdr=%d npu=%d cpu=%d gpu=%d",
          cfg.width, cfg.height, renderW, renderH, totalMult, g.multiplier,
          userFlow, g.flowScale,
-         (int)g.hdr, (int)g.performanceMode, (int)g.npuPostProcessing,
-         (int)g.cpuPostProcessing, (int)g.gpuPostProcessing, g.framegenCtxId);
-    // Tell the caller whether framegen is actually running. If not, Kotlin
-    // will keep the overlay up in mirror mode instead of routing the capture
-    // through a dead LSFG context.
-    return (g.framegenCtxId >= 0) ? kOk : kRenderLoopFramegenDisabled;
+         (int)g.hdr, (int)g.npuPostProcessing,
+         (int)g.cpuPostProcessing, (int)g.gpuPostProcessing);
+    return kOk;
 }
 
 void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h) {
@@ -2828,7 +2484,6 @@ void pushFrame(std::shared_ptr<AHardwareBuffer> ahb, int64_t timestampNs, int64_
             .queuedAt = State::Clock::now(),
             .timing = {timestampNs, intervalNs, sequence},
         });
-        g.hasPendingBacklog.store(true, std::memory_order_relaxed);
     }
     g.pendingCv.notify_one();
 }
@@ -2852,22 +2507,7 @@ void shutdownRenderLoop() {
         std::lock_guard<std::mutex> lock(g.mu);
         discarded.swap(g.pending);
 
-        if (g.framegenCtxId >= 0) {
-            try {
-                if (g.adapter) {
-                    g.adapter.reset();
-                } else if (g.performanceMode) LSFG_3_1P::deleteContext(g.framegenCtxId);
-                else                   LSFG_3_1::deleteContext(g.framegenCtxId);
-            } catch (...) {}
-            g.framegenCtxId = -1;
-        }
-        if (g.framegenInitOk) {
-            try {
-                if (g.performanceMode) LSFG_3_1P::finalize();
-                else                   LSFG_3_1::finalize();
-            } catch (...) {}
-            g.framegenInitOk = false;
-        }
+        g.adapter.reset();
 
         for (auto &o : g.outputs) destroyAhbImage(g.vk, o);
         g.outputs.clear();
@@ -2987,10 +2627,6 @@ void setBypass(bool bypass) {
 
 void setOutputMultiplier(int multiplier) {
     g.outputMultiplier.store(multiplier, std::memory_order_relaxed);
-}
-
-void setAntiArtifacts(bool enabled) {
-    g.antiArtifacts.store(enabled, std::memory_order_relaxed);
 }
 
 void setVsyncPeriodNs(int64_t periodNs) {

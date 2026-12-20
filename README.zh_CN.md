@@ -60,20 +60,14 @@ XStreaming是一款开源的Xbox/云游戏串流移动端客户端，借鉴了[G
 XStreaming v2新增了双渲染内核机制，已兼容webview低于91的设备，如果串流界面出现白屏或无响应的情况，请在`设置 - 渲染引擎 - 选择Native`，即可用安卓原生渲染引擎播放视频流。
 
 ## 关于帧生成
-在原生串流模式下，从自己购买的 Steam 版 Lossless Scaling 中选择**一份**文件，进入「设置 → 显示 → 导入 DLL」，选择 LSFG 并开启智能插帧。下次串流使用最后一次成功导入的文件。
 
-| Steam 分支 | 文件名 | Android 插帧方式 |
-| --- | --- | --- |
-| `lsfg-vk`（构建 `24979361`） | `lsfg-vk.dll` | 需要 Vulkan 1.1 或更高版本、Android 硬件缓冲区、扩展存储图像格式、32×32 计算工作组和足够的描述符配额。已在 Adreno 840 验证。 |
-| 默认分支 | `Lossless.dll` | 原有 [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) 路径 |
+在「设置 → 显示 → 导入 DLL」选择已购买的 Lossless Scaling 中对应的文件。LSFG 3.1 使用 `lsfg-vk.dll`（Steam 构建 24979361），[LSFG 4.0](https://github.com/AreChen/LSFG4-VK) 使用 `Lossless.dll`（构建 27515791）。两份导入独立保存，可在「LSFG 模型」中切换。应用不附带模型、DLL 或提取后的着色器。
 
-获取新版文件时，在 Steam 的 Lossless Scaling 属性中切换到 [lsfg-vk 分支](https://lsfg-vk.dev/docs/installation/)，从安装目录复制文件并保留原名。当前只接受已验证版本，SHA-256 为 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`。设备无法初始化新版时，串流会继续播放原画面。需要切回原版时导入默认分支的文件即可。应用不附带 DLL 或提取出的着色器。
+默认请求 FP16。边缘保护可选，3.1 上负载较高。测试老 GPU 时建议关闭保护，在相同条件下对比「预处理路径」中的原始和分块。
 
-`lsfg-vk.dll` 要求每个描述符集和每个计算阶段均能使用 111 个采样图像和 111 个存储图像，每阶段至少支持 226 个资源。FP16 需要 `shaderFloat16`，在 Vulkan 1.1 上还需 `VK_KHR_shader_float16_int8`。不支持 FP16 时自动使用 FP32。缺少必要特性或配额不足时，串流界面会显示初始化失败原因。
+选择 LSFG，打开智能插帧，建议从 2× 开始。默认自动识别输入帧率，已知 30 FPS 的游戏可手动指定 30 FPS。自动倍率可能选择 1×，负载过高也会降档。
 
-智能插帧默认关闭。首次开启后默认使用 2×，输入帧率自动识别。例如，识别到 30 FPS 时目标为 60 FPS。实际显示帧率受设备刷新率、温控和负载影响。WFG 无需导入 DLL。
-
-导入 `lsfg-vk.dll` 后，原生串流使用 FrameFlow VK。在串流快捷菜单打开 **FrameFlow · 边缘保护**，可在运动边界附近尝试局部反向预测。该功能默认关闭，开启后会增加 GPU 开销。WFG 也支持自动识别和手动指定输入帧率。详见 [Android 设置与对比方法](docs/frameflow-android.md)。
+需要兼容的 Vulkan 1.2 或更新设备，部分具备所需扩展的 Vulkan 1.1 设备也可使用。WFG 2× 无需 DLL。详见[硬件要求与测试方法](docs/lsfg4-android.md)。
 
 ## 本地开发
 

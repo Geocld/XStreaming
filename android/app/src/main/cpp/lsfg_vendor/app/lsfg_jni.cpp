@@ -1,13 +1,4 @@
 // JNI entry points for com.lsfg.android.session.NativeBridge.
-//
-// Phase 3: extractShaders extracts DXBC resources and writes SPIR-V to disk.
-// Phase 4: probeShaders validates that every cached SPIR-V blob is accepted by
-// the device driver via vkCreateShaderModule.
-// Phase 5: initContext / pushFrame / setOutputSurface / destroyContext wire
-// the LSFG_3_1 Vulkan pipeline through the AHB bridge.
-
-#include "android_shader_loader.hpp"
-#include "android_vk_probe.hpp"
 #include "crash_reporter.hpp"
 #include "lsfg_render_loop.hpp"
 #include "init_error.hpp"
@@ -24,8 +15,7 @@
 
 namespace {
 
-constexpr const char *kVersion = "lsfg-android 0.1.2";
-std::atomic<bool> nextFrameFlowGuard{false};
+constexpr const char *kVersion = "LSFG4-VK Android";
 
 // Evictions and teardown can run on Java threads. Only the native copy
 // worker needs attaching, once for its lifetime rather than once per frame.
@@ -61,11 +51,6 @@ Java_com_lsfg_android_session_NativeBridge_nativeVersion(JNIEnv *env, jobject /*
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_lsfg_android_session_NativeBridge_setFrameFlowGuard(JNIEnv *, jclass, jboolean enabled) {
-    nextFrameFlowGuard.store(enabled == JNI_TRUE, std::memory_order_relaxed);
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_com_lsfg_android_session_NativeBridge_initCrashReporter(
         JNIEnv *env, jobject /*thiz*/, jstring crashPath, jstring logPath) {
     lsfg_android::init_crash_reporter(
@@ -79,31 +64,22 @@ Java_com_lsfg_android_session_NativeBridge_setVerboseLogging(
     lsfg_android::set_verbose_logging(enabled == JNI_TRUE);
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_lsfg_android_session_NativeBridge_extractShaders(
-        JNIEnv *env, jobject /*thiz*/,
-        jstring dllPath, jstring /*dllSha256*/, jstring cacheDir) {
-    const std::string path = jstring_to_std(env, dllPath);
-    const std::string cache = jstring_to_std(env, cacheDir);
-    if (path.empty() || cache.empty()) {
-        return lsfg_android::kErrDllUnreadable;
-    }
-    return lsfg_android::extract_dll_to_spirv(path, cache);
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_lsfg_android_session_NativeBridge_usesTiledPyramid(JNIEnv*, jclass) {
+    return lsfg_android::selectedTiled ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_lsfg_android_session_NativeBridge_probeShaders(
-        JNIEnv *env, jobject /*thiz*/, jstring cacheDir) {
-    return lsfg_android::probe_shaders_on_device(jstring_to_std(env, cacheDir));
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_lsfg_android_session_NativeBridge_usesMixedPrecision(JNIEnv*, jclass) {
+    return lsfg_android::selectedMixed ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_lsfg_android_session_NativeBridge_initContext(
         JNIEnv *env, jobject /*thiz*/,
-        jstring cacheDir, jint width, jint height,
-        jint multiplier, jfloat flowScale,
-        jboolean performance, jboolean hdr,
-        jboolean antiArtifacts, jboolean framegenFp16,
+        jint width, jint height,
+        jint multiplier, jfloat flowScale, jint pyramidMode, jboolean mixed, jboolean legacy, jint edgeGuard,
+        jboolean hdr,
         jboolean npuPostProcessing, jint npuPreset,
         jint npuUpscaleFactor, jfloat npuAmount,
         jfloat npuRadius, jfloat npuThreshold, jboolean npuFp16,
@@ -115,25 +91,24 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         jfloat gpuSharpness, jfloat gpuStrength,
         jint targetFpsCap, jfloat emaAlpha,
         jfloat outlierRatio, jfloat vsyncSlackMs,
-        jint queueDepth, jstring vulkanDll) {
+        jint queueDepth, jstring vulkanDll, jstring cacheDir) {
     lsfg_android::initError[0] = 0;
-    const std::string cache = jstring_to_std(env, cacheDir);
-    if (cache.empty() || width <= 0 || height <= 0) {
-        return lsfg_android::kErrDllUnreadable;
+    if (width <= 0 || height <= 0 || multiplier < 2 || multiplier > 4 || !vulkanDll) {
+        lsfg_android::initFailed("Invalid LSFG configuration");
+        return -1;
     }
-    if (!vulkanDll && lsfg_android::load_cached_spirv(cache, 255).empty()) {
-        return lsfg_android::kErrMissingResource;
-    }
+    const auto cache = jstring_to_std(env, cacheDir);
     const std::string dll = jstring_to_std(env, vulkanDll);
     const lsfg_android::RenderLoopConfig cfg{
         .width = static_cast<uint32_t>(width),
         .height = static_cast<uint32_t>(height),
         .multiplier = static_cast<int>(multiplier),
         .flowScale = static_cast<float>(flowScale),
-        .performance = performance == JNI_TRUE,
+        .pyramidMode = pyramidMode,
+        .mixed = mixed == JNI_TRUE,
+        .legacy = legacy == JNI_TRUE,
+        .edgeGuard = edgeGuard, // 0 off, 1 full, 2 lightweight (3.1 only)
         .hdr = hdr == JNI_TRUE,
-        .antiArtifacts = antiArtifacts == JNI_TRUE,
-        .framegenFp16 = framegenFp16 == JNI_TRUE,
         .npuPostProcessing = npuPostProcessing == JNI_TRUE,
         .npuPreset = static_cast<int>(npuPreset),
         .npuUpscaleFactor = static_cast<int>(npuUpscaleFactor),
@@ -158,10 +133,10 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         .outlierRatio = static_cast<float>(outlierRatio),
         .vsyncSlackMs = static_cast<float>(vsyncSlackMs),
         .queueDepth = static_cast<int>(queueDepth),
-        .vulkanDll = vulkanDll ? dll.c_str() : nullptr,
-        .frameFlowGuard = nextFrameFlowGuard.load(std::memory_order_relaxed),
+        .vulkanDll = dll.c_str(),
+        .cacheDir = cache.c_str(),
     };
-    return lsfg_android::initRenderLoop(cache.c_str(), cfg);
+    return lsfg_android::initRenderLoop(cfg);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -172,23 +147,6 @@ Java_com_lsfg_android_session_NativeBridge_getInitError(JNIEnv *env, jclass) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_lsfg_android_session_NativeBridge_isNpuAvailable(JNIEnv * /*env*/, jobject /*thiz*/) {
     return lsfg_android::nnapi_has_npu_accelerator() ? JNI_TRUE : JNI_FALSE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_lsfg_android_session_NativeBridge_isFramegenFp16Supported(
-        JNIEnv *env, jobject /*thiz*/, jstring cacheDir) {
-    // A null cache denotes direct SPIR-V loading from the Vulkan DLL.
-    if (!lsfg_android::device_supports_float16(cacheDir == nullptr)) {
-        return JNI_FALSE;
-    }
-    if (cacheDir == nullptr) {
-        return JNI_TRUE;
-    }
-    const std::string cache = jstring_to_std(env, cacheDir);
-    if (cache.empty()) {
-        return JNI_FALSE;
-    }
-    return lsfg_android::fp16_shaders_available(cache) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -315,12 +273,6 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_lsfg_android_session_NativeBridge_setOutputMultiplier(
         JNIEnv * /*env*/, jobject /*thiz*/, jint multiplier) {
     lsfg_android::setOutputMultiplier(multiplier);
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_lsfg_android_session_NativeBridge_setAntiArtifacts(
-        JNIEnv * /*env*/, jobject /*thiz*/, jboolean enabled) {
-    lsfg_android::setAntiArtifacts(enabled == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL

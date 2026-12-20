@@ -57,6 +57,16 @@ static_assert(expiredSlot(24, 32, 1, 3));
 static_assert(!expiredSlot(24, 32, 2, 3));
 static_assert(expiredSlot(32, 32, 2, 3));
 
+using lsfg_android::presentationOffset;
+static_assert(presentationOffset(1, 32, 2) == 0);
+static_assert(presentationOffset(23, 33, 3) == 12);
+static_assert(presentationOffset(26, 32, 4) == 18);
+static_assert(presentationOffset(50, 32, 4) == 24);
+static_assert(presentationOffset(26, 32, 1) == 0);
+static_assert(presentationOffset(26, 0, 3) == 0);
+static_assert(!expiredSlot(26 - presentationOffset(26, 32, 4), 32, 0, 3));
+static_assert(expiredSlot(40 - presentationOffset(40, 32, 4), 32, 0, 3));
+
 using lsfg_android::displaySlots;
 using lsfg_android::predictionFor;
 static_assert(displaySlots(4, game, 16'683'350) == 2);
@@ -73,3 +83,14 @@ static_assert(predictionFor(1, 3, 4) == 1);
 static_assert(predictionFor(2, 3, 4) == 3);
 static_assert(predictionFor(1, 2, 3) == 2);
 static_assert(predictionFor(2, 3, 3) == 2);
+
+constexpr bool pairBudgetRecovers() {
+    lsfg_android::PairCost cost{};
+    if (cost.tooLate(game / 2, game)) return false;
+    cost.observe(2 * game, game);
+    if (cost.tooLate(0, game) || cost.tooLate(game / 4, game)) return false;
+    if (!cost.tooLate(game / 3, game)) return false;
+    for (int i = 0; i < 8; ++i) cost.observe(game / 2, game);
+    return !cost.tooLate(game / 3, game);
+}
+static_assert(pairBudgetRecovers());

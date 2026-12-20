@@ -59,20 +59,14 @@ The outstanding open-source project [LunarNX](https://github.com/thinkzhou/Lunar
 <img src="https://github.com/Geocld/XStreaming/blob/main/images/home.png" width="400" /> <img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/xcloud.png" width="400" /><img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/settings1.png" width="400" />
 
 ## About Frame Generation
-For native streaming, import **one** file from your own Steam copy of Lossless Scaling under **Settings → Display → Import DLL**. Select LSFG and enable **Smart frame generation**. The next session uses the last file successfully imported.
 
-| Steam branch | File | Android renderer |
-| --- | --- | --- |
-| `lsfg-vk` (build `24979361`) | `lsfg-vk.dll` | Vulkan 1.1 or later with Android hardware buffer support, extended storage image formats, 32×32 workgroups and sufficient descriptor limits. Tested on Adreno 840. |
-| Default | `Lossless.dll` | Original [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android) path |
+Under **Settings → Display → Import DLL**, select the file for your model from your own copy of Lossless Scaling. LSFG 3.1 uses `lsfg-vk.dll` (Steam build 24979361). [LSFG 4.0](https://github.com/AreChen/LSFG4-VK) uses `Lossless.dll` (build 27515791). Imports are stored separately. Switch using the LSFG model setting. The app ships without the model, DLL or extracted shaders.
 
-For the Vulkan file, switch to [the lsfg-vk branch](https://lsfg-vk.dev/docs/installation/) in the Steam properties for Lossless Scaling and copy the file from the installation directory. Keep the original filename. Only the tested layout is accepted (SHA-256 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`). If the GPU cannot initialize the Vulkan path, streaming continues without LSFG. Import the default branch file to switch back. XStreaming does not bundle either DLL or extracted shaders.
+FP16 is requested by default. Optional edge protection can be expensive on 3.1. On older GPUs, compare Original and Tiled preprocessing with protection off.
 
-For `lsfg-vk.dll`, the GPU must support 111 sampled images and 111 storage images per set and compute stage, and 226 resources per stage. FP16 needs `shaderFloat16` and, on Vulkan 1.1, `VK_KHR_shader_float16_int8`. Without FP16 support the app uses FP32. If a required feature or limit is missing, the stream shows the initialization error.
+Select LSFG and turn on Smart frame generation. Start with 2×. Input detection is automatic by default. For a game known to run at 30 FPS, try fixed 30 FPS input. Automatic multiplier selection can choose 1×, and overload can reduce the active multiplier.
 
-Frame generation is off by default. On first use, LSFG detects the input frame rate automatically and defaults to 2×. For example, 30 FPS input targets 60 FPS. Display refresh rate, thermal limits and device load can affect the actual frame rate. WFG does not require a DLL.
-
-With `lsfg-vk.dll`, the native player uses FrameFlow VK. In the stream quick menu, turn on **FrameFlow · Edge guard** to try local reverse prediction near motion boundaries. It starts off and uses extra GPU time. WFG also respects automatic and manual input FPS. See [Android setup and comparison](docs/frameflow-android.md).
+Requires a compatible Vulkan 1.2+ device or Vulkan 1.1 with the required extensions. WFG 2× remains available without a DLL. See [requirements and testing](docs/lsfg4-android.md).
 
 ## Compatibility
 

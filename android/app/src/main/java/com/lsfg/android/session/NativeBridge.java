@@ -17,27 +17,19 @@ public final class NativeBridge {
 
     public static native void setVerboseLogging(boolean enabled);
 
-    public static native int extractShaders(String dllPath, String dllSha256, String cacheDir);
-
-    public static native int probeShaders(String cacheDir);
-
-    public static native boolean isFramegenFp16Supported(String cacheDir);
-
     // Read immediately after a failed initContext on the same worker.
     public static native String getInitError();
 
-    public static native void setFrameFlowGuard(boolean enabled);
+    public static native boolean usesTiledPyramid();
+    public static native boolean usesMixedPrecision();
 
     public static native int initContext(
-            String cacheDir,
             int width,
             int height,
             int multiplier,
             float flowScale,
-            boolean performance,
+            int pyramidMode, boolean mixed, boolean legacy, int guard,
             boolean hdr,
-            boolean antiArtifacts,
-            boolean framegenFp16,
             boolean npuPostProcessing,
             int npuPreset,
             int npuUpscaleFactor,
@@ -62,7 +54,7 @@ public final class NativeBridge {
             float outlierRatio,
             float vsyncSlackMs,
             int queueDepth,
-            String vulkanDll
+            String vulkanDll, String cacheDir
     );
 
     public static native void setOutputSurface(Surface surface, int w, int h);
@@ -79,7 +71,6 @@ public final class NativeBridge {
     // 30fps input mode must disable the anti-artifact luma-delta gate: real
     // frames 33ms apart exceed its threshold and would suppress every
     // generated frame (observed as rawFps=60 / generatedFps=0).
-    public static native void setAntiArtifacts(boolean enabled);
 
     public static native void setBypass(boolean bypass);
 

@@ -6,6 +6,8 @@ namespace lsfg_android {
 
 // JNI initContext and its caller run on the same LSFG worker. Keep only the
 // first diagnostic of this attempt, never a log excerpt or user-supplied path.
+inline thread_local bool selectedTiled{};
+inline thread_local bool selectedMixed{};
 inline thread_local char initError[192]{};
 
 inline void initFailed(const char *message) {

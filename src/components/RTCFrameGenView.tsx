@@ -16,10 +16,12 @@ type Props = ViewProps & {
   fsrEnabled?: boolean;
   fsrSharpness?: number;
   logVerbose?: boolean;
-  framegenFp16?: boolean;
-  frameflowGuard?: boolean;
   framegenMultiplier?: number;
   framegenQuality?: number;
+  framegenPyramid?: number;
+  framegenMixed?: boolean;
+  framegenLegacy?: boolean;
+  framegenGuard?: number;
   videoFps?: number;
   bypass?: boolean;
 };

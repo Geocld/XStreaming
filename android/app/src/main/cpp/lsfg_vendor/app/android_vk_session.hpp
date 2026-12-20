@@ -1,15 +1,6 @@
 #pragma once
 
-// Persistent Vulkan instance/device for the LSFG session. Distinct from the
-// transient context that android_vk_probe spins up for shader validation —
-// this one stays alive for the duration of a capture session and owns the
-// queue, command pool, and extension entry points needed for AHardwareBuffer
-// interop and FD export.
-//
-// Note: framegen (LSFG_3_1::initialize) creates its OWN internal device
-// matched by UUID. This session creates a parallel device on the same
-// physical GPU so we can allocate AHB-backed images, export opaque FDs to
-// pass into createContext, and blit outputs to the overlay Surface.
+// LSFG 4.0 and the AHB presenter share one Vulkan device.
 
 #include <volk.h>
 
@@ -18,6 +9,8 @@
 #include <string>
 
 namespace lsfg_android {
+
+inline constexpr int kOk = 0;
 
 constexpr int kSessionNoVulkan = -20;
 constexpr int kSessionNoSuitableGpu = -21;
@@ -72,7 +65,6 @@ struct VulkanSession {
     PFN_vkGetPhysicalDeviceSurfaceFormatsKHR pfnGetPhysicalDeviceSurfaceFormatsKHR = nullptr;
 
     // Device UUID packed the way framegen expects: vendorID<<32 | deviceID.
-    // Pass this to LSFG_3_1::initialize.
     uint64_t deviceUuid = 0;
 
     // Whether the instance + device carry the swapchain extension chain
@@ -113,7 +105,7 @@ bool waitCommandRing(VulkanSession &vk, VkFence fence);
 // Returns kOk on success; sets `out` fields. On failure returns one of the
 // kSession* error codes and leaves `out` partially-populated — call
 // destroy_session() to clean up.
-int create_session(VulkanSession &out, bool vulkanDll = false, bool fp16 = false);
+int create_session(VulkanSession &out, bool &mixed, bool legacy);
 
 // Tears down everything in the session. Safe to call on a partially-initialized
 // session (it will skip null handles).

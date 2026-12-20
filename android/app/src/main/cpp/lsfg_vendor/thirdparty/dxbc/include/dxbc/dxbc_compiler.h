@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -419,6 +420,7 @@ namespace dxvk {
   private:
     
     DxbcModuleInfo      m_moduleInfo;
+    std::unordered_set<int32_t> m_literalTemps;
     DxbcProgramInfo     m_programInfo;
     SpirvModule         m_module;
     

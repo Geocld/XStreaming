@@ -27,6 +27,8 @@ struct Config {
     // Called on acquire/release around each input read and each output write.
     void (*externalBarrier)(VkCommandBuffer, VkImage, bool acquire, bool isInput, void* user) = nullptr;
     void* user = nullptr;
+    bool tiled = false;
+    bool lightGuard = false; // When staticGuard is on, use only background reconstruction.
 };
 
 // Single producer. Caller supplies ordinary RGBA8 images in GENERAL layout

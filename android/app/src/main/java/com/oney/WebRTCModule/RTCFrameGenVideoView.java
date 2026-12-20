@@ -116,7 +116,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private boolean fsrEnabled;
     private float fsrSharpness = 2f;
     private boolean logVerbose;
-    private boolean framegenFp16 = FrameGenQuality.DEFAULT_FP16;
     private volatile boolean bypass;
     private volatile int requestedFps = 60;
     private int activeMode = 60;
@@ -139,8 +138,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private int session;
     private FrameGenQuality requestedQuality = FrameGenQuality.BALANCED;
     private FrameGenQuality activeQuality;
-    private boolean requestedGuard;
-    private boolean activeGuard;
+    private int requestedPyramid, activePyramid;
+    private boolean requestedMixed, activeMixed;
+    private boolean requestedLegacy, activeLegacy;
+    private int requestedGuard, activeGuard;
     private final FrameLoad frameLoad = new FrameLoad();
     private final long[] loadWindow = new long[6];
     private long lastWindow;
@@ -306,10 +307,20 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (videoWidth > 0 && videoHeight > 0) {
             outputDisplayView.setFrameInputSize(videoWidth, videoHeight);
             applyOutputSurfaceBufferSize(videoWidth, videoHeight);
-            if (framegenActive) {
-                bindNativeOutputSurface();
-            }
-            maybeStartFramegen(videoWidth, videoHeight);
+            // Remote Play may deliver a few frames at the console's default
+            // resolution before applying the requested stream size.
+            mainHandler.post(() -> {
+                if (!ViewCompat.isAttachedToWindow(this)) return;
+                synchronized (layoutSyncRoot) {
+                    if (frameWidth != videoWidth || frameHeight != videoHeight) return;
+                }
+                if (framegenActive && inputReader != null
+                        && (inputReader.getWidth() != videoWidth || inputReader.getHeight() != videoHeight)) {
+                    teardownLsfg();
+                }
+                if (framegenActive) bindNativeOutputSurface();
+                maybeStartFramegen(videoWidth, videoHeight);
+            });
         }
         if (changed) {
             post(requestLayoutRunnable);
@@ -469,24 +480,41 @@ public class RTCFrameGenVideoView extends ViewGroup {
         FrameGenLog.configure(getContext(), enabled);
     }
 
-    public void setFramegenFp16(boolean enabled) {
-        framegenFp16 = enabled;
+
+    public void setFramegenLegacy(boolean legacy) {
+        if (legacy == requestedLegacy) return;
+        requestedLegacy = legacy;
+        restartPreset();
     }
 
-    public void setFrameflowGuard(boolean enabled) {
-        if (requestedGuard == enabled) return;
-        requestedGuard = enabled;
-        if (framegenUnavailable && activeQuality != null) {
-            framegenUnavailable = false;
-            FrameGenStatsModule.reportOutput(null);
-            updateWindowRefreshRate();
-        }
+    public void setFramegenGuard(int guard) {
+        if (guard != 1 && guard != 2) guard = 0;
+        if (guard == requestedGuard) return;
+        requestedGuard = guard;
+        restartPreset();
+    }
+
+    public void setFramegenMixed(boolean mixed) {
+        if (requestedMixed == mixed) return;
+        requestedMixed = mixed;
+        restartPreset();
+    }
+
+    public void setFramegenPyramid(int mode) {
+        if (mode < 0 || mode > 2) mode = 0;
+        if (requestedPyramid == mode) return;
+        requestedPyramid = mode;
+        restartPreset();
     }
 
     public void setFramegenQuality(int value) {
         FrameGenQuality quality = FrameGenQuality.fromSetting(value);
         if (requestedQuality == quality) return;
         requestedQuality = quality;
+        restartPreset();
+    }
+
+    private void restartPreset() {
         frameLoad.reset();
         // Allow recovery if this GPU could not initialize the previous preset.
         if (framegenUnavailable && activeQuality != null) {
@@ -556,7 +584,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         sampleAt30 = drop;
         if (fps != videoFps) {
             videoFps = fps;
-            if (framegenActive) applyAntiArtifactsPolicy();
         }
         // Let WebRTC draw while the probe warms up, without asking LSFG for
         // 120 FPS on an unknown stream. Never hide an active native surface.
@@ -564,23 +591,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         // must always keep exporting.
         return cadence == null || detected != 0 || framegenDisplayActive
                 || timeNs - probeStartNs >= 750_000_000L;
-    }
-
-    // The anti-artifact gate compares luma delta between consecutive input
-    // frames and suppresses generation when it exceeds a fixed threshold tuned
-    // for the 60fps duplicate-frame stream (A A B B -> near-zero delta). In
-    // 30fps input mode the frames we feed are real frames 33ms apart, whose
-    // motion easily trips that threshold, so EVERY generated frame is killed
-    // and the pacing loop falls back to re-posting the real frame twice
-    // (HUD shows rawFps=60, generatedFps=0). Disable the gate in that mode.
-    private void applyAntiArtifactsPolicy() {
-        try {
-            // 30fps input keeps only real frames -> disable the duplicate-frame
-            // tuned anti-artifact gate; 60fps default keeps it on.
-            NativeBridge.setAntiArtifacts(videoFps != 30);
-        } catch (Throwable t) {
-            FrameGenLog.w(TAG, "setAntiArtifacts failed", t);
-        }
     }
 
     private VideoTrack getVideoTrackForStreamURL(String streamURL) {
@@ -952,10 +962,16 @@ public class RTCFrameGenVideoView extends ViewGroup {
         stableRefreshRate = frameLoad.refresh(activeRefreshRate);
         final int multiplier = selectedMultiplier();
         final FrameGenQuality quality = requestedQuality;
-        final boolean requestFp16 = framegenFp16;
-        final boolean guard = requestedGuard;
-        activeGuard = guard;
         activeQuality = quality;
+        final int pyramid = requestedPyramid;
+        activePyramid = pyramid;
+        final boolean mixed = requestedMixed;
+        activeMixed = mixed;
+        final boolean legacy = requestedLegacy;
+        final int guard = requestedGuard;
+        activeGuard = guard;
+        activeLegacy = legacy;
+        final String model = legacy ? "LSFG 3.1" : "LSFG 4.0";
         final int capacity = FrameMultiplier.capacity(requestedMultiplier, multiplier,
                 Math.max(activeRefreshRate, requestedWindowRate));
         FrameGenLog.configure(getContext(), logVerbose);
@@ -966,29 +982,20 @@ public class RTCFrameGenVideoView extends ViewGroup {
         final int renderWidth = width;
         final int renderHeight = height;
         LSFG_WORKER.execute(() -> {
-            LsfgRuntime.PrepareResult prepareResult = LsfgRuntime.ensureReady(appContext);
+            LsfgRuntime.PrepareResult prepareResult = LsfgRuntime.ensureReady(appContext, legacy);
             String failure = prepareResult.ready ? null : prepareResult.message;
             if (prepareResult.ready) {
-                boolean half = requestFp16 && LsfgRuntime.supportsFp16(appContext);
-                FrameGenLog.milestone(TAG, "LSFG quality=" + quality + " fp16=" + half
-                        + " flow=" + quality.flowScale);
-                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
-                        false, half, capacity, quality, guard);
-                if (half && rc == 1) {
-                    // A failed shader init leaves a capture-only worker. Stop it
-                    // before retrying with the original FP32 shader family.
-                    destroyNativeContext();
-                    FrameGenLog.w(TAG, "LSFG FP16 unavailable at startup, retrying FP32");
-                    rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight,
-                            false, false, capacity, quality, guard);
+                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight, capacity, quality, pyramid, mixed, legacy, guard);
+                if (rc == 0) {
+                    String name = NativeBridge.usesTiledPyramid() ? "Tiled" : "Original";
+                    String precision = NativeBridge.usesMixedPrecision() ? "FP16 " : (mixed ? "FP16→FP32 " : "FP32 ");
+                    LsfgRuntime.activeKernel = model + " " + precision + (pyramid == 0 && !legacy ? "Auto→" : "") + name + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
                 }
                 if (rc != 0) {
                     String detail = NativeBridge.getInitError();
-                    String backend = LsfgRuntime.usesVulkanDll(appContext) ? "LSFG Vulkan" : "LSFG";
+                    String backend = model;
                     failure = backend + " · " + (detail.isEmpty() ? "initContext" : detail) + " (rc=" + rc + ")";
                     FrameGenLog.w(TAG, "LSFG initContext failed rc=" + rc);
-                    // A disabled LSFG context may still own a capture worker.
-                    if (rc == 1) destroyNativeContext();
                 }
             } else {
                 FrameGenLog.w(TAG, "LSFG runtime unavailable: " + prepareResult.message);
@@ -998,9 +1005,17 @@ public class RTCFrameGenVideoView extends ViewGroup {
             mainHandler.post(() -> {
                 if (generation != session) return;
                 bootstrapInProgress = false;
-                if (quality != requestedQuality || guard != requestedGuard) {
+                // The decoder can resize while the Vulkan worker initializes.
+                int latestWidth;
+                int latestHeight;
+                synchronized (layoutSyncRoot) {
+                    latestWidth = frameWidth;
+                    latestHeight = frameHeight;
+                }
+                if (legacy != requestedLegacy || guard != requestedGuard || mixed != requestedMixed || pyramid != requestedPyramid || quality != requestedQuality || (latestWidth > 0 && latestHeight > 0
+                        && (latestWidth != renderWidth || latestHeight != renderHeight))) {
                     teardownLsfg();
-                    maybeStartFramegen(width, height);
+                    maybeStartFramegen(latestWidth, latestHeight);
                     return;
                 }
                 if (startupFailure != null) {
@@ -1027,9 +1042,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 allocatedMultiplier = capacity;
                 applyMultiplier(multiplier);
                 framegenActive = true;
-                // initContext reset antiArtifacts to its default (true); re-apply
-                // the 30fps-input policy after native context is ready.
-                applyAntiArtifactsPolicy();
                 try {
                     NativeBridge.setBypass(bypass);
                 } catch (Throwable t) {
@@ -1102,6 +1114,13 @@ public class RTCFrameGenVideoView extends ViewGroup {
         updateTiming(hz);
         stableRefreshRate = frameLoad.refresh(hz);
         long tickMs = android.os.SystemClock.elapsedRealtime();
+        // Discard the old path's last timing window before selecting a new multiplier.
+        if (activeLegacy != requestedLegacy || activeGuard != requestedGuard || activeMixed != requestedMixed || activePyramid != requestedPyramid || activeQuality != requestedQuality) {
+            frameLoad.reset();
+            lastWindow = 0;
+            restartFramegen();
+            return;
+        }
         frameLoad.tick(tickMs);
         if (!bypass && currentMultiplier > 1 && NativeBridge.getProfileWindowNs(loadWindow) == 6
                 && loadWindow[5] > 0 && loadWindow[4] != lastWindow) {
@@ -1110,12 +1129,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
             frameLoad.observe(currentMultiplier, workMs, NativeBridge.getAverageQueueMs(), tickMs);
         }
         int next = selectedMultiplier();
-        // Flow scale and shader family are fixed at Vulkan initialization.
-        // Coalesce changes on the monitor tick, independently of cadence.
-        if (activeQuality != requestedQuality || activeGuard != requestedGuard) {
-            restartFramegen();
-            return;
-        }
         // Raising the factor only needs a second tick if it would rebuild Vulkan.
         boolean reusable = FrameMultiplier.canReuse(allocatedMultiplier, next);
         if (next != currentMultiplier && (reusable || next < currentMultiplier || next == pendingMultiplier)) {
