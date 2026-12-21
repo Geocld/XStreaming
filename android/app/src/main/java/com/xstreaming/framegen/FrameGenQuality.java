@@ -1,16 +1,14 @@
 package com.xstreaming.framegen;
 
 public enum FrameGenQuality {
-    PERFORMANCE(0.70f, true),
-    BALANCED(0.85f, true),
-    QUALITY(1.00f, false);
+    PERFORMANCE(0.75f),
+    BALANCED(0.85f),
+    QUALITY(1.00f);
 
     public final float flowScale;
-    public final boolean performanceMode;
 
-    FrameGenQuality(float flowScale, boolean performanceMode) {
+    FrameGenQuality(float flowScale) {
         this.flowScale = flowScale;
-        this.performanceMode = performanceMode;
     }
 
     public static FrameGenQuality fromSetting(int value) {

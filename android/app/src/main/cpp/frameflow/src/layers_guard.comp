@@ -1,0 +1,202 @@
+#version 450
+// An optional two-layer approximation for camera pans. Both flow hypotheses
+// describe motion from the target to the two sources, at half displacement.
+// Never interpolate the vectors across a depth discontinuity.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(binding = 0) uniform Params {
+    float fraction;
+    uint sequence, hdr, reserved;
+    float inverseScale;
+};
+layout(binding = 3) uniform sampler edge;
+layout(binding = 4) uniform texture2DArray pair;
+layout(binding = 34) uniform texture2D wideField[7];
+layout(binding = 44) uniform texture2D localField[3];
+layout(binding = 54) uniform texture2D scores[3];
+layout(binding = 55, rgba8) uniform image2D prediction;
+
+float peak(vec3 d) { return max(d.x,max(d.y,d.z)); }
+float diff(vec3 a, vec3 b) { return peak(abs(a-b)); }
+vec3 readAt(vec2 uv, int i) {
+    return textureLod(sampler2DArray(pair, edge), vec3(uv, i), 0.).rgb;
+}
+vec4 wideAt(vec2 uv) { return textureLod(sampler2D(wideField[6],edge),uv,0.); }
+vec4 fineAt(vec2 uv) { return textureLod(sampler2D(localField[2],edge),uv,0.); }
+float preference(vec2 uv) {
+    vec4 e = textureLod(sampler2D(scores[2],edge),uv,0.);
+    return max(e.z,e.w)-max(e.x,e.y);
+}
+vec2 speed(vec4 v) { return (v.zw-v.xy)*inverseScale; }
+bool inside(vec2 p) { return all(greaterThanEqual(p,vec2(0.))) && all(lessThan(p,vec2(1.))); }
+
+struct Samples { vec3 old, cur; };
+Samples taps(vec2 uv, vec4 off) {
+    int i = int(sequence & 1u);
+    return Samples(readAt(uv+off.xy,1-i), readAt(uv+off.zw,i));
+}
+// Compare local gradients to tolerate a lighting change across the
+// same surface. Strongly different colours reject a crossed boundary.
+float agreement(Samples c, Samples s) {
+    vec3 a = s.old-c.old, b=s.cur-c.cur;
+    float tone=max(peak(abs(a)),peak(abs(b)));
+    return (1.-smoothstep(.018,.078,peak(abs(a-b)))) *
+           (1.-smoothstep(.09,.29,tone));
+}
+float along(vec2 uv, vec4 off, Samples c, vec2 d) {
+    return min(agreement(c,taps(uv+d,off)),agreement(c,taps(uv-d,off)));
+}
+float occluder(vec2 q, vec4 scale, vec2 velocity) {
+    if(!inside(q)) return 0.;
+    vec4 flow = fineAt(q);
+    float similar = 1.-smoothstep(3.,18.,length(speed(flow)-velocity));
+    if(similar==0.) return 0.;
+    Samples f=taps(q,flow*scale);
+    return similar*smoothstep(-2.,1.5,preference(q))*
+           (1.-smoothstep(.03,.15,diff(f.old,f.cur)));
+}
+// Measure independent support in a patch. A single matching colour
+// in the middle of a grass texture does not imply a static surface.
+float patchError(vec2 uv, vec4 off, vec2 d) {
+    Samples a=taps(uv+d,off), b=taps(uv-d,off);
+    return .5*(diff(a.old,a.cur)+diff(b.old,b.cur));
+}
+vec3 rebuild(vec2 uv, vec2 texel, vec4 scale, vec4 bg, vec4 fg, vec3 base) {
+    // The probe radius scales with the frame, not the flow pyramid.
+    float unit=clamp(float(imageSize(prediction).y)/1440.,.5,1.5);
+    vec2 stepUV=texel*unit;
+    if(uv.x<stepUV.x*106. || uv.x>1.-stepUV.x*106.) return base;
+    vec4 left=wideAt(uv-vec2(106.*stepUV.x,0.)), right=wideAt(uv+vec2(106.*stepUV.x,0.));
+    vec2 vl=speed(left), vr=speed(right);
+    float mag=max(abs(vl.x),abs(vr.x)), here=abs(speed(bg).x);
+    float jump=mag-min(abs(vl.x),abs(vr.x));
+    if(mag<7. || mag-here<max(1.5,.045*mag) || mag>184.) return base;
+    float side=abs(vl.x)>abs(vr.x)?-1.:1.;
+    vec4 ref=side<0.?left:right;
+    vec2 v=speed(ref);
+    vec4 near=wideAt(uv+vec2(side*stepUV.x*42.,0.));
+    float agree=length(speed(near)-v)/mag;
+    ref=mix(ref,near,1.-smoothstep(.025,.13,agree));
+    vec4 off=ref*scale;
+    if(!inside(uv+off.xy) || !inside(uv+off.zw)) return base;
+    Samples hi=taps(uv,off),lo=taps(uv,fg*scale),still=taps(uv,vec4(0.));
+    vec2 dx=vec2(3.*texel.x,0.),dy=vec2(0.,3.*texel.y);
+    float moving=diff(lo.old,lo.cur), fixedErr=diff(still.old,still.cur);
+    float center=min(moving,fixedErr);
+    // Each patch adds a non-negative term. Once the central difference
+    // exceeds 3 * .055 both tests below already saturate for that patch.
+    if(moving<.17) moving+=patchError(uv,fg*scale,dx)+patchError(uv,fg*scale,dy);
+    if(fixedErr<.17) fixedErr+=patchError(uv,vec4(0.),dx)+patchError(uv,vec4(0.),dy);
+    float err=min(moving,fixedErr)/3.;
+    float fSupport=1.-smoothstep(.016,.062,.5*err+.5*center);
+    float w=smoothstep(.045,.39,(mag-here)/mag);
+    w*=smoothstep(7.,19.,mag)*(1.-smoothstep(128.,184.,mag));
+    float both=1.-smoothstep(.02,.09,diff(hi.old,hi.cur));
+    vec3 visible=(v.x*side>0.)?hi.cur:hi.old;
+    vec3 target=mix(visible,mix(hi.old,hi.cur,fraction),both);
+    float delta=diff(base,target);
+    float valid=1.-smoothstep(.075,.225,delta);
+    float localErr=min(diff(lo.old,base),diff(lo.cur,base));
+    float artifact=smoothstep(.009,.047,localErr);
+    float shape=1.-smoothstep(.035,.175,delta-localErr);
+    valid*=mix(shape,1.,.65*artifact);
+    float agreeSides=1.-smoothstep(.08,.34,length(vl-vr)/mag);
+    float clear=smoothstep(.014,.055,err);
+    float evidence=max(both,clear*(1.-.52*agreeSides));
+    float sideGap=smoothstep(.12,.7,jump/mag);
+    w*=valid*(1.-fSupport)*evidence*(.25+.75*sideGap);
+    // A false match on the foreground can drag background hue onto
+    // clothing. Only move chroma far when both source views support it.
+    vec3 correction=target-base;
+    float light=dot(correction,vec3(.2126,.7152,.0722));
+    vec3 tint=correction-light;
+    float colorSupport=both*smoothstep(.012,.075,localErr);
+    float change=mix(.23,.94,colorSupport);
+    float fringe=peak(abs(tint));
+    float reliable=1.-smoothstep(.018,.085,fringe-localErr*.4);
+    float layer=smoothstep(.004,.044,localErr);
+    float coherentSide=1.-smoothstep(.17,.92,agree);
+    float belongs=max(layer, max(both*.8,coherentSide*.5));
+    w*=mix(.28,1.,belongs)*mix(.3,1.,reliable);
+    return base+w*(light+change*tint);
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=imageSize(prediction);
+    if(any(greaterThanEqual(p,size))) return;
+    vec2 texel=1./vec2(size), uv=(vec2(p)+.5)*texel;
+    vec4 bg=wideAt(uv), fg=fineAt(uv);
+    vec2 v=speed(fg), rel=speed(bg)-v;
+    float gap=length(rel);
+
+    vec4 scale=2.*inverseScale*texel.xyxy*vec4(fraction,fraction,1.-fraction,1.-fraction);
+    vec4 ofg=fg*scale, obg=bg*scale;
+    vec4 pred=imageLoad(prediction,p);
+    pred.rgb=rebuild(uv,texel,scale,bg,fg,pred.rgb);
+#ifdef FRAMEFLOW_LIGHT_GUARD
+    // Reuse the forward flow. Leave foreground synthesis to the model.
+    imageStore(prediction,p,pred);
+#else
+    // The wide and local flows can carry a different surface at the
+    // edge of a moving object. Retain predicted light and restrict
+    // corrections to chroma backed by the visible pair.
+    if(gap>1.0) {
+        Samples a=taps(uv,ofg), b=taps(uv,obg);
+        const vec3 Y=vec3(.2126,.7152,.0722);
+        vec3 ca=mix(a.old,a.cur,fraction), cb=mix(b.old,b.cur,fraction);
+        vec3 da=a.old-a.cur, db=b.old-b.cur;
+        float ea=peak(abs(da-dot(da,Y)))+.45*abs(dot(ca-pred.rgb,Y));
+        float eb=peak(abs(db-dot(db,Y)))+.45*abs(dot(cb-pred.rgb,Y));
+        vec3 d=mix(ca,cb,smoothstep(-.012,.012,ea-eb))-pred.rgb;
+        vec3 tint=d-dot(d,Y);
+        float k=1.-smoothstep(.01,.052,min(ea,eb));
+        k*=smoothstep(.004,.023,peak(abs(tint)))*(1.-smoothstep(.06,.135,peak(abs(tint))));
+        pred.rgb+=.58*k*tint;
+    }
+    if(gap<6.) { imageStore(prediction,p,pred); return; }
+    float pref=preference(uv);
+    vec3 outColor=pred.rgb;
+    Samples f=taps(uv,ofg);
+    float strength=smoothstep(6.,28.,gap);
+    float support=0.;
+    float slow=1.-smoothstep(.26,.75,length(v)/max(length(speed(bg)),1.));
+    // A weak albedo match can still belong to one surface if both
+    // gradients and chroma agree, e.g. when turning away from a light.
+    vec3 drift=f.cur-f.old;
+    const vec3 weights=vec3(.2126,.7152,.0722);
+    float chroma=peak(abs(drift-dot(drift,weights)));
+    float match=(1.-smoothstep(.14,.36,peak(abs(drift))))*
+                (1.-smoothstep(.028,.082,chroma));
+    if(match*slow>0. && inside(uv+ofg.xy) && inside(uv+ofg.zw)) {
+        float sx=along(uv,ofg,f,vec2(5.*texel.x,0.));
+        float sy=along(uv,ofg,f,vec2(0.,5.*texel.y));
+        support=match*max(sx,sy)*(.40+.60*min(sx,sy));
+        float phase=smoothstep(0.,1.,fraction);
+        vec3 color=mix(f.old,f.cur,phase);
+        float plausible=1.-smoothstep(.14,.32,diff(color,pred.rgb));
+        float fgWeight=smoothstep(-4.5,.0,pref)*plausible*slow;
+        // Suppress isolated highlights and shadows unsupported by either
+        // side. Requiring two separate neighbourhoods limits edge growth.
+        vec3 delta=color-pred.rgb;
+        float bias=dot(delta,weights);
+        float fringe=peak(abs(delta-bias));
+        float agree=1.-smoothstep(.028,.09,fringe);
+        vec3 repair=pred.rgb+mix(vec3(bias),delta,.45+.55*agree);
+        outColor=mix(outColor,repair,clamp(support*strength*fgWeight*1.35,0.,1.));
+    }
+    if(support<.6 && pref<1. && gap>14.) {
+        // Project each background sample back into the foreground's
+        // target space. Trust the other source when only one is covered.
+        vec2 a=uv+obg.xy, b=uv+obg.zw;
+        float occA=inside(a)?occluder(a-ofg.xy,scale,v):1.;
+        float occB=inside(b)?occluder(b-ofg.zw,scale,v):1.;
+        float w=smoothstep(.25,.85,abs(occA-occB)) * (1.-smoothstep(-2.,1.,pref));
+        if(w>0.) {
+            int i=int(sequence&1u);
+            vec3 visible=occA>occB?readAt(b,i):readAt(a,1-i);
+            w*=1.-smoothstep(.07,.23,diff(pred.rgb,visible));
+            outColor=mix(outColor,visible,w*(1.-support)*strength*.23);
+        }
+    }
+    imageStore(prediction,p,vec4(outColor,pred.a));
+#endif
+}

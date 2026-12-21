@@ -59,7 +59,14 @@ The outstanding open-source project [LunarNX](https://github.com/thinkzhou/Lunar
 <img src="https://github.com/Geocld/XStreaming/blob/main/images/home.png" width="400" /> <img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/xcloud.png" width="400" /><img src="https://raw.githubusercontent.com/Geocld/XStreaming/main/images/settings1.png" width="400" />
 
 ## About Frame Generation
-`XStreaming` frame generation is based on [LSFG-Android](https://github.com/FrankBarretta/LSFG-Android). You need to import a genuine `Lossless.dll` to use the full frame generation functionality. This project will not provide the `Lossless.dll` file. Please support genuine LSFG and obtain a genuine `Lossless.dll`.
+
+Under **Settings → Display → Import DLL**, select the file for your model from your own copy of Lossless Scaling. LSFG 3.1 uses `lsfg-vk.dll` (Steam build 24979361). [LSFG 4.0](https://github.com/AreChen/LSFG4-VK) uses `Lossless.dll` (build 27515791). Imports are stored separately. Switch using the LSFG model setting. The app ships without the model, DLL or extracted shaders.
+
+FP16 is requested by default. Optional edge protection can be expensive on 3.1. On older GPUs, compare Original and Tiled preprocessing with protection off.
+
+Select LSFG and turn on Smart frame generation. Start with 2×. Input detection is automatic by default. For a game known to run at 30 FPS, try fixed 30 FPS input. Automatic multiplier selection can choose 1×, and overload can reduce the active multiplier.
+
+Requires a compatible Vulkan 1.2+ device or Vulkan 1.1 with the required extensions. WFG 2× remains available without a DLL. See [requirements and testing](docs/lsfg4-android.md).
 
 ## Compatibility
 

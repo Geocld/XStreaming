@@ -2,6 +2,7 @@ import React from 'react';
 import {StyleSheet, View, NativeModules} from 'react-native';
 import {Text} from 'react-native-paper';
 import {useTranslation} from 'react-i18next';
+import {isWfgBackend} from '../common/frameGenBackend';
 import {frameGenQualityKey} from '../common/frameGenQuality';
 import {formatStreamResolution} from '../common/streamDimensions';
 import {getSettings} from '../store/settingStore';
@@ -35,8 +36,17 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const rawFramegenFps = Number(framegen?.rawFps);
   const generatedFramegenFps = Number(framegen?.generatedFps);
   const totalFramegenFps = Number(framegen?.totalFps);
-  const isWfgFramegen =
-    framegen?.backend === 'wfg_balance' || framegen?.backend === 'wfg_fast';
+  const isWfgFramegen = isWfgBackend(framegen?.backend);
+  const requestedFactor = settings.framegen_multiplier;
+  const effectiveFactor = framegen?.multiplier;
+  const limitHint = !isWfgFramegen && !framegen?.failureReason &&
+    (framegen?.limitReason === 'processing' ? t('LsfgSlow')
+      : framegen?.limitReason === 'queue' ? t('LsfgQueue')
+      : framegen?.limitReason === 'refresh' ? t('LsfgRefresh') : '');
+  const lsfgFactor =
+    requestedFactor && requestedFactor !== effectiveFactor
+      ? `${requestedFactor}× → ${effectiveFactor}×`
+      : `${effectiveFactor}×`;
   const framegenModeText = isWfgFramegen
     ? ` · ${t(
         framegen.backend === 'wfg_fast'
@@ -44,8 +54,8 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           : 'FrameGenBackendWfgBalance',
       )} · 2×`
     : framegen?.multiplier > 0
-      ? ` · LSFG ${framegen.multiplier}×`
-      : '';
+    ? ` · ${framegen?.kernel || 'LSFG'} ${lsfgFactor}`
+    : '';
   const formatFps = (fps: number) =>
     Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) : '-1';
   const fpsText =
@@ -53,6 +63,8 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
       ? `${t('FPS')}: ${formatFps(totalFramegenFps)} (${formatFps(
           rawFramegenFps,
         )}+${formatFps(generatedFramegenFps)})`
+      : isWfgFramegen
+      ? `${t('FPS')}: …`
       : `${t('FPS')}: ${performance.fps || '-1'}`;
 
   React.useEffect(() => {
@@ -130,8 +142,10 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
             {!isWfgFramegen && framegen?.multiplier > 1
               ? ` ${t(frameGenQualityKey(settings.framegen_quality))}`
               : ''}
-            {!isWfgFramegen && framegen?.auto
+            {framegen?.auto
               ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
+              : isWfgFramegen && framegen.inputFps
+              ? ` · ${framegen.inputFps} FPS`
               : ''}{' '}
             {isHorizon ? '| ' : ''}
           </Text>
@@ -163,6 +177,18 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           </View>
         )}
       </View>
+      {!!limitHint && (
+        <Text style={styles.failure}>
+          {limitHint}
+          {framegen.limitReason !== 'refresh' &&
+            (settings.stream_fps === 60 ? t('LsfgTry30') : t('LsfgTryLower'))}
+        </Text>
+      )}
+      {!!framegen?.failureReason && (
+        <Text selectable style={styles.failure}>
+          {t('FrameGenFallback')} · {framegen.failureReason}
+        </Text>
+      )}
     </View>
   );
 };
@@ -184,6 +210,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   containerV: {
+    maxWidth: '100%',
     flex: 1,
     justifyContent: 'flex-start',
     position: 'absolute',
@@ -195,6 +222,15 @@ const styles = StyleSheet.create({
   wrapperV: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     padding: 2,
+  },
+  failure: {
+    alignSelf: 'center',
+    maxWidth: '98%',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    fontSize: 12,
+    color: '#ffda90',
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
   },
   text: {
     fontSize: 10,

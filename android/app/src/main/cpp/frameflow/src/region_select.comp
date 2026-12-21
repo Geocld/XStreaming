@@ -1,0 +1,107 @@
+#version 450
+// One small workgroup. Each lane evaluates one cell, then competes
+// for the window with the most evidence of two intersecting motions.
+layout(local_size_x=16, local_size_y=8) in;
+layout(binding=0) uniform Params { float t; uint seq, hdr, reserved; float inverseScale; };
+layout(binding=1) uniform sampler edge;
+layout(binding=2) uniform texture2DArray pair;
+layout(binding=3) uniform texture2D wide;
+layout(binding=4) uniform texture2D fine;
+layout(binding=5) uniform texture2D scores;
+layout(binding=6,rgba8) uniform readonly image2DArray cropped;
+layout(binding=11,rgba8) uniform readonly image2D target;
+layout(binding=12,std430) buffer Selection { ivec4 region; uvec4 groups[17]; };
+
+shared ivec4 prior;
+shared vec2 votes[128];
+shared float totals[128];
+shared float motion[128];
+shared uint best[128];
+const vec2 grid = vec2(16,8);
+
+vec2 conflict(vec2 uv,vec2 texel,inout float changes) {
+    vec4 a = textureLod(sampler2D(wide,edge),uv,0.);
+    vec4 b = textureLod(sampler2D(fine,edge),uv,0.);
+    vec4 e = textureLod(sampler2D(scores,edge),uv,0.);
+    float prefersSmall = smoothstep(-1.,3.,max(e.z,e.w)-max(e.x,e.y));
+    float speed = length(a.zw-a.xy)*inverseScale;
+    float gap = length((a.zw-a.xy)-(b.zw-b.xy))*inverseScale;
+    vec4 off = b*2.*inverseScale*texel.xyxy*vec4(t,t,1.-t,1.-t);
+    int k = int(seq&1u);
+    vec3 prev = textureLod(sampler2DArray(pair,edge),vec3(uv+off.xy,1-k),0.).rgb;
+    vec3 next = textureLod(sampler2DArray(pair,edge),vec3(uv+off.zw,k),0.).rgb;
+    vec3 d = abs(prev-next);
+    float match = 1.-smoothstep(.017,.095,max(d.x,max(d.y,d.z)));
+    float slow = 1.-smoothstep(14.,60.,length(b.zw-b.xy)*inverseScale);
+    vec3 same = abs(textureLod(sampler2DArray(pair,edge),vec3(uv,0),0.).rgb -
+                    textureLod(sampler2DArray(pair,edge),vec3(uv,1),0.).rgb);
+    // A matching patch that is better aligned after reprojection is
+    // stronger evidence than an unmoving HUD or an untextured surface.
+    changes += smoothstep(.02,.06,max(same.x,max(same.y,same.z)));
+    float gain = smoothstep(.005,.065,max(same.x,max(same.y,same.z))-max(d.x,max(d.y,d.z)));
+    float local = match*slow*max(prefersSmall,1.-smoothstep(5.,26.,speed))*(.18+.82*gain);
+    float moving = smoothstep(8.,40.,gap)*(1.-prefersSmall);
+    return vec2(local,moving);
+}
+
+vec2 coord(uint i) { return (vec2(i%16u,i/16u)+.5)/grid; }
+
+void main() {
+    uint id = gl_LocalInvocationIndex;
+    vec2 size = vec2(imageSize(target));
+    ivec2 extent = imageSize(cropped).xy;
+    vec2 radius = vec2(extent)*.5/size;
+    vec2 p = coord(id);
+    if (id == 0u) prior = region;
+    float changes = 0.;
+    vec2 sum = vec2(0.);
+    for (int y=0;y<4;y++)
+        for (int x=0;x<4;x++)
+            sum += conflict(p+(vec2(x,y)-1.5)/(4.*grid),1./size,changes);
+    motion[id] = changes;
+    votes[id] = sum/16.;
+    barrier();
+
+    vec2 center = clamp(p,radius,1.-radius);
+    float value = 0.;
+    for (uint j=0u;j<128u;j++) {
+        vec2 d = abs(coord(j)-center)/radius;
+        vec2 w = 1.-smoothstep(vec2(.12),vec2(1.),d);
+        vec2 v = votes[j];
+        float inFrame = smoothstep(.045,.17,min(coord(j).x,1.-coord(j).x));
+        // Reward a coherent slow layer with moving neighbours, suppress
+        // isolated UI details and the unreliable margin of a fast pan.
+        float boundary = v.x*(.15+v.x)*(.25 + v.y)*inFrame;
+        boundary *= smoothstep(.045,.13,v.x)*(.2+.8*(1.-smoothstep(.60,.91,coord(j).y)));
+        if (j%16u>0u && j%16u<15u)
+            boundary *= .1 + .5*(votes[j-1u].y+votes[j+1u].y);
+        value += w.x*w.y*boundary;
+    }
+    totals[id] = value*(1.-.25*smoothstep(.42,.72,center.y));
+    if (prior.z != 0 && uint(prior.w) + 1u == seq) {
+        // Suppress the switch between close competitors. Never use a
+        // previous patch as an input frame when a window moves.
+        vec2 old = (vec2(prior.xy)+vec2(extent)*.5)/size;
+        totals[id] *= 1. + .60*(1.-smoothstep(.04,.30,length(center-old)));
+    }
+    best[id] = id;
+    barrier();
+    for (uint stride=64u;stride>0u;stride>>=1u) {
+        if (id<stride) motion[id] += motion[id+stride];
+        if (id<stride && totals[id+stride]>totals[id]) {
+            totals[id] = totals[id+stride];
+            best[id] = best[id+stride];
+        }
+        barrier();
+    }
+    if (id==0u) {
+        vec2 xy = coord(best[0])*size - vec2(extent)*vec2(.5,.62);
+        ivec2 origin = clamp(ivec2(round(xy/32.))*32,ivec2(0),ivec2(size)-extent);
+        // Motion estimates can disagree on identical repeated textures.
+        bool valid = motion[0] >= 8. && totals[0] > .0025;
+        region = ivec4(origin,int(valid),int(seq));
+        // Padded VkDispatchIndirectCommand. Preserve the initial X count
+        // in W so that later input pairs can reactivate the region.
+        for (int k=0;k<17;k++) groups[k].x = valid ? groups[k].w : 0u;
+    }
+}

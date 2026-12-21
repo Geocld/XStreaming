@@ -13,6 +13,8 @@ public final class WfgStatsModule extends ReactContextBaseJavaModule {
     private static volatile String state = "bypass";
     private static volatile String failureReason = "";
     private static volatile boolean nativeContextReady;
+    private static volatile int inputFps;
+    private static volatile int detectedFps;
 
     public WfgStatsModule(ReactApplicationContext reactContext) {
         super(reactContext);
@@ -44,14 +46,24 @@ public final class WfgStatsModule extends ReactContextBaseJavaModule {
         nativeContextReady = ready;
     }
 
+    public static void reportInput(int requested, int detected) {
+        if (requested != inputFps || detected != detectedFps) {
+            android.util.Log.i("RTCWfgVideoView", "WFG input=" + requested + " detected=" + detected);
+            detectedFps = detected;
+            inputFps = requested;
+        }
+    }
+
     @ReactMethod
     public void getStats(Promise promise) {
         WritableMap stats = Arguments.createMap();
         stats.putString("backend", backend);
         stats.putString("kernel", kernel);
         stats.putInt("multiplier", 2);
-        stats.putBoolean("auto", false);
-        stats.putInt("detectedFps", 0);
+        int input = inputFps;
+        stats.putBoolean("auto", input == 0);
+        stats.putInt("inputFps", input);
+        stats.putInt("detectedFps", input == 0 ? detectedFps : 0);
 
         try {
             boolean nativeFailed = nativeContextReady && WfgNativeBridge.isFailed();

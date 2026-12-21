@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -567,10 +568,13 @@ public:
     }
 
 private:
+    using Clock = std::chrono::steady_clock;
+
     struct Frame {
         AHardwareBuffer* buffer = nullptr;
         int64_t timestampNs = 0;
         int64_t intervalNs = 0;
+        Clock::time_point queuedAt = Clock::now();
     };
 
     void createCommandResources() {
@@ -1081,18 +1085,42 @@ private:
         copyInput(frame.buffer, slot);
         capturedFrameCount_.fetch_add(1, std::memory_order_release);
 
+        // FrameTimeline supplies a nominal interval, not measured arrival jitter.
+        // WFG always produces one midpoint. Leave the 60 Hz input path untouched.
+        const bool pace = frame.intervalNs == 1'000'000'000LL / 30;
+        const auto period = std::chrono::nanoseconds(frame.intervalNs);
+        const auto realDeadline = frame.queuedAt + period;
         const int64_t maximumGap = std::max<int64_t>(
             frame.intervalNs > 0 ? frame.intervalNs * 3 : 0,
             100'000'000LL
         );
         const bool reset = !hasPreviousFrame_ ||
             frame.timestampNs <= lastTimestampNs_ ||
-            frame.timestampNs - lastTimestampNs_ > maximumGap;
+            frame.timestampNs - lastTimestampNs_ > maximumGap ||
+            (pace && Clock::now() >= realDeadline);
         stream_->process(slot, reset);
 
         if (!reset) {
             generatedFrameCount_.fetch_add(1, std::memory_order_release);
-            present(images_[2].image);
+            if (!pace) {
+                present(images_[2].image);
+            } else {
+                // Space the starts of both blits. Include the first blit and
+                // its fences in the half-period, never sleep an extra interval
+                // for an already late pair, and never carry debt to the next.
+                const auto start = Clock::now();
+                const auto due = std::min(start + period / 2, realDeadline);
+                if (due - start >= period / 4 && present(images_[2].image)) {
+                    std::unique_lock lock(mutex_);
+                    condition_.wait_until(lock, due, [this] {
+                        return stopping_ || surfaceDirty_ || !frames_.empty();
+                    });
+                    if (stopping_ || surfaceDirty_) {
+                        hasPreviousFrame_ = false;
+                        return;
+                    }
+                }
+            }
         }
         present(images_[slot].image);
         hasPreviousFrame_ = true;

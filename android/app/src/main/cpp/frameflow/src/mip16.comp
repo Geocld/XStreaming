@@ -1,0 +1,44 @@
+#version 450
+// 16x16 workgroup covers a 64x64 tile. Keep seven R8 luminance levels.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std140) uniform Params {float phase; uint seq,hdr,reserved;float scale;};
+layout(binding=1) uniform sampler linearBorder;
+layout(binding=4) uniform texture2DArray pair;
+layout(binding=5,r8) uniform writeonly image2D level[7];
+shared float tile[256];
+void main(){
+    ivec2 xy=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(level[0]);
+    vec2 stepUV=1.0/vec2(size);
+    float total=0.;
+    for(int q=0;q<4;q++){
+        ivec2 b=xy*2+ivec2(q&1,q>>1);
+        float sum=0.;
+        for(int i=0;i<4;i++){
+            ivec2 p=b*2+ivec2(i&1,i>>1);
+            vec3 rgb=textureLod(sampler2DArray(pair,linearBorder),vec3((vec2(p)+.5)*stepUV,float(seq&1u)),0.).rgb;
+            float value=dot(rgb,vec3(.299,.587,.114));
+            if(all(lessThan(p,size))) imageStore(level[0],p,vec4(value));
+            sum+=value;
+        }
+        if(all(lessThan(b,size/2))) imageStore(level[1],b,vec4(sum*.25));
+        total+=sum;
+    }
+    int lane=int(gl_LocalInvocationIndex);
+    tile[lane]=total/16.;
+    if(all(lessThan(xy,size/4))) imageStore(level[2],xy,vec4(tile[lane]));
+    for(int i=1;i<=8;i*=2){
+        barrier();
+        if(all(equal(ivec2(gl_LocalInvocationID.xy)%(2*i),ivec2(0)))){
+            float v=(tile[lane]+tile[lane+i]+tile[lane+16*i]+tile[lane+17*i])*.25;
+            tile[lane]=v;
+            ivec2 pos=xy/(2*i);
+            if(all(lessThan(pos,size/(8*i)))){
+                if(i==1)imageStore(level[3],pos,vec4(v));
+                if(i==2)imageStore(level[4],pos,vec4(v));
+                if(i==4)imageStore(level[5],pos,vec4(v));
+                if(i==8)imageStore(level[6],pos,vec4(v));
+            }
+        }
+    }
+}

@@ -81,6 +81,7 @@ add_library(lsfg-android SHARED
     ahb_image_bridge.cpp
     gpu_postprocess.cpp
     lsfg_render_loop.cpp
+    vulkan_dll.cpp
     nnapi_npu.cpp
     nnapi_postprocess.cpp
     cpu_postprocess.cpp
