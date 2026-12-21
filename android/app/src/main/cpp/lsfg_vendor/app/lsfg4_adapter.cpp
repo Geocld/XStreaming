@@ -12,6 +12,7 @@
 #include <fstream>
 #include <memory>
 #include <numeric>
+#include <picosha2.h>
 #include <stdexcept>
 #include <vector>
 

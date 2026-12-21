@@ -29,16 +29,6 @@ const display = [
     ],
   },
   {
-    name: 'smart_frame_generation',
-    type: 'radio',
-    title: t('SmartFrameGenerationTitle'),
-    description: t('SmartFrameGenerationDesc'),
-    data: [
-      {value: false, text: t('Disable')},
-      {value: true, text: t('Enable')},
-    ],
-  },
-  {
     name: 'framegen_backend',
     type: 'radio',
     title: t('FrameGenBackendTitle'),
@@ -59,6 +49,16 @@ const display = [
     type: 'radio',
     title: t('LsfgPreset'),
     description: t('LsfgPresetHelp'),
+  },
+  {
+    name: 'smart_frame_generation',
+    type: 'radio',
+    title: t('SmartFrameGenerationTitle'),
+    description: t('SmartFrameGenerationDesc'),
+    data: [
+      {value: false, text: t('Disable')},
+      {value: true, text: t('Enable')},
+    ],
   },
   {
     name: 'framegen_multiplier',

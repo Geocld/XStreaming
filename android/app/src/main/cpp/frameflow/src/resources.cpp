@@ -1,16 +1,11 @@
 #include "resources.hpp"
 
-#include <picosha2.h>
-
 #include <cstddef>
 #include <stdexcept>
 
 namespace frameflow::detail {
 namespace {
 
-// Lossless Scaling, Steam lsfg-vk build 24979361.
-constexpr std::size_t dllSize = 2143232;
-constexpr char dllHash[] = "d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804";
 constexpr uint32_t highBit = 0x80000000u;
 
 void require(bool ok) {
@@ -44,7 +39,8 @@ struct Resources {
     uint32_t rva;
 
     // Directory offsets are relative to the resource root. Type and language
-    // use numeric IDs. The mipmap kernel alone uses the UTF-16 name "0".
+    // use numeric IDs. The base kernel uses a named entry: older releases use
+    // the UTF-16 name "0", while newer releases emit an empty name.
     uint32_t find(uint32_t directory, uint32_t id, bool subdirectory) const {
         const auto header = bytes.slice(directory, 16);
         const std::size_t count = header.u16(12) + header.u16(14);
@@ -53,8 +49,12 @@ struct Resources {
             const auto key = entries.u32(i * 8);
             if (key & highBit) {
                 if (id != 0) continue;
-                const auto name = bytes.slice(key & ~highBit, 4);
-                if (name.u16(0) != 1 || name.u16(2) != '0') continue;
+                const auto nameOffset = key & ~highBit;
+                const auto length = bytes.slice(nameOffset, 2).u16(0);
+                if (length != 0 &&
+                    (length != 1 || bytes.slice(nameOffset + 2, 2).u16(0) != '0')) {
+                    continue;
+                }
             } else if (id == 0 || key != id) {
                 continue;
             }
@@ -105,9 +105,6 @@ Resources locate(Bytes file) {
 
 std::array<std::vector<uint32_t>, 26> loadShaders(
     const std::vector<uint8_t>& dll, bool fp16, bool performance) {
-    if (dll.size() != dllSize || picosha2::hash256_hex_string(dll) != dllHash) {
-        throw std::runtime_error("Expected lsfg-vk.dll from Steam build 24979361");
-    }
     const auto resources = locate({dll.data(), dll.size()});
     const auto rawData = resources.find(0, 10, true); // RT_RCDATA
     std::array<std::vector<uint32_t>, 26> shaders;

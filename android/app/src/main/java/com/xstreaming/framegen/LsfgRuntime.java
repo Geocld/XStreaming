@@ -6,8 +6,6 @@ import android.os.Build;
 import com.lsfg.android.session.NativeBridge;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.security.MessageDigest;
 
 public final class LsfgRuntime {
     private static final String TAG = "LsfgRuntime";
@@ -19,7 +17,9 @@ public final class LsfgRuntime {
 
     public static boolean imported(Context context, LsfgAsset model) {
         File dll = asset(context, model);
-        return dll.isFile() && dll.length() == model.size;
+        return dll.isFile()
+                && model.acceptsStoredSize(dll.length())
+                && model.acceptsContents(dll);
     }
 
     private static final int STREAM_TARGET_FPS_CAP = 0;
@@ -107,20 +107,4 @@ public final class LsfgRuntime {
                 legacy ? null : context.getCodeCacheDir().getAbsolutePath());
     }
 
-    public static String sha256(File file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (FileInputStream input = new FileInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) > 0) {
-                digest.update(buffer, 0, read);
-            }
-        }
-        byte[] hash = digest.digest();
-        StringBuilder builder = new StringBuilder(hash.length * 2);
-        for (byte b : hash) {
-            builder.append(String.format("%02x", b));
-        }
-        return builder.toString();
-    }
 }

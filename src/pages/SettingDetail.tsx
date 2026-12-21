@@ -20,6 +20,7 @@ import CookieManager from '@react-native-cookies/cookies';
 import {useTranslation} from 'react-i18next';
 import RNRestart from 'react-native-restart';
 import Slider from '@react-native-community/slider';
+import {useFocusEffect} from '@react-navigation/native';
 import {useSelector} from 'react-redux';
 import {getSettings, saveSettings} from '../store/settingStore';
 import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
@@ -67,6 +68,7 @@ function SettingDetailScreen({navigation, route}) {
   const [currentMetas, setCurrentMetas] = React.useState<any>(null);
   const [settings, setSettings] = React.useState<any>({});
   const [importedDll, setImportedDll] = React.useState('');
+  const [isImportingDll, setIsImportingDll] = React.useState(false);
   const regions = React.useRef<any>([]);
   const xgpuRegions = React.useRef<any>([]);
 
@@ -77,6 +79,26 @@ function SettingDetailScreen({navigation, route}) {
   if (streamingTokens.xCloudToken) {
     xgpuRegions.current = streamingTokens.xCloudToken?.getRegions() || [];
   }
+
+  useFocusEffect(
+    React.useCallback(() => {
+      let active = true;
+      if (FrameGenAssetModule?.getImportedDllName) {
+        FrameGenAssetModule.getImportedDllName()
+          .then((name: string) => {
+            if (active) setImportedDll(name || '');
+          })
+          .catch(() => {
+            if (active) setImportedDll('');
+          });
+      } else {
+        setImportedDll('');
+      }
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const primaryColor = normalizeHexColor(
     settings.theme_primary_color,
@@ -139,6 +161,9 @@ function SettingDetailScreen({navigation, route}) {
             ? {...prev, data: presetOptions(t, hints)} : prev);
         });
       }
+      if (name === 'smart_frame_generation_dll') {
+        currentVal = route.params?.model ?? _settings.framegen_model ?? 0;
+      }
       if (name === 'framegen_guard') {
         const legacy = _settings.framegen_model === 1;
         metas = {
@@ -192,23 +217,11 @@ function SettingDetailScreen({navigation, route}) {
       setValue(currentVal);
       setCurrent(name);
       setCurrentMetas(metas);
-      if (
-        name === 'smart_frame_generation' ||
-        name === 'smart_frame_generation_dll'
-      ) {
-        if (FrameGenAssetModule?.getImportedDllName) {
-          FrameGenAssetModule.getImportedDllName()
-            .then(setImportedDll)
-            .catch(() => setImportedDll(''));
-        } else {
-          setImportedDll('');
-        }
-      }
       navigation.setOptions({
         title: metas.title || '',
       });
     }
-  }, [navigation, route.params?.id]);
+  }, [navigation, route.params?.id, route.params?.model]);
 
   const handleSaveSettings = () => {
     let settingValue: any = value;
@@ -253,6 +266,57 @@ function SettingDetailScreen({navigation, route}) {
 
   const modelFile = settings.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
   const selectedImported = importedDll.split(' · ').includes(modelFile);
+  const importedFiles = importedDll.split(' · ').filter(Boolean);
+  const importFile = value === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+
+  const openDllImport = (file: string) => {
+    navigation.push('SettingDetail', {
+      id: 'smart_frame_generation_dll',
+      model: file === 'lsfg-vk.dll' ? 1 : 0,
+    });
+  };
+
+  const showMissingDll = (file: string) => {
+    Alert.alert(t('LsfgFileRequiredTitle'), t('LsfgFileRequired', {file}), [
+      {text: t('Cancel'), style: 'cancel'},
+      {text: t('GoToImport'), onPress: () => openDllImport(file)},
+    ]);
+  };
+
+  const handleDllImport = async () => {
+    if (isImportingDll) return;
+    if (!FrameGenAssetModule?.importLosslessDll) {
+      Alert.alert(t('Warning'), t('LosslessDllImportUnavailable'));
+      return;
+    }
+    setIsImportingDll(true);
+    try {
+      const file = await FrameGenAssetModule.importLosslessDll(value === 1);
+      const name = await FrameGenAssetModule.getImportedDllName().catch(
+        () => (typeof file === 'string' ? file : ''),
+      );
+      setImportedDll(name);
+      Alert.alert(
+        t('Success'),
+        t('LosslessDllImportSuccess', {
+          file: typeof file === 'string' ? file : name,
+        }),
+      );
+    } catch (error: any) {
+      if (error?.code === 'USER_CANCEL') return;
+      Alert.alert(
+        t('Warning'),
+        error?.code === 'WRONG_LSFG_FILE'
+          ? t('LosslessDllWrongFile', {file: importFile})
+          : error?.code === 'INCOMPATIBLE_LSFG_FILE'
+          ? t('LosslessDllIncompatible', {file: importFile})
+          : `${t('LosslessDllImportFailed')}: ${error?.message || ''}`,
+      );
+    } finally {
+      setIsImportingDll(false);
+    }
+  };
+
   const handleSave = () => {
     if (
       currentMetas?.name === 'smart_frame_generation' &&
@@ -260,7 +324,29 @@ function SettingDetailScreen({navigation, route}) {
       !isWfgBackend(settings.framegen_backend) &&
       !selectedImported
     ) {
-      Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + modelFile);
+      showMissingDll(modelFile);
+      return;
+    }
+
+    if (
+      currentMetas?.name === 'framegen_backend' &&
+      !isWfgBackend(value) &&
+      !selectedImported
+    ) {
+      showMissingDll(modelFile);
+      return;
+    }
+
+    if (currentMetas?.name === 'framegen_model') {
+      const file = value === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+      if (!importedFiles.includes(file)) {
+        showMissingDll(file);
+        return;
+      }
+    }
+
+    if (currentMetas?.name === 'smart_frame_generation_dll') {
+      handleDllImport();
       return;
     }
 
@@ -271,35 +357,13 @@ function SettingDetailScreen({navigation, route}) {
         return;
       }
       const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
-      if (!importedDll.split(' · ').includes(file)) {
-        Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + file);
+      if (!importedFiles.includes(file)) {
+        showMissingDll(file);
         return;
       }
       saveSettings({...getSettings(), ...preset.values, framegen_backend: 'lsfg'});
       ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
       navigation.goBack();
-      return;
-    }
-
-    if (currentMetas?.name === 'smart_frame_generation_dll') {
-      if (!FrameGenAssetModule?.importLosslessDll) {
-        Alert.alert(t('Warning'), t('LosslessDllImportUnavailable'));
-        return;
-      }
-      FrameGenAssetModule.importLosslessDll()
-        .then(() => FrameGenAssetModule.getImportedDllName())
-        .then((name: string) => {
-          setImportedDll(name);
-          Alert.alert(t('Warning'), t('LosslessDllImportSuccess'));
-        })
-        .catch((error: any) => {
-          if (error?.code !== 'USER_CANCEL') {
-            Alert.alert(
-              t('Warning'),
-              `${t('LosslessDllImportFailed')}: ${error?.message || ''}`,
-            );
-          }
-        });
       return;
     }
 
@@ -425,6 +489,26 @@ function SettingDetailScreen({navigation, route}) {
         value: item.value,
       }));
     }
+    if (currentMetas.type === 'action') {
+      return [
+        {
+          label: `LSFG 4.0 · Lossless.dll · ${t(
+            importedFiles.includes('Lossless.dll')
+              ? 'LsfgFileImported'
+              : 'LsfgFileNotImported',
+          )}`,
+          value: 0,
+        },
+        {
+          label: `LSFG 3.1 · lsfg-vk.dll · ${t(
+            importedFiles.includes('lsfg-vk.dll')
+              ? 'LsfgFileImported'
+              : 'LsfgFileNotImported',
+          )}`,
+          value: 1,
+        },
+      ];
+    }
     if (currentMetas.type === 'color') {
       const colorOptions = Array.isArray(currentMetas.data)
         ? currentMetas.data
@@ -441,14 +525,10 @@ function SettingDetailScreen({navigation, route}) {
       });
     }
     return [];
-  }, [currentMetas]);
+  }, [currentMetas, importedDll, t]);
 
   const numOptions = optionsList.length;
-  const isOptionDisabled = (item: {value: any}) =>
-    currentMetas?.name === 'smart_frame_generation' &&
-    item.value === true &&
-    !isWfgBackend(settings.framegen_backend) &&
-    !selectedImported;
+  const isOptionDisabled = (_item: {value: any}) => false;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
   const saveButtonIndex = isSliderType
     ? 1
@@ -550,11 +630,12 @@ function SettingDetailScreen({navigation, route}) {
     }
     if (currentMetas.type === 'action') {
       return (
-        <Text style={styles.actionStatus}>
-          {importedDll
-            ? t('LosslessDllImported', {file: importedDll})
-            : t('LosslessDllNotImported')}
-        </Text>
+        <View>
+          <RadioButton.Group onValueChange={val => setValue(val)} value={value}>
+            {optionsList.map((item, idx) => renderRadioItem(item, idx))}
+          </RadioButton.Group>
+          <Text style={styles.actionStatus}>{t('LsfgImportTargetHelp')}</Text>
+        </View>
       );
     }
     if (
@@ -752,8 +833,14 @@ function SettingDetailScreen({navigation, route}) {
               focusedIndex === saveButtonIndex &&
               styles.tvButtonFocused,
           ]}
+          loading={currentMetas?.type === 'action' && isImportingDll}
+          disabled={currentMetas?.type === 'action' && isImportingDll}
           onPress={handleSave}>
-          {currentMetas?.type === 'action' ? t('ImportLosslessDll') : t('Save')}
+          {currentMetas?.type === 'action'
+            ? isImportingDll
+              ? t('LosslessDllImporting')
+              : t('ImportLsfgFile', {file: importFile})
+            : t('Save')}
         </Button>
         <Button
           mode={

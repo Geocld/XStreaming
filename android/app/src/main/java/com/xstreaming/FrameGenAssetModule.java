@@ -28,6 +28,7 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
 
     private final ReactApplicationContext reactContext;
     private Promise importPromise;
+    private LsfgAsset importAsset;
 
     private final ActivityEventListener activityEventListener = new BaseActivityEventListener() {
         @Override
@@ -41,16 +42,18 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
                 return;
             }
             Promise promise = importPromise;
-            importPromise = null;
-            if (promise == null) {
+            LsfgAsset asset = importAsset;
+            if (promise == null || asset == null) {
                 return;
             }
             if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+                importPromise = null;
+                importAsset = null;
                 promise.reject("USER_CANCEL", "User canceled");
                 return;
             }
             Uri uri = data.getData();
-            new Thread(() -> importDll(uri, promise), "xstreaming-dll-import").start();
+            new Thread(() -> importDll(uri, asset, promise), "xstreaming-dll-import").start();
         }
     };
 
@@ -81,7 +84,7 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
     }
 
     @ReactMethod
-    public void importLosslessDll(Promise promise) {
+    public void importLosslessDll(boolean legacy, Promise promise) {
         Activity activity = getCurrentActivity();
         if (activity == null || activity.isFinishing()) {
             promise.reject("NO_ACTIVITY", "Current activity is unavailable");
@@ -92,6 +95,7 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
             return;
         }
         importPromise = promise;
+        importAsset = LsfgAsset.forModel(legacy);
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -99,47 +103,74 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
             activity.startActivityForResult(intent, IMPORT_REQUEST_CODE);
         } catch (Exception e) {
             importPromise = null;
+            importAsset = null;
             promise.reject("OPEN_DOCUMENT_FAILED", e.getMessage(), e);
         }
     }
 
-    private void importDll(Uri uri, Promise promise) {
+    private void importDll(Uri uri, LsfgAsset asset, Promise promise) {
         File temporary = null;
         try {
             String name = getDisplayName(uri);
-            LsfgAsset asset = LsfgAsset.forImport(name);
+            if (name != null && !asset.file.equalsIgnoreCase(name)) {
+                throw new ImportFailure("WRONG_LSFG_FILE", asset.file);
+            }
             File destination = LsfgRuntime.asset(reactContext, asset);
             File parent = destination.getParentFile();
             if (!parent.isDirectory() && !parent.mkdirs()) {
                 throw new IllegalStateException("Unable to create private frame generation directory");
             }
 
-            temporary = File.createTempFile(name, ".importing", parent);
+            temporary = File.createTempFile(asset.slot, ".importing", parent);
             try (InputStream input = reactContext.getContentResolver().openInputStream(uri);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 if (input == null) {
                     throw new IllegalStateException("Unable to read selected file");
                 }
                 byte[] buffer = new byte[64 * 1024];
-                int total = 0;
+                long total = 0;
                 int read;
                 while ((read = input.read(buffer)) != -1) {
-                    if ((total += read) > asset.size) throw new IllegalArgumentException(asset.required);
+                    if ((total += read) > LsfgAsset.MAX_FILE_SIZE) {
+                        throw new IllegalArgumentException("Selected DLL is larger than 64 MiB");
+                    }
                     output.write(buffer, 0, read);
                 }
                 output.getFD().sync();
             }
-            if (temporary.length() != asset.size || !asset.matchesLayout(LsfgRuntime.sha256(temporary))) {
-                throw new IllegalArgumentException(asset.required);
+            if (!asset.acceptsStoredSize(temporary.length())) {
+                throw new IllegalArgumentException("Selected DLL is empty");
+            }
+            if (!asset.acceptsContents(temporary)) {
+                throw new ImportFailure("INCOMPATIBLE_LSFG_FILE", asset.file);
             }
             // Never replace a working import on failure.
             android.system.Os.rename(temporary.getPath(), destination.getPath());
-            UiThreadUtil.runOnUiThread(() -> promise.resolve(true));
+            UiThreadUtil.runOnUiThread(() -> {
+                importPromise = null;
+                importAsset = null;
+                promise.resolve(asset.file);
+            });
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
             if (temporary != null) temporary.delete();
-            UiThreadUtil.runOnUiThread(() ->
-                    promise.reject("DLL_IMPORT_FAILED", e.getMessage(), e));
+            String code = e instanceof ImportFailure
+                    ? ((ImportFailure) e).code
+                    : "DLL_IMPORT_FAILED";
+            UiThreadUtil.runOnUiThread(() -> {
+                importPromise = null;
+                importAsset = null;
+                promise.reject(code, e.getMessage(), e);
+            });
+        }
+    }
+
+    private static final class ImportFailure extends Exception {
+        final String code;
+
+        ImportFailure(String code, String message) {
+            super(message);
+            this.code = code;
         }
     }
 

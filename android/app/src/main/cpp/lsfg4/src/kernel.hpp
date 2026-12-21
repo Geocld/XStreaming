@@ -5,7 +5,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <picosha2.h>
 #include <dxbc_module.h>
 namespace fg4 {
 struct Shader {
@@ -63,13 +62,26 @@ struct Module {
             throw std::runtime_error("Invalid Lossless.dll resources");
     }
     uint32_t u32(size_t off) const {
-        require(off <= file.size() - 4);
+        require(file.size() >= 4 && off <= file.size() - 4);
         auto p = file.data() + off;
         return p[0] | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
     }
     uint32_t u16(size_t off) const { return u32(off) & 65535u; }
-    size_t find(size_t dir, unsigned id, bool sub) const {
+    bool has(size_t dir, unsigned id, bool sub) const {
+        require(dir <= file.size() && file.size() - dir >= 16);
         size_t count = u16(dir + 12) + u16(dir + 14);
+        require(count <= (file.size() - dir - 16) / 8);
+        for (size_t k = 0; k < count; ++k) {
+            auto entry = dir + 16 + 8 * k;
+            if (u32(entry) != id) continue;
+            return bool(u32(entry + 4) >> 31) == sub;
+        }
+        return false;
+    }
+    size_t find(size_t dir, unsigned id, bool sub) const {
+        require(dir <= file.size() && file.size() - dir >= 16);
+        size_t count = u16(dir + 12) + u16(dir + 14);
+        require(count <= (file.size() - dir - 16) / 8);
         for (size_t k = 0; k < count; ++k) {
             auto entry = dir + 16 + 8 * k;
             if (u32(entry) != id)
@@ -80,12 +92,7 @@ struct Module {
         }
         throw std::runtime_error("Missing model resource " + std::to_string(id));
     }
-    static bool matches(const std::vector<uint8_t>& bytes) {
-        return bytes.size() == 6267904 && picosha2::hash256_hex_string(bytes) ==
-            "91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540";
-    }
     explicit Module(const std::vector<uint8_t>& bytes) : file(bytes) {
-        if (!matches(file)) throw std::runtime_error("Expected Lossless.dll from Steam build 27515791");
         auto pe = u32(60);
         require(u16(0) == 0x5a4d && u32(pe) == 0x4550 && u16(pe + 24) == 0x20b);
         rva = u32(pe + 24 + 128);
@@ -98,13 +105,20 @@ struct Module {
             }
         }
         require(base != 0);
+        auto resources = find(base, 10, true);
+        if (!has(resources, 401, true)) {
+            if (has(resources, 255, true) && has(resources, 400, true))
+                throw std::runtime_error("Lossless.dll contains LSFG 3.x shaders, not the LSFG 4.0 model");
+            throw std::runtime_error("Lossless.dll does not contain the LSFG 4.0 model");
+        }
     }
     Shader get(int resource, bool compat11, bool mixed = false) const {
         auto entry = find(find(find(base, 10, true), resource, true), 1033, false);
         auto ptr = u32(entry), len = u32(entry + 4);
         require(ptr >= rva && len >= 32 && len <= 1024 * 1024);
         size_t offset = base + (ptr - rva);
-        require(offset <= file.size() - len && u32(offset) == 0x43425844 && u32(offset + 24) == len);
+        require(len <= file.size() && offset <= file.size() - len &&
+                u32(offset) == 0x43425844 && u32(offset + 24) == len);
         Shader shader;
         shader.compile(file.data() + offset, len, compat11,
             mixed && ((resource >= 406 && resource <= 409) ||

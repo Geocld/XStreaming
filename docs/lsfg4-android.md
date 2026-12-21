@@ -2,12 +2,7 @@
 
 ## Import and upgrade
 
-Use native streaming on Android 10 or later. In Display, import the original file for each model you want to use. Each has its own private slot. Switching models does not replace an import. The importer checks the name, size and SHA-256 before replacing a file. The runtime parses resources in memory without executing Windows code.
-
-| Model | File | Steam build | SHA-256 |
-| --- | --- | --- | --- |
-| 3.1 | lsfg-vk.dll | 24979361 | d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804 |
-| 4.0 | Lossless.dll | 27515791 | 91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540 |
+Use native streaming on Android 10 or later. In Display, open **LSFG model files**, select 4.0 or 3.1 and import the matching original file. Each model has its own private slot, so switching models does not replace the other import. The importer does not pin a Steam build, exact file size or SHA-256. It does require the resources consumed by the selected runtime: LSFG 4.0 currently needs model resources 401–432 in `Lossless.dll`, while LSFG 3.1 uses `lsfg-vk.dll`. A same-named `Lossless.dll` containing only LSFG 3.x resources is not a 4.0 model. The bounded native parser validates PE resources and shader metadata without loading or executing Windows code.
 
 Select the model under **Advanced LSFG settings** in Display or the stream menu. The default model is 4.0. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
 

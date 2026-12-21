@@ -471,7 +471,7 @@ export default {
       '启用FSR(FidelityFX Super Resolution)实现超分辨率，可以在不增加带宽的情况下提升画面清晰度，但会增加CPU/GPU负载，可能会导致部分设备发热严重，请酌情使用',
     SmartFrameGenerationTitle: '智能插帧',
     SmartFrameGenerationDesc:
-      '导入 LSFG DLL 后，为原生串流生成中间帧以提升流畅度。该功能会增加 GPU 负载，部分设备可能不兼容或运行不稳定，建议骁龙8gen以上设备使用，天玑或其他设备请酌情使用WFG插帧引擎',
+      '为原生串流生成中间帧以提升流畅度。请先选择插帧引擎：LSFG 需要导入对应模型文件，WFG 无需文件。该功能会增加 GPU 负载，建议骁龙 8 Gen 以上设备使用；天玑或其他设备可优先尝试 WFG',
     FrameGenBackendTitle: '插帧引擎',
     FrameGenBackendDesc:
       '默认使用LSFG。WFG 均衡和 WFG 性能固定为 2×，无需导入 LSFG DLL',
@@ -482,7 +482,8 @@ export default {
     PyramidOriginal: '原始 Original',
     PyramidTiled: '分块优化 Tiled',
     LsfgPreset: 'LSFG 预设',
-    LsfgPresetHelp: '切换至 LSFG，自动识别输入帧率，固定 2×。请先导入对应 DLL，保存后再开启智能插帧。兼容优先使用轻量边缘保护，均衡关闭保护，质量开启保护。',
+    LsfgPresetHelp:
+      '切换至 LSFG，自动识别输入帧率，固定 2×。请先导入对应 DLL，保存后再开启智能插帧。兼容优先使用轻量边缘保护，均衡关闭保护，质量开启保护。',
     LsfgCompat: '兼容优先',
     LsfgRecommended: '推荐',
     LsfgCustom: '自定义',
@@ -499,28 +500,46 @@ export default {
     LsfgOn: '开启',
     LsfgLite: '轻量',
     LsfgFull: '完整',
-    LsfgEdgeHelp: '3.1 轻量档复用已有光流修复背景，完整档增加前景修正与局部反向预测。4.0 仅保护稳定边缘。',
-    LsfgHalfHelp: '3.1 可使用 Vulkan 1.1 FP16 扩展。4.0 使用混合精度，Vulkan 1.1 保留 FP32。实际精度见性能面板。',
-    PyramidHelp: '3.1 自动使用原始预处理，旧 GPU 可手动试分块。4.0 自动对比两条路径的 GPU 耗时。',
+    LsfgEdgeHelp:
+      '3.1 轻量档复用已有光流修复背景，完整档增加前景修正与局部反向预测。4.0 仅保护稳定边缘。',
+    LsfgHalfHelp:
+      '3.1 可使用 Vulkan 1.1 FP16 扩展。4.0 使用混合精度，Vulkan 1.1 保留 FP32。实际精度见性能面板。',
+    PyramidHelp:
+      '3.1 自动使用原始预处理，旧 GPU 可手动试分块。4.0 自动对比两条路径的 GPU 耗时。',
     FrameGenQualityTitle: '插帧质量',
     FrameGenPerformance: '性能',
     FrameGenBalanced: '均衡',
     FrameGenQuality: '质量',
-    FrameGenQualityDesc: '光流分辨率为 75%、85%、100%。3.1 的前两档使用轻量模型，质量档使用标准模型。',
+    FrameGenQualityDesc:
+      '光流分辨率为 75%、85%、100%。3.1 的前两档使用轻量模型，质量档使用标准模型。',
     FrameGenMultiplier: '插帧倍数',
     FrameGenMultiplierDesc:
       '自动根据游戏帧率和屏幕刷新率选择倍数，无需插帧时保留原帧',
     StreamInputFpsTitle: '插帧输入帧率',
     StreamInputFpsDesc:
       '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS',
-    LosslessDllImportDesc: '3.1 导入 lsfg-vk.dll（Steam 24979361），4.0 导入 Lossless.dll（Steam 27515791）。两份文件可共存，只需导入所选模型的正版文件。',
-    ImportLosslessDll: '导入 DLL',
+    LosslessDllImportDesc:
+      '选择 LSFG 4.0 或 3.1，并导入对应文件。LSFG 4.0 需要包含 401–432 模型资源的 Lossless.dll；仅包含 LSFG 3.x 的同名文件不能用于 4.0。LSFG 3.1 使用 lsfg-vk.dll。',
+    ImportLosslessDll: 'LSFG 模型文件',
+    ImportLsfgFile: '导入 {{file}}',
+    LosslessDllImporting: '正在导入…',
     LosslessDllImported:
       '已导入 {{file}}。开启 LSFG 后，开始串流时会检查 GPU 兼容性。',
     FrameGenFallback: '插帧不可用，正在播放原始串流',
     LosslessDllNotImported: '尚未导入 LSFG DLL。',
-    LosslessDllImportSuccess: 'LSFG DLL 导入成功',
+    LosslessDllImportSuccess: '{{file}} 导入成功',
     LosslessDllImportFailed: 'LSFG DLL 导入失败',
+    LosslessDllWrongFile: '当前需要 {{file}}，请确认选择的模型和文件一致。',
+    LosslessDllIncompatible:
+      '{{file}} 不包含所选 LSFG 模型需要的资源。最新版 Lossless.dll 目前可能只包含 LSFG 3.x；使用 LSFG 3.1 时请导入 lsfg-vk.dll。',
+    LsfgFileImported: '已导入',
+    LsfgFileNotImported: '未导入',
+    LsfgImportTargetHelp:
+      '先选择模型，再点击下方按钮导入对应文件。重新导入会替换该模型的旧文件，不影响另一模型。',
+    LsfgFileRequiredTitle: '需要 LSFG 模型文件',
+    LsfgFileRequired:
+      '当前 LSFG 设置需要 {{file}}。请先导入文件，再启用或保存。',
+    GoToImport: '去导入',
     LosslessDllImportUnavailable: '当前设备无法导入 DLL',
     fsr_sharpness_title: 'FSR锐化',
     fsr_sharpness_desc: '调整FSR锐化',
