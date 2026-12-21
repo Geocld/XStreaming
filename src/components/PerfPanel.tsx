@@ -22,6 +22,7 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const batteryInterval = React.useRef<any>(null);
 
   const isHorizon = settings.performance_style;
+  const metricStyle = isHorizon ? styles.metricH : undefined;
   const xcloudRegionFlag =
     streamType === 'cloud' ? getXcloudRegionFlag(settings.force_region_ip) : '';
   const rttLabel = `${t('RTT')}${
@@ -39,10 +40,16 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const isWfgFramegen = isWfgBackend(framegen?.backend);
   const requestedFactor = settings.framegen_multiplier;
   const effectiveFactor = framegen?.multiplier;
-  const limitHint = !isWfgFramegen && !framegen?.failureReason &&
-    (framegen?.limitReason === 'processing' ? t('LsfgSlow')
-      : framegen?.limitReason === 'queue' ? t('LsfgQueue')
-      : framegen?.limitReason === 'refresh' ? t('LsfgRefresh') : '');
+  const limitHint =
+    !isWfgFramegen &&
+    !framegen?.failureReason &&
+    (framegen?.limitReason === 'processing'
+      ? t('LsfgSlow')
+      : framegen?.limitReason === 'queue'
+      ? t('LsfgQueue')
+      : framegen?.limitReason === 'refresh'
+      ? t('LsfgRefresh')
+      : '');
   const lsfgFactor =
     requestedFactor && requestedFactor !== effectiveFactor
       ? `${requestedFactor}× → ${effectiveFactor}×`
@@ -113,29 +120,25 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
         {opacity: settings.performance_opacity || 0.7},
       ]}>
       <View style={isHorizon ? styles.wrapperH : styles.wrapperV}>
-        <View>
-          <Text style={styles.text}>
-            {resolutionText || '-1'} {isHorizon ? '| ' : ''}{' '}
-          </Text>
+        <View style={metricStyle}>
+          <Text style={styles.text}>{resolutionText || '-1'}</Text>
         </View>
         {performance.playtimeFormatted ? (
-          <View>
-            <Text style={styles.text}>
-              ⏱️ {performance.playtimeFormatted} {isHorizon ? '| ' : ''}
-            </Text>
+          <View style={metricStyle}>
+            <Text style={styles.text}>⏱️ {performance.playtimeFormatted}</Text>
           </View>
         ) : null}
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
-            {rttLabel}: {performance.rtt || '-1'} {isHorizon ? '| ' : ''}
+            {rttLabel}: {performance.rtt || '-1'}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
-            {t('JIT')}: {performance.jit || '-1'} {isHorizon ? '| ' : ''}
+            {t('JIT')}: {performance.jit || '-1'}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
             {fpsText}
             {framegenModeText}
@@ -146,33 +149,31 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
               ? ` · ${t('Auto')} ${framegen.detectedFps || '…'} FPS`
               : isWfgFramegen && framegen.inputFps
               ? ` · ${framegen.inputFps} FPS`
-              : ''}{' '}
-            {isHorizon ? '| ' : ''}
+              : ''}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
-            {t('FD')}: {performance.fl || '-1'} {isHorizon ? '| ' : ''}
+            {t('FD')}: {performance.fl || '-1'}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
-            {t('PL')}: {performance.pl || '-1'} {isHorizon ? '| ' : ''}
+            {t('PL')}: {performance.pl || '-1'}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
-            {t('Bitrate')}: {performance.br || '-1'} {isHorizon ? '| ' : ''}
+            {t('Bitrate')}: {performance.br || '-1'}
           </Text>
         </View>
-        <View>
+        <View style={metricStyle}>
           <Text style={styles.text}>
             {t('DT')}: {performance.decode || '-1'}
-            {isHorizon ? ' | ' : ''}
           </Text>
         </View>
         {battery > -1 && (
-          <View>
+          <View style={metricStyle}>
             <Text style={styles.text}>{renderBattery(battery)}</Text>
           </View>
         )}
@@ -206,8 +207,18 @@ const styles = StyleSheet.create({
   },
   wrapperH: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    padding: 2,
+    width: '100%',
+    paddingHorizontal: 4,
+    paddingVertical: 2,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  metricH: {
+    maxWidth: '100%',
+    flexShrink: 1,
+    marginHorizontal: 3,
   },
   containerV: {
     maxWidth: '100%',
@@ -233,7 +244,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.85)',
   },
   text: {
-    fontSize: 10,
+    fontSize: 8,
+    lineHeight: 14,
     color: '#fff',
   },
 });

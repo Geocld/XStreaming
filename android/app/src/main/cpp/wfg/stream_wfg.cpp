@@ -12,7 +12,9 @@ namespace xstreaming::wfg {
 namespace {
 
 constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr uint64_t kFenceTimeoutNs = 5'000'000'000ULL;
+// Once submitted, this command buffer must finish before it can be reset or destroyed. A fixed
+// host timeout cannot cancel it and only converts high GPU load into a permanent WFG shutdown.
+constexpr uint64_t kFenceTimeoutNs = UINT64_MAX;
 
 #define WFG_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "WFG", __VA_ARGS__)
 #define WFG_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "WFG", __VA_ARGS__)

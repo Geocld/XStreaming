@@ -69,6 +69,7 @@ public final class RTCWfgVideoView extends ViewGroup {
     private static final int EXPORT_BACKLOG_KEEP_FRAMES = 2;
     private static final long DISPLAY_MONITOR_INTERVAL_MS = 500L;
     private static final long DISPLAY_STALL_FALLBACK_MS = 1500L;
+    private static final int DISPLAY_RECOVERY_PROGRESS_SAMPLES = 3;
     private static final ExecutorService WFG_WORKER = Executors.newSingleThreadExecutor();
     private static final Object EGL_LAYOUT_ASPECT_REFLECTION_LOCK = new Object();
     private static Field surfaceViewRendererEglRendererField;
@@ -110,6 +111,8 @@ public final class RTCWfgVideoView extends ViewGroup {
     private long lastObservedPostedFrameCount;
     private long lastPostedFrameProgressMs;
     private long lastStatsLogMs;
+    private boolean outputStalled;
+    private int outputRecoveryProgressSamples;
     private Window refreshWindow;
     private float previousWindowRate;
     private float requestedWindowRate;
@@ -211,14 +214,19 @@ public final class RTCWfgVideoView extends ViewGroup {
             childBottom = childTop + size.y;
         }
         if (wfgDisplayActive) {
+            // Both children are SurfaceViews. Resizing one from fullscreen to 1x1 while growing
+            // the other from 1x1 to fullscreen recreates two independent BufferQueues and leaves
+            // a visible compositor gap. Keep both surfaces at their final size and hand display
+            // ownership over with alpha only, which SurfaceView supports on WFG's Android Q+
+            // runtime. The hidden WebRTC surface also retains its last frame for instant fallback.
+            renderer.setAlpha(0f);
             outputView.setAlpha(1f);
-            renderer.layout(-1, -1, 0, 0);
-            outputView.layout(childLeft, childTop, childRight, childBottom);
         } else {
             outputView.setAlpha(0f);
-            renderer.layout(childLeft, childTop, childRight, childBottom);
-            outputView.layout(0, 0, 1, 1);
+            renderer.setAlpha(1f);
         }
+        renderer.layout(childLeft, childTop, childRight, childBottom);
+        outputView.layout(childLeft, childTop, childRight, childBottom);
         applyRendererLayoutAspectRatio(childRight - childLeft, childBottom - childTop);
     }
 
@@ -711,6 +719,8 @@ public final class RTCWfgVideoView extends ViewGroup {
         lastObservedPostedFrameCount = readPostedFrameCount();
         lastPostedFrameProgressMs = System.currentTimeMillis();
         lastStatsLogMs = 0;
+        outputStalled = false;
+        outputRecoveryProgressSamples = 0;
         scheduleDisplayMonitor();
     }
 
@@ -722,6 +732,8 @@ public final class RTCWfgVideoView extends ViewGroup {
         lastObservedPostedFrameCount = 0;
         lastPostedFrameProgressMs = 0;
         lastStatsLogMs = 0;
+        outputStalled = false;
+        outputRecoveryProgressSamples = 0;
     }
 
     private void scheduleDisplayMonitor() {
@@ -748,19 +760,38 @@ public final class RTCWfgVideoView extends ViewGroup {
         }
         long now = System.currentTimeMillis();
         if (posted > lastObservedPostedFrameCount) {
-            boolean firstVisibleFrame = !wfgDisplayActive;
             lastObservedPostedFrameCount = posted;
             lastPostedFrameProgressMs = now;
-            setWfgDisplayActive(true);
+            boolean firstVisibleFrame = !wfgDisplayActive && !outputStalled;
+            if (outputStalled) {
+                // Do not alternate two Surface-backed renderers on every brief GPU recovery.
+                // Require sustained output progress before returning to WFG display.
+                outputRecoveryProgressSamples++;
+                if (outputRecoveryProgressSamples >= DISPLAY_RECOVERY_PROGRESS_SAMPLES) {
+                    outputStalled = false;
+                    outputRecoveryProgressSamples = 0;
+                    setWfgDisplayActive(true);
+                    FrameGenLog.milestone(TAG, "WFG output recovered posted=" + posted);
+                }
+            } else {
+                setWfgDisplayActive(true);
+            }
             WfgStatsModule.reportState("active", "");
             if (firstVisibleFrame) {
                 FrameGenLog.milestone(TAG, "WFG output visible captured="
                         + readCapturedFrameCount() + " generated="
                         + readGeneratedFrameCount() + " posted=" + posted);
             }
-        } else if (wfgDisplayActive && now - lastPostedFrameProgressMs > DISPLAY_STALL_FALLBACK_MS) {
+        } else if (outputStalled) {
+            outputRecoveryProgressSamples = 0;
+        } else if (wfgDisplayActive
+                && now - lastPostedFrameProgressMs > DISPLAY_STALL_FALLBACK_MS) {
+            outputStalled = true;
+            outputRecoveryProgressSamples = 0;
             setWfgDisplayActive(false);
-            WfgStatsModule.reportState("failed", "output_stalled");
+            // A display stall is a recoverable overload state, not a native failure. Keep the
+            // counters and context alive while the ordinary renderer provides visible frames.
+            WfgStatsModule.reportState("active", "");
             FrameGenLog.w(TAG, "WFG output stalled captured=" + readCapturedFrameCount()
                     + " generated=" + readGeneratedFrameCount() + " posted=" + posted);
         }

@@ -24,7 +24,13 @@ namespace xstreaming::wfg {
 namespace {
 
 constexpr VkFormat kWorkFormat = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr uint64_t kFenceTimeoutNs = 5'000'000'000ULL;
+// A submitted Vulkan command cannot be cancelled safely after a host-side timeout. The old
+// five-second deadline turned a temporarily slow, high-motion WFG dispatch into a permanent
+// backend failure even though teardown immediately had to wait for the same queue to become
+// idle. Wait for the submitted work here; real device/queue failures are still returned by
+// Vulkan and handled by the render-loop failure path.
+constexpr uint64_t kFenceTimeoutNs = UINT64_MAX;
+constexpr uint64_t kAcquireTimeoutNs = 250'000'000ULL;
 constexpr size_t kMaxQueuedFrames = 2;
 
 #define WFG_LOOP_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "WFG-Loop", __VA_ARGS__)
@@ -537,9 +543,17 @@ public:
             AHardwareBuffer_release(buffer);
             return false;
         }
+        bool dropped = false;
         while (frames_.size() >= kMaxQueuedFrames) {
             AHardwareBuffer_release(frames_.front().buffer);
             frames_.pop_front();
+            dropped = true;
+        }
+        if (dropped) {
+            // The next queued frame is no longer guaranteed to follow the last processed frame.
+            // Continuing with the old optical-flow history makes overload self-reinforcing:
+            // larger motion costs more GPU time, which drops more frames and grows the gap again.
+            queueDiscontinuity_ = true;
         }
         frames_.push_back({buffer, timestampNs, intervalNs});
         condition_.notify_one();
@@ -575,6 +589,7 @@ private:
         int64_t timestampNs = 0;
         int64_t intervalNs = 0;
         Clock::time_point queuedAt = Clock::now();
+        bool discontinuity = false;
     };
 
     void createCommandResources() {
@@ -966,12 +981,14 @@ private:
         VkResult acquireResult = session_.fn.vkAcquireNextImageKHR(
             session_.device,
             swapchain_,
-            kFenceTimeoutNs,
+            kAcquireTimeoutNs,
             imageAvailable_,
             VK_NULL_HANDLE,
             &imageIndex
         );
-        if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR) {
+        if (acquireResult == VK_ERROR_OUT_OF_DATE_KHR ||
+            acquireResult == VK_TIMEOUT ||
+            acquireResult == VK_NOT_READY) {
             return false;
         }
         if (acquireResult != VK_SUCCESS && acquireResult != VK_SUBOPTIMAL_KHR) {
@@ -1090,13 +1107,15 @@ private:
         const bool pace = frame.intervalNs == 1'000'000'000LL / 30;
         const auto period = std::chrono::nanoseconds(frame.intervalNs);
         const auto realDeadline = frame.queuedAt + period;
-        const int64_t maximumGap = std::max<int64_t>(
-            frame.intervalNs > 0 ? frame.intervalNs * 3 : 0,
-            100'000'000LL
-        );
-        const bool reset = !hasPreviousFrame_ ||
+        // FrameTimeline timestamps represent media cadence rather than GL arrival jitter. A gap
+        // over 1.5 nominal intervals therefore means at least one source frame was discarded by
+        // ImageReader or an upstream queue and must not reuse the previous pair's flow history.
+        const int64_t maximumContinuousGap = frame.intervalNs > 0
+            ? frame.intervalNs + std::max<int64_t>(frame.intervalNs / 2, 2'000'000LL)
+            : 100'000'000LL;
+        const bool reset = frame.discontinuity || !hasPreviousFrame_ ||
             frame.timestampNs <= lastTimestampNs_ ||
-            frame.timestampNs - lastTimestampNs_ > maximumGap ||
+            frame.timestampNs - lastTimestampNs_ > maximumContinuousGap ||
             (pace && Clock::now() >= realDeadline);
         stream_->process(slot, reset);
 
@@ -1153,6 +1172,8 @@ private:
                 if (!frames_.empty()) {
                     frame = frames_.front();
                     frames_.pop_front();
+                    frame.discontinuity = queueDiscontinuity_;
+                    queueDiscontinuity_ = false;
                 }
             }
 
@@ -1274,6 +1295,7 @@ private:
     uint32_t pendingSurfaceHeight_ = 0;
     bool surfaceDirty_ = false;
     bool stopping_ = false;
+    bool queueDiscontinuity_ = false;
 
     uint32_t nextSlot_ = 0;
     bool hasPreviousFrame_ = false;
