@@ -6,6 +6,23 @@ import static org.junit.Assert.*;
 public class FrameLoadTest {
     private final FrameLoad load = new FrameLoad();
 
+    @Test public void distinguishOverloadFromRefreshAndClearOnRecovery() {
+        assertEquals(2, load.select(2, 60, 60));
+        load.observe(2, 20, 0, 100);
+        assertEquals(1, load.select(2, 60, 60));
+        assertEquals("processing", load.reason());
+        load.tick(15100);
+        assertEquals(2, load.select(2, 60, 60));
+        assertNull(load.reason());
+        load.observe(2, 8, 19, 16000);
+        assertEquals(1, load.select(2, 60, 60));
+        assertEquals("queue", load.reason());
+        assertEquals(1, load.select(0, 60, 60));
+        assertEquals("refresh", load.reason());
+        assertEquals(2, load.select(2, 30, 60));
+        assertNull(load.reason());
+    }
+
     @Test public void transientTouchModeDoesNotRebuildTheContext() {
         assertEquals(120f, load.refresh(120f), 0);
         for (int i = 0; i < 5; i++) assertEquals(120f, load.refresh(60f), 0);

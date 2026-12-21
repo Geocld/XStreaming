@@ -56,3 +56,29 @@ test('panel shows WebRTC FPS and the Vulkan failure, then clears it on recovery'
     act(() => panel.unmount());
   }
 });
+
+test('explains load and refresh limits and removes the hint on recovery', async () => {
+  let panel!: renderer.ReactTestRenderer;
+  const render = (limitReason?: string) => (
+    <PerfPanel
+      performance={{framegen: {limitReason, multiplier: limitReason ? 1 : 2}}}
+    />
+  );
+  await act(async () => {
+    panel = renderer.create(render('processing'));
+  });
+  try {
+    const text = () => JSON.stringify(panel.toJSON());
+    expect(text()).toContain('LsfgSlow');
+    expect(text()).toContain('LsfgTryLower');
+    act(() => panel.update(render('queue')));
+    expect(text()).toContain('LsfgQueue');
+    act(() => panel.update(render('refresh')));
+    expect(text()).toContain('LsfgRefresh');
+    expect(text()).not.toContain('LsfgTryLower');
+    act(() => panel.update(render()));
+    expect(text()).not.toContain('LsfgRefresh');
+  } finally {
+    act(() => panel.unmount());
+  }
+});

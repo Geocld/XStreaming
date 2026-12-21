@@ -535,7 +535,9 @@ public class RTCFrameGenVideoView extends ViewGroup {
 
     private int selectedMultiplier() {
         int fps = requestedFps == 0 ? videoFps : requestedFps;
-        return frameLoad.select(requestedMultiplier, fps, stableRefreshRate);
+        int selected = frameLoad.select(requestedMultiplier, fps, stableRefreshRate);
+        FrameGenStatsModule.reportLimit(frameLoad.reason());
+        return selected;
     }
 
     private void applyMultiplier(int multiplier) {
@@ -1126,7 +1128,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 && loadWindow[5] > 0 && loadWindow[4] != lastWindow) {
             lastWindow = loadWindow[4];
             double workMs = lastWindow / (1e6 * loadWindow[5]);
-            frameLoad.observe(currentMultiplier, workMs, NativeBridge.getAverageQueueMs(), tickMs);
+            double queueMs = NativeBridge.getAverageQueueMs();
+            frameLoad.observe(currentMultiplier, workMs, queueMs, tickMs);
+            if (!activeLegacy && currentMultiplier == 2 && workMs > 0) {
+                FrameGenStatsModule.recordV4Timing(frameLoad.overBudget(workMs, queueMs));
+            }
         }
         int next = selectedMultiplier();
         // Raising the factor only needs a second tick if it would rebuild Vulkan.

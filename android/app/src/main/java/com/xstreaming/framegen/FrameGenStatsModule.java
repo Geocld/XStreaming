@@ -13,6 +13,27 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     // Like the native counters, this describes the single active LSFG session.
     private static volatile int autoFps = -1;
     private static volatile int multiplier;
+    private static volatile String limitReason;
+    // A hint for the picker only. Never change a user's settings after a timing sample.
+    private static volatile Boolean lastV4Overload;
+
+    public static void reportLimit(String reason) {
+        limitReason = reason;
+    }
+
+    public static void recordV4Timing(boolean overloaded) {
+        lastV4Overload = overloaded;
+    }
+
+    @ReactMethod
+    public void getPresetHints(Promise promise) {
+        WritableMap hints = Arguments.createMap();
+        hints.putBoolean("vulkan12", getReactApplicationContext().getPackageManager()
+                .hasSystemFeature("android.hardware.vulkan.version", (1 << 22) | (2 << 12)));
+        Boolean slow = lastV4Overload;
+        if (slow != null) hints.putBoolean("overloaded", slow);
+        promise.resolve(hints);
+    }
     // null = waiting for output, empty = visible, otherwise a fallback reason.
     private static volatile String outputStatus;
 
@@ -21,6 +42,7 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     }
 
     public static void reportMultiplier(int value) {
+        if (value == 0) limitReason = null;
         multiplier = value;
     }
 
@@ -55,6 +77,7 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
         stats.putString("state", "active");
         stats.putString("kernel", LsfgRuntime.activeKernel);
         stats.putInt("multiplier", multiplier);
+        stats.putString("limitReason", limitReason);
         int fps = autoFps;
         stats.putBoolean("auto", fps >= 0);
         stats.putInt("detectedFps", Math.max(0, fps));

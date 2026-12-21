@@ -6,8 +6,18 @@ public final class FrameLoad {
     private int slowWindows;
     private int healthyWindows;
     private int input;
+    private String overload;
+    private String reason;
     private float stableHz;
     private int candidateHz, ticks;
+
+    public String reason() {
+        return reason;
+    }
+
+    public boolean overBudget(double workMs, double queueMs) {
+        return input > 0 && (workMs > 1000.0 / input || queueMs > (1000.0 / input) * 0.55);
+    }
 
     // Some panels briefly change mode during touch gestures. Rebuilding a
     // 3x context on every such change interrupts the stream. The overload
@@ -30,6 +40,7 @@ public final class FrameLoad {
 
     public void reset() {
         limit = 4;
+        overload = reason = null;
         slowWindows = healthyWindows = 0;
         cooldownMs = 15_000;
     }
@@ -39,16 +50,19 @@ public final class FrameLoad {
             reset();
             input = fps;
         }
-        return Math.min(limit, FrameMultiplier.select(requested, fps, hz));
+        int target = FrameMultiplier.select(requested, fps, hz);
+        reason = limit < target ? overload : target == 1 && requested == 0 ? "refresh" : null;
+        return Math.min(limit, target);
     }
 
     public void observe(int current, double workMs, double queueMs, long nowMs) {
         if (current <= 1 || input <= 0 || workMs <= 0) return;
         double budget = 1000.0 / input;
-        boolean slow = workMs > budget || queueMs > budget * 0.55;
+        boolean slow = overBudget(workMs, queueMs);
         slowWindows = slow ? slowWindows + 1 : 0;
         if (slowWindows >= 2 || workMs > budget * 1.10 || queueMs > budget) {
             // A 4x allocation can run its midpoint alone. 3x needs a rebuild.
+            overload = workMs > budget ? "processing" : "queue";
             limit = current > 2 ? 2 : 1;
             retryMs = nowMs + cooldownMs;
             cooldownMs = Math.min(120_000, cooldownMs * 2);

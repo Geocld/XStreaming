@@ -9,7 +9,21 @@ Use native streaming on Android 10 or later. In Display, import the original fil
 | 3.1 | lsfg-vk.dll | 24979361 | d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804 |
 | 4.0 | Lossless.dll | 27515791 | 91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540 |
 
-Select the model under Display or in the stream menu. The default model is 4.0. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
+Select the model under **Advanced LSFG settings** in Display or the stream menu. The default model is 4.0. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
+
+## Quick setup
+
+Import the matching DLL under **Display**, choose **LSFG preset**, save and enable **Smart frame generation**. The presets select LSFG, automatic input detection, fixed 2×, automatic preprocessing and FP16 where supported. They preserve the enable switch, resolution and FSR settings.
+
+| Preset | Model | Optical flow | Edge protection |
+| --- | --- | --- | --- |
+| Compatibility | 3.1 | 75% | Lite |
+| Balanced | 4.0 | 85% | Off |
+| Quality | 4.0 | 100% | On |
+
+With one DLL installed the recommendation follows that file. Otherwise it uses the last measured 4.0 2× processing and queue times in this app process, or the reported Vulkan version before a sample is available. It favors Compatibility for overload or Vulkan below 1.2 and Balanced otherwise. This is a starting point, not a compatibility test. No preset is applied automatically.
+
+For a known 30 FPS game, you can set input to 30 FPS after choosing the preset. A manual override shows as Custom. If the performance panel reports slow processing or queue delays, the app temporarily reduced the multiplier and will retry. At 60 FPS the input budget is 16.7 ms, versus 33.3 ms at 30 FPS. A refresh-rate message means Auto selected 1× because the screen cannot show twice the input rate. Initialization failures are reported separately.
 
 ## Device selection
 
@@ -33,7 +47,7 @@ At 720p and 75% flow on OnePlus 8 (Adreno 650, Vulkan 1.1.128), the median time 
 
 ## In-stream controls and timing
 
-Open **Smart frame generation** in the stream menu to select the model, input cadence, multiplier, quality, precision, edge protection and preprocessing. The top-level entry shows the selected model and multiplier. Use Back to return to the main controls. Disconnect stays below the scrolling list on both pages. For WFG input controls and test procedures see [the comparison guide](frameflow-android.md).
+Open **Smart frame generation** in the stream menu to select a preset, input cadence or multiplier. Open **Advanced LSFG settings** for model, quality, precision, edge protection and preprocessing. The top-level entry shows the selected model and multiplier. Use Back to return to the main controls. Disconnect stays below the scrolling list on all three pages. For WFG input controls and test procedures see [the comparison guide](frameflow-android.md).
 
 The Android 4.0 adapter compiles independent kernels in parallel and stores the Vulkan driver's pipeline cache in private Android code cache storage. A change of precision, driver or app version, or eviction of the cache, can require another cold start. The adapter validates driver, device and cache identity and still verifies the imported model. It submits the input transfer and inference on the same queue before retiring the transfer fence. Input lifetime and the original output deadlines are preserved. The final window path still uses CPU copies.
 

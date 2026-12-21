@@ -130,6 +130,7 @@ function SettingsGroupScreen({navigation, route}) {
     ]);
   }, [authentication._tokenStore, t]);
 
+  const [advanced, setAdvanced] = React.useState(false);
   const entries = React.useMemo<GroupEntry[]>(() => {
     const fromMetadata = (items: any[]) =>
       items.map(item => ({
@@ -144,13 +145,22 @@ function SettingsGroupScreen({navigation, route}) {
         return fromMetadata(bases);
       case 'xcloud':
         return fromMetadata(xcloud);
-      case 'display':
+      case 'display': {
+        const extra = ['framegen_model', 'framegen_guard', 'framegen_precision',
+          'framegen_pyramid', 'framegen_quality'];
+        const visible = display.filter(item =>
+          (!Platform.isTV || item.name !== 'picture_in_picture') &&
+          (advanced || !extra.includes(item.name)),
+        );
+        const rows: GroupEntry[] = fromMetadata(visible);
+        rows.splice(rows.findIndex(row => row.id === 'framegen_multiplier') + 1, 0, {
+          id: 'lsfg_advanced',
+          title: t('LsfgAdvanced') + (advanced ? '  −' : '  +'),
+          description: t('LsfgAdvancedHelp'),
+          onPress: () => setAdvanced(prev => !prev),
+        });
         return [
-          ...fromMetadata(
-            display.filter(
-              item => !Platform.isTV || item.name !== 'picture_in_picture',
-            ),
-          ),
+          ...rows,
           {
             id: 'display_custom',
             title: t('Display'),
@@ -172,6 +182,7 @@ function SettingsGroupScreen({navigation, route}) {
             },
           },
         ];
+      }
       case 'gamepad':
         return [
           ...fromMetadata(gamepad),
@@ -311,6 +322,7 @@ function SettingsGroupScreen({navigation, route}) {
         return [];
     }
   }, [
+    advanced,
     clearCache,
     currentLanguage,
     groupId,

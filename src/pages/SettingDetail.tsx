@@ -22,6 +22,8 @@ import RNRestart from 'react-native-restart';
 import Slider from '@react-native-community/slider';
 import {useSelector} from 'react-redux';
 import {getSettings, saveSettings} from '../store/settingStore';
+import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {readLsfgHints} from '../common/lsfgHints';
 import {isWfgBackend} from '../common/frameGenBackend';
 import {clearStreamToken} from '../store/streamTokenStore';
 import {clearWebToken} from '../store/webTokenStore';
@@ -126,6 +128,17 @@ function SettingDetailScreen({navigation, route}) {
         }
       });
 
+      if (name === 'lsfg_preset') {
+        currentVal = isWfgBackend(_settings.framegen_backend)
+          ? ''
+          : currentPreset(_settings)?.id ?? '';
+        metas = {...metas, data: presetOptions(t, {})};
+        readLsfgHints().then(hints => {
+          setImportedDll(hints.imported || '');
+          setCurrentMetas((prev: any) => prev?.name === name
+            ? {...prev, data: presetOptions(t, hints)} : prev);
+        });
+      }
       if (name === 'framegen_guard') {
         const legacy = _settings.framegen_model === 1;
         metas = {
@@ -248,6 +261,23 @@ function SettingDetailScreen({navigation, route}) {
       !selectedImported
     ) {
       Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + modelFile);
+      return;
+    }
+
+    if (currentMetas?.name === 'lsfg_preset') {
+      const preset = lsfgPresets.find(p => p.id === value);
+      if (!preset) {
+        navigation.goBack();
+        return;
+      }
+      const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
+      if (!importedDll.split(' · ').includes(file)) {
+        Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + file);
+        return;
+      }
+      saveSettings({...getSettings(), ...preset.values, framegen_backend: 'lsfg'});
+      ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
+      navigation.goBack();
       return;
     }
 
@@ -681,6 +711,7 @@ function SettingDetailScreen({navigation, route}) {
         contentContainerStyle={
           isGamepadActive || Platform.isTV ? {paddingBottom: 64} : undefined
         }>
+        {current === 'lsfg_preset' && renderOptions()}
         <Card style={heroCardStyle}>
           <Card.Content>
             <Text style={heroDescStyle}>{currentMetas?.description || ''}</Text>
@@ -692,7 +723,7 @@ function SettingDetailScreen({navigation, route}) {
 
         <Divider />
 
-        {renderOptions()}
+        {current !== 'lsfg_preset' && renderOptions()}
       </ScrollView>
 
       <View style={styles.buttonWrap}>

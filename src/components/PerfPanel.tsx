@@ -39,6 +39,10 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
   const isWfgFramegen = isWfgBackend(framegen?.backend);
   const requestedFactor = settings.framegen_multiplier;
   const effectiveFactor = framegen?.multiplier;
+  const limitHint = !isWfgFramegen && !framegen?.failureReason &&
+    (framegen?.limitReason === 'processing' ? t('LsfgSlow')
+      : framegen?.limitReason === 'queue' ? t('LsfgQueue')
+      : framegen?.limitReason === 'refresh' ? t('LsfgRefresh') : '');
   const lsfgFactor =
     requestedFactor && requestedFactor !== effectiveFactor
       ? `${requestedFactor}× → ${effectiveFactor}×`
@@ -173,6 +177,13 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
           </View>
         )}
       </View>
+      {!!limitHint && (
+        <Text style={styles.failure}>
+          {limitHint}
+          {framegen.limitReason !== 'refresh' &&
+            (settings.stream_fps === 60 ? t('LsfgTry30') : t('LsfgTryLower'))}
+        </Text>
+      )}
       {!!framegen?.failureReason && (
         <Text selectable style={styles.failure}>
           {t('FrameGenFallback')} · {framegen.failureReason}

@@ -55,6 +55,12 @@ const display = [
     description: t('LosslessDllImportDesc'),
   },
   {
+    name: 'lsfg_preset',
+    type: 'radio',
+    title: t('LsfgPreset'),
+    description: t('LsfgPresetHelp'),
+  },
+  {
     name: 'framegen_multiplier',
     type: 'radio',
     title: t('FrameGenMultiplier'),

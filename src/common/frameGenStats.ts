@@ -15,6 +15,7 @@ type NativeStats = Partial<FrameCounters> & {
   state?: string;
   failureReason?: string;
   multiplier?: number;
+  limitReason?: 'processing' | 'queue' | 'refresh' | null;
   kernel?: string;
   backend?: string;
   auto?: boolean;

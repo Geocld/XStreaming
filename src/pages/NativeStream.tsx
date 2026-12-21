@@ -1,3 +1,5 @@
+import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {readLsfgHints} from '../common/lsfgHints';
 import React from 'react';
 import {
   View,
@@ -3639,6 +3641,7 @@ export function NativeStreamScreenBase({
       category?: string;
     }> = [];
     const frameItems: typeof items = [];
+    const advancedItems: typeof items = [];
     if (connectState === CONNECTED) {
       ensureSessionStartTime();
       if (
@@ -3753,12 +3756,22 @@ export function NativeStreamScreenBase({
           title: `${t('FrameGenMultiplier')}: ${multiplier}`,
           active: !!factor,
         });
+        frameItems.unshift({
+          id: 'lsfgPreset',
+          category: 'tool',
+          title: t('LsfgPreset') + ' · ' + t(currentPreset(settings)?.label ?? 'LsfgCustom'),
+        });
         frameItems.push({
+          id: 'lsfgAdvanced',
+          category: 'tool',
+          title: t('LsfgAdvanced'),
+        });
+        advancedItems.push({
           id: 'toggleLsfgModel',
           category: 'tool',
           title: t('LsfgModel') + ' · ' + model,
         });
-        frameItems.push({
+        advancedItems.push({
           id: 'toggleLsfgGuard',
           title: t('LsfgEdge') + ' · ' + t(
             !settings.framegen_guard ? 'LsfgOff'
@@ -3767,19 +3780,19 @@ export function NativeStreamScreenBase({
           ),
           active: !!settings.framegen_guard,
         });
-        frameItems.push({
+        advancedItems.push({
           id: 'togglePrecision',
           title: 'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
           active: settings.framegen_precision === 1,
         });
-        frameItems.push({
+        advancedItems.push({
           id: 'togglePyramid',
           title: `${t('PyramidMode')}: ${t(
             ['Auto', 'PyramidOriginal', 'PyramidTiled'][settings.framegen_pyramid ?? 0],
           )}`,
           active: !!settings.framegen_pyramid,
         });
-        frameItems.push({
+        advancedItems.push({
           id: 'toggleFrameQuality',
           category: 'tool',
           title: `${t('FrameGenQualityTitle')}: ${t(
@@ -3857,13 +3870,14 @@ export function NativeStreamScreenBase({
         .replace('888', '%d')
         .replace('999', '%d'),
     };
-    // Keep controller input captured while navigating between the two pages.
+    // Keep controller input captured across the options and LSFG pages.
     let focusId = initialFocus;
     let inFramePage = !!focusId && frameItems.length > 0;
+    let inAdvanced = advancedItems.some(item => item.id === focusId);
     let result;
     for (;;) {
       result = await showNativeOptionsDialog(
-        inFramePage ? [...frameItems, disconnect] : items,
+        inFramePage ? [...(inAdvanced ? advancedItems : frameItems), disconnect] : items,
         {
           ...dialogOptions,
           showAudioGainControl: !inFramePage && connectState === CONNECTED,
@@ -3873,7 +3887,13 @@ export function NativeStreamScreenBase({
       );
       if (result?.action === 'select' && result.id === 'framegenOptions') {
         inFramePage = true;
-        focusId = 'toggleStreamInputFps';
+        focusId = 'lsfgPreset';
+      } else if (result?.action === 'select' && result.id === 'lsfgAdvanced') {
+        inAdvanced = true;
+        focusId = 'toggleLsfgModel';
+      } else if (inAdvanced && result?.action === 'back') {
+        inAdvanced = false;
+        focusId = 'lsfgAdvanced';
       } else if (inFramePage && result?.action === 'back') {
         inFramePage = false;
         focusId = 'framegenOptions';
@@ -3894,6 +3914,31 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'lsfgPreset': {
+        const hints = await readLsfgHints();
+        const selected = currentPreset(settings)?.id;
+        const choice = await NativeInputDialog?.showPickerPopup?.({
+          title: t('LsfgPreset') + ' · ' + t('Auto') + ' · 2×',
+          items: presetOptions(t, hints).map(({value, text}) => ({
+            id: value,
+            title: text,
+            active: selected === value,
+          })),
+        }).catch(() => null);
+        const preset = lsfgPresets.find(p => p.id === choice?.id);
+        if (choice?.action === 'select' && preset) {
+          const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
+          if (!hints.imported?.split(' · ').includes(file)) {
+            ToastAndroid.show(t('LosslessDllNotImported') + ' ' + file, ToastAndroid.LONG);
+          } else {
+            const next = {...getSettings(), ...preset.values};
+            saveSettings(next);
+            setSettings(next);
+          }
+        }
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
       case 'toggleLsfgModel':
       case 'toggleLsfgGuard': {
         const current = getSettings();
