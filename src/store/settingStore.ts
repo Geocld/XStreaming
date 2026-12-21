@@ -1,6 +1,7 @@
 import { DEFAULT_FRAME_GEN_QUALITY } from '../common/frameGenQuality';
 import {
   DEFAULT_FRAME_GEN_BACKEND,
+  DEFAULT_FRAME_GEN_MULTIPLIER,
   FrameGenBackend,
   normalizeFrameGenBackend,
 } from '../common/frameGenBackend';
@@ -110,6 +111,10 @@ export type Settings = {
   framegen_backend: FrameGenBackend;
   framegen_multiplier: number;
   framegen_quality: number;
+  framegen_pyramid: number;
+  framegen_precision: number;
+  framegen_model: number;
+  framegen_guard: number;
   stream_fps: number;
   coop: boolean;
   use_msal_login: boolean;
@@ -206,8 +211,12 @@ const defaultSettings: Settings = {
   fsr: false,
   smart_frame_generation: false,
   framegen_backend: DEFAULT_FRAME_GEN_BACKEND,
-  framegen_multiplier: 0,
+  framegen_multiplier: DEFAULT_FRAME_GEN_MULTIPLIER,
   framegen_quality: DEFAULT_FRAME_GEN_QUALITY,
+  framegen_pyramid: 0,
+  framegen_precision: 1,
+  framegen_model: 0,
+  framegen_guard: 0,
   stream_fps: 0,
   coop: false,
   use_msal_login: false,

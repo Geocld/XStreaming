@@ -13,6 +13,7 @@
 #include "android_vk_probe.hpp"
 
 #include <volk.h>
+#include "android_vk_compat.hpp"
 
 #include <android/log.h>
 
@@ -178,137 +179,85 @@ int probe_shaders_on_device(const std::string &cacheDir) {
     return rejected == 0 ? kOk : kProbeDriverRejected;
 }
 
-bool device_supports_float16() {
-    // Minimal headless instance just to query a physical-device feature. We
-    // intentionally do NOT request the FP16 device extension during creation
-    // because we want a yes/no answer for the UI, not a working device. A
-    // separate VkInstance is fine — the cost is one volkInitialize and one
-    // vkEnumeratePhysicalDevices, both well under a frame.
-    if (volkInitialize() != VK_SUCCESS) {
-        return false;
-    }
+namespace {
+
+// Query only feature structures legal for the selected API. Advertising a
+// KHR extension is insufficient when its feature bit is false.
+template<class Feature>
+bool probePromoted12(bool direct, const char *extension, VkStructureType type,
+                     VkBool32 Feature::*member) {
+    if (volkInitialize() != VK_SUCCESS) return false;
+    const auto instanceApi = vk_compat::instanceApi(volkGetInstanceVersion(), direct);
+    if (instanceApi < VK_API_VERSION_1_1) return false;
     const VkApplicationInfo appInfo{
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = "lsfg-android",
-        .applicationVersion = VK_MAKE_VERSION(0, 1, 0),
-        .pEngineName = "lsfg-vk",
-        .engineVersion = VK_MAKE_VERSION(1, 0, 0),
-        .apiVersion = VK_API_VERSION_1_1,
+        .apiVersion = instanceApi,
     };
-    const VkInstanceCreateInfo instInfo{
+    const VkInstanceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .pApplicationInfo = &appInfo,
     };
     VkInstance instance = VK_NULL_HANDLE;
-    if (vkCreateInstance(&instInfo, nullptr, &instance) != VK_SUCCESS) {
-        return false;
-    }
+    if (vkCreateInstance(&info, nullptr, &instance) != VK_SUCCESS) return false;
     volkLoadInstance(instance);
 
-    uint32_t count = 0;
-    vkEnumeratePhysicalDevices(instance, &count, nullptr);
-    if (count == 0) {
-        vkDestroyInstance(instance, nullptr);
-        return false;
-    }
-    std::vector<VkPhysicalDevice> phys(count);
-    vkEnumeratePhysicalDevices(instance, &count, phys.data());
-
     bool ok = false;
-    VkPhysicalDeviceShaderFloat16Int8Features fp16{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
-    };
-    VkPhysicalDeviceFeatures2 feats2{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &fp16,
-    };
-    // Walk every physical device — the FP16 toggle should be available if ANY
-    // of the device's GPUs supports it (the framegen session picks the first
-    // compute-capable one in the same order in create_instance_and_device).
-    for (auto pd : phys) {
-        fp16.shaderFloat16 = VK_FALSE;
-        fp16.shaderInt8 = VK_FALSE;
-        vkGetPhysicalDeviceFeatures2(pd, &feats2);
-        if (fp16.shaderFloat16 == VK_TRUE) {
-            ok = true;
-            break;
+    uint32_t count = 0;
+    if (vkGetPhysicalDeviceFeatures2 &&
+        vkEnumeratePhysicalDevices(instance, &count, nullptr) == VK_SUCCESS && count) {
+        std::vector<VkPhysicalDevice> devices(count);
+        if (vkEnumeratePhysicalDevices(instance, &count, devices.data()) != VK_SUCCESS)
+            devices.clear();
+        for (auto device : devices) {
+            VkPhysicalDeviceProperties props{};
+            vkGetPhysicalDeviceProperties(device, &props);
+            const auto api = std::min(instanceApi, props.apiVersion);
+            if (api < VK_API_VERSION_1_1) continue;
+
+            bool advertised = false;
+            if (direct || api < VK_API_VERSION_1_2) {
+                uint32_t num = 0;
+                if (vkEnumerateDeviceExtensionProperties(device, nullptr, &num, nullptr) != VK_SUCCESS)
+                    continue;
+                std::vector<VkExtensionProperties> extensions(num);
+                if (vkEnumerateDeviceExtensionProperties(device, nullptr, &num, extensions.data()) != VK_SUCCESS)
+                    continue;
+                // Match the session's first AHB-capable device. Do not
+                // promise FP16 based on a different GPU in the system.
+                if (direct && vk_compat::missingExtension(extensions, vk_compat::directExtensions))
+                    continue;
+                advertised = vk_compat::hasExtension(extensions, extension);
+            }
+            if (vk_compat::promoted12(api, advertised) != vk_compat::FeaturePath::unavailable) {
+                Feature feature{};
+                feature.sType = type;
+                VkPhysicalDeviceFeatures2 query{
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+                    .pNext = &feature,
+                };
+                vkGetPhysicalDeviceFeatures2(device, &query);
+                ok = feature.*member == VK_TRUE;
+            }
+            if (direct || ok) break;
         }
     }
     vkDestroyInstance(instance, nullptr);
     return ok;
 }
 
+} // namespace
+
+bool device_supports_float16(bool vulkanDll) {
+    return probePromoted12(vulkanDll, VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME,
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES,
+        &VkPhysicalDeviceShaderFloat16Int8Features::shaderFloat16);
+}
+
 bool device_supports_vulkan_memory_model() {
-    // VulkanMemoryModel is core-promoted in 1.2 (queryable via
-    // VkPhysicalDeviceVulkan12Features); on 1.1 it's gated by
-    // VK_KHR_vulkan_memory_model. We accept either signal — both gate the same
-    // OpCapability VulkanMemoryModel that the bundled DXBC translator emits.
-    if (volkInitialize() != VK_SUCCESS) {
-        return false;
-    }
-    const VkApplicationInfo appInfo{
-        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-        .pApplicationName = "lsfg-android",
-        .applicationVersion = VK_MAKE_VERSION(0, 1, 0),
-        .pEngineName = "lsfg-vk",
-        .engineVersion = VK_MAKE_VERSION(1, 0, 0),
-        .apiVersion = VK_API_VERSION_1_2,
-    };
-    const VkInstanceCreateInfo instInfo{
-        .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-        .pApplicationInfo = &appInfo,
-    };
-    VkInstance instance = VK_NULL_HANDLE;
-    if (vkCreateInstance(&instInfo, nullptr, &instance) != VK_SUCCESS) {
-        return false;
-    }
-    volkLoadInstance(instance);
-
-    uint32_t count = 0;
-    vkEnumeratePhysicalDevices(instance, &count, nullptr);
-    if (count == 0) {
-        vkDestroyInstance(instance, nullptr);
-        return false;
-    }
-    std::vector<VkPhysicalDevice> phys(count);
-    vkEnumeratePhysicalDevices(instance, &count, phys.data());
-
-    bool ok = false;
-    for (auto pd : phys) {
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(pd, &props);
-        const bool api12 = props.apiVersion >= VK_API_VERSION_1_2;
-        if (api12) {
-            VkPhysicalDeviceVulkan12Features vk12{
-                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-            };
-            VkPhysicalDeviceFeatures2 feats2{
-                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-                .pNext = &vk12,
-            };
-            vkGetPhysicalDeviceFeatures2(pd, &feats2);
-            if (vk12.vulkanMemoryModel == VK_TRUE) {
-                ok = true;
-                break;
-            }
-        } else {
-            // Pre-1.2: VK_KHR_vulkan_memory_model presence is the gating signal.
-            uint32_t extCount = 0;
-            vkEnumerateDeviceExtensionProperties(pd, nullptr, &extCount, nullptr);
-            std::vector<VkExtensionProperties> exts(extCount);
-            vkEnumerateDeviceExtensionProperties(pd, nullptr, &extCount, exts.data());
-            for (const auto &e : exts) {
-                if (std::strcmp(e.extensionName,
-                                VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME) == 0) {
-                    ok = true;
-                    break;
-                }
-            }
-            if (ok) break;
-        }
-    }
-    vkDestroyInstance(instance, nullptr);
-    return ok;
+    return probePromoted12(false, VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME,
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES_KHR,
+        &VkPhysicalDeviceVulkanMemoryModelFeaturesKHR::vulkanMemoryModel);
 }
 
 } // namespace lsfg_android

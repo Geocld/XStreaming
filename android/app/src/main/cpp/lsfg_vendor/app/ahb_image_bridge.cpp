@@ -1,5 +1,4 @@
 #include "ahb_image_bridge.hpp"
-#include "android_shader_loader.hpp"  // for kOk
 
 #include <volk.h>
 
@@ -10,9 +9,13 @@
 #include <unistd.h>
 
 #include "crash_reporter.hpp"
+#include "init_error.hpp"
 
 #define LOG_TAG "lsfg-vk-ahb"
-#define LOGE(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_ERROR, __VA_ARGS__)
+#define LOGE(...) do { \
+    ::lsfg_android::initFailed(__VA_ARGS__); \
+    ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_ERROR, __VA_ARGS__); \
+} while (false)
 #define LOGW(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_WARN,  __VA_ARGS__)
 #define LOGI(...) ::lsfg_android::ring_logf(LOG_TAG, ANDROID_LOG_INFO,  __VA_ARGS__)
 

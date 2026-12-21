@@ -1,3 +1,4 @@
+// LSFG4 modification: SPIR-V 1.4 / 1.5 targets for Vulkan 1.1 + KHR and Vulkan 1.2.
 #include "dxbc_compiler.h"
 
 namespace dxvk {
@@ -15,7 +16,7 @@ namespace dxvk {
     const DxbcAnalysisInfo&   analysis)
   : m_moduleInfo (moduleInfo),
     m_programInfo(programInfo),
-    m_module     (spvVersion(1, 6)),
+    m_module     (spvVersion(1, moduleInfo.spirvMinor)),
     m_isgn       (isgn),
     m_osgn       (osgn),
     m_psgn       (psgn),
@@ -29,6 +30,9 @@ namespace dxvk {
       spv::SourceLanguageUnknown, 0,
       m_module.addDebugString(fileName.c_str()),
       nullptr);
+
+    if (moduleInfo.spirvMinor < 5)
+      m_module.enableExtension("SPV_KHR_vulkan_memory_model");
 
     // Set the memory model. This is the same for all shaders.
     m_module.enableCapability(
@@ -57,6 +61,21 @@ namespace dxvk {
     m_lastOp = m_currOp;
     m_currOp = ins.op;
 
+    // Keep the experiment local to straight-line code. Forget every overwritten register.
+    if (m_moduleInfo.mixedWeightDots) {
+      if (ins.opClass == DxbcInstClass::ControlFlow)
+        m_literalTemps.clear();
+      for (uint32_t k = 0; k < ins.dstCount; k++) {
+        if (ins.dst[k].type != DxbcOperandType::Temp)
+          continue;
+        const auto index = ins.dst[k].idx[0].offset;
+        m_literalTemps.erase(index);
+        if (ins.op == DxbcOpcode::Mov && ins.dst[k].mask.popCount() == 4 &&
+            ins.src[0].type == DxbcOperandType::Imm32 &&
+            ins.src[0].componentCount == DxbcComponentCount::Component4)
+          m_literalTemps.insert(index);
+      }
+    }
     switch (ins.opClass) {
       case DxbcInstClass::Declaration:
         return this->emitDcl(ins);
@@ -2071,11 +2090,14 @@ namespace dxvk {
       ins.op >= DxbcOpcode::Dp3,
       ins.op >= DxbcOpcode::Dp4);
     
+    // Experiment: change only four-term products with a literal coefficient
+    // vector. Texture access, coordinates, bias, accumulation and output stay FP32.
+    const bool weighted = m_moduleInfo.mixedWeightDots && ins.op == DxbcOpcode::Dp4 &&
+        ins.src[1].type == DxbcOperandType::Temp && m_literalTemps.count(ins.src[1].idx[0].offset);
     const std::array<DxbcRegisterValue, 2> src = {
       emitRegisterLoad(ins.src[0], srcMask),
       emitRegisterLoad(ins.src[1], srcMask),
     };
-    
     DxbcRegisterValue dst;
     dst.type.ctype  = ins.dst[0].dataType;
     dst.type.ccount = 1;
@@ -2084,6 +2106,17 @@ namespace dxvk {
     uint32_t componentType = getVectorTypeId(dst.type);
     uint32_t componentCount = srcMask.popCount();
 
+    if (weighted && componentCount == 4) {
+      m_module.enableCapability(spv::CapabilityFloat16);
+      const auto half = m_module.defFloatType(16);
+      const auto vec = m_module.defVectorType(half, 4);
+      const auto dot = m_module.opDot(half, m_module.opFConvert(vec, src[0].id),
+                                          m_module.opFConvert(vec, src[1].id));
+      dst.id = m_module.opFConvert(componentType, dot);
+      dst = emitDstOperandModifiers(dst, ins.modifiers);
+      emitRegisterStore(ins.dst[0], dst);
+      return;
+    }
     for (uint32_t i = 0; i < componentCount; i++) {
       if (dst.id) {
         dst.id = m_module.opFFma(componentType,

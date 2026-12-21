@@ -1,0 +1,90 @@
+#version 450
+// Compare the two trajectories at the actual interpolation phase. Keep
+// samples read-only except for the current invocation's output pixel.
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0) uniform Params { float t; uint seq, hdr, reserved; float inverseScale; };
+layout(binding=1) uniform sampler edge;
+layout(binding=2) uniform texture2DArray pair;
+layout(binding=3) uniform texture2D wide;
+layout(binding=4) uniform texture2D fine;
+layout(binding=5) uniform texture2D scores;
+layout(binding=7,rgba8) uniform readonly image2D reversed;
+layout(binding=8) uniform texture2D revWide;
+layout(binding=9) uniform texture2D revFine;
+layout(binding=10) uniform texture2D revScores;
+layout(binding=11,rgba8) uniform image2D target;
+layout(binding=12,std430) readonly buffer Selection { ivec4 region; };
+
+float confidence(vec4 logits) {
+    return smoothstep(-1.5,1.5,max(logits.x,logits.y)-max(logits.z,logits.w));
+}
+
+float peak(vec3 d) { return max(d.r,max(d.g,d.b)); }
+
+float error(vec2 uv, vec4 flow, vec3 estimate) {
+    vec4 offset = flow * 2. * inverseScale * vec4(t,t,1.-t,1.-t) / vec2(imageSize(target)).xyxy;
+    int i = int(seq&1u);
+    vec3 a = textureLod(sampler2DArray(pair,edge),vec3(uv+offset.xy,1-i),0.).rgb;
+    vec3 b = textureLod(sampler2DArray(pair,edge),vec3(uv+offset.zw,i),0.).rgb;
+    // At an occlusion it may be possible to explain the result from
+    // one endpoint only. Reward that along with two-sided agreement.
+    return .55*min(peak(abs(estimate-a)),peak(abs(estimate-b))) + .45*peak(abs(a-b));
+}
+
+vec3 reverseAt(ivec2 q) {
+    return imageLoad(reversed,clamp(q,ivec2(0),imageSize(reversed)-1)).rgb;
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy), extent = imageSize(reversed);
+    ivec2 border = imageSize(target)-region.xy-extent;
+    ivec2 margin = min(q+ivec2(equal(region.xy,ivec2(0)))*extent,extent-1-q+ivec2(equal(border,ivec2(0)))*extent);
+    if (region.z==0 || any(lessThan(margin,ivec2(6))) || any(greaterThanEqual(q,extent))) return;
+    ivec2 p = q + region.xy;
+    vec2 uv = (vec2(p)+.5)/vec2(imageSize(target));
+    vec2 ru = (vec2(q)+.5)/vec2(extent);
+    vec4 a = textureLod(sampler2D(wide,edge),uv,0.);
+    vec4 b = textureLod(sampler2D(fine,edge),uv,0.);
+    float gap = length((a.zw-a.xy)-(b.zw-b.xy))*inverseScale;
+    float c = confidence(textureLod(sampler2D(scores,edge),uv,0.));
+    vec4 f = mix(b,a,c);
+    vec4 ar = textureLod(sampler2D(revWide,edge),ru,0.).zwxy;
+    vec4 br = textureLod(sampler2D(revFine,edge),ru,0.).zwxy;
+    float cr = confidence(textureLod(sampler2D(revScores,edge),ru,0.));
+    vec4 r = mix(br,ar,cr);
+    float disagreement = length((r.zw-r.xy)-(f.zw-f.xy))*inverseScale;
+    float conflict = max(smoothstep(2.,15.,gap),smoothstep(.6,4.,disagreement));
+    if (conflict==0.) return;
+    vec2 feather = smoothstep(vec2(.03),vec2(.15),vec2(margin)/vec2(extent));
+    vec4 base = imageLoad(target,p);
+    vec3 alternate = reverseAt(q);
+    float diff = peak(abs(base.rgb-alternate));
+    if (diff<.004) return;
+    // There may be motion disagreement even on a continuous, fast-moving
+    // background. Only change the primary prediction when the reverse
+    // prediction explains the observed endpoints better in this patch.
+    float ef = error(uv,f,base.rgb);
+    float er = error(uv,r,alternate);
+    float gain = ef-er;
+    if (gain<=.008) return;
+    float evidence = smoothstep(.008,.060,gain) * (1.-smoothstep(.07,.20,er));
+    if (evidence<=0.) return;
+    float direction = clamp(gain*1.1,0.,.17);
+    // A patch near a crop border may need a reference pixel outside it.
+    // Trust the full-frame estimate when that happens.
+    vec2 left = vec2(q) + r.xy * 2. * t * inverseScale;
+    vec2 right = vec2(q) + r.zw * 2. * (1.-t) * inverseScale;
+    vec2 avail = min(min(left,right),vec2(extent)-max(left,right));
+    conflict *= smoothstep(-4.,18.,min(avail.x,avail.y));
+    float w = evidence * conflict * feather.x * feather.y * (.5+direction);
+    // A conflicting bright background must not overwrite a dark object
+    // when the reverse view has no better endpoint support.
+    w *= 1.-.85*smoothstep(.12,.37,diff)*(1.-smoothstep(.0,.16,direction));
+    // Recover only detail supported by the two predictions. Reading the
+    // neighbours of target here would be a race, so use the frozen crop.
+    ivec2 dx = ivec2(2,0), dy = ivec2(0,2);
+    vec3 blur = .25*(reverseAt(q+dx)+reverseAt(q-dx)+reverseAt(q+dy)+reverseAt(q-dy));
+    vec3 detail = clamp((alternate-blur)*.8,vec3(-.08),vec3(.08));
+    vec3 outRGB = mix(base.rgb,alternate+detail,w);
+    imageStore(target,p,vec4(clamp(outRGB,min(base.rgb,alternate),max(base.rgb,alternate)),base.a));
+}

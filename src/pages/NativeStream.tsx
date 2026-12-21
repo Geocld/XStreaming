@@ -1,3 +1,5 @@
+import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {readLsfgHints} from '../common/lsfgHints';
 import React from 'react';
 import {
   View,
@@ -49,6 +51,7 @@ import {
   frameGenQualityKeys,
 } from '../common/frameGenQuality';
 import PerfPanel from '../components/PerfPanel';
+import {sampleFrameGeneration, FrameSample} from '../common/frameGenStats';
 import RecordingIndicator from '../components/RecordingIndicator';
 import gameRecorder from '../utils/gameRecorder';
 import screenshot from '../utils/screenshot';
@@ -56,6 +59,7 @@ import RTCFsrView from '../components/RTCFsrView';
 import RTCFrameGenView from '../components/RTCFrameGenView';
 import RTCWfgView from '../components/RTCWfgView';
 import {
+  DEFAULT_FRAME_GEN_MULTIPLIER,
   isWfgBackend,
   normalizeFrameGenBackend,
 } from '../common/frameGenBackend';
@@ -351,7 +355,7 @@ export function NativeStreamScreenBase({
   const handleExitRef = React.useRef<(off?: boolean) => void | Promise<void>>(
     () => { },
   );
-  const openOptionsModalRef = React.useRef<() => void>(() => {});
+  const openOptionsModalRef = React.useRef<(focusId?: string) => void>(() => {});
 
   // webrtc
   const [webrtcClient, setWebrtcClient] = React.useState<any>(undefined);
@@ -360,7 +364,20 @@ export function NativeStreamScreenBase({
   const audioGainRef = React.useRef(1);
   const keepaliveInterval = React.useRef<any>(null);
   const performanceInterval = React.useRef<any>(null);
-  const frameGenStatsSampleRef = React.useRef<any>(null);
+  const frameGenStatsSampleRef = React.useRef<FrameSample | null>(null);
+
+  React.useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      'XStreamingLsfgUnavailable',
+      (reason: string) => {
+        ToastAndroid.show(
+          `${t('FrameGenFallback')}\n${reason}`,
+          ToastAndroid.LONG,
+        );
+      },
+    );
+    return () => subscription.remove();
+  }, [t]);
   const connectStateRef = React.useRef<any>('');
   const reconnectTimerRef = React.useRef<any>(null);
   const reconnectPendingRef = React.useRef(false);
@@ -2976,9 +2993,6 @@ export function NativeStreamScreenBase({
       return;
     }
 
-    const roundFps = (value: number) =>
-      Number.isFinite(value) && value >= 0 ? Math.round(value * 10) / 10 : 0;
-
     const mergeVideoStats = async (streamPerformance: any) => {
       const wfgStatsSelected =
         smartFrameGenerationEnabled && isWfgBackend(frameGenBackend);
@@ -3007,60 +3021,13 @@ export function NativeStreamScreenBase({
           frameGenStatsSampleRef.current = null;
           return videoStats;
         }
-        const currentSample = {
-          timestampMs: Date.now(),
-          generatedFrameCount: Number(stats?.generatedFrameCount) || 0,
-          postedFrameCount: Number(stats?.postedFrameCount) || 0,
-          uniqueCaptureCount: Number(stats?.uniqueCaptureCount) || 0,
-        };
-        const previousSample = frameGenStatsSampleRef.current;
-        let rawFps = 0;
-        let generatedFps = 0;
-        let totalFps = rawFps;
-
-        if (
-          previousSample &&
-          currentSample.timestampMs > previousSample.timestampMs &&
-          currentSample.generatedFrameCount >=
-          previousSample.generatedFrameCount &&
-          currentSample.postedFrameCount >= previousSample.postedFrameCount &&
-          currentSample.uniqueCaptureCount >= previousSample.uniqueCaptureCount
-        ) {
-          const elapsedSeconds =
-            (currentSample.timestampMs - previousSample.timestampMs) / 1000;
-          const rawDelta =
-            currentSample.uniqueCaptureCount -
-            previousSample.uniqueCaptureCount;
-          const generatedDelta =
-            currentSample.generatedFrameCount -
-            previousSample.generatedFrameCount;
-          const totalDelta =
-            currentSample.postedFrameCount - previousSample.postedFrameCount;
-
-          if (elapsedSeconds > 0) {
-            rawFps = roundFps(rawDelta / elapsedSeconds);
-            generatedFps = roundFps(generatedDelta / elapsedSeconds);
-            totalFps = roundFps(totalDelta / elapsedSeconds);
-          }
-        }
-
-        frameGenStatsSampleRef.current = currentSample;
-        if (!previousSample) return videoStats;
-        return {
-          ...videoStats,
-          framegen: {
-            rawFps,
-            generatedFps,
-            totalFps,
-            multiplier: Number(stats?.multiplier) || 0,
-            auto: stats?.auto === true,
-            detectedFps: Number(stats?.detectedFps) || 0,
-            backend: stats?.backend || frameGenBackend,
-            kernel: stats?.kernel || (wfgStatsSelected ? 'WFG' : 'LSFG'),
-            state: stats?.state || 'active',
-            failureReason: stats?.failureReason || '',
-          },
-        };
+        const {sample, framegen} = sampleFrameGeneration(
+          stats,
+          frameGenStatsSampleRef.current,
+          Date.now(),
+        );
+        frameGenStatsSampleRef.current = sample;
+        return {...videoStats, framegen};
       } catch (e) {
         frameGenStatsSampleRef.current = null;
         return streamPerformance;
@@ -3651,8 +3618,8 @@ export function NativeStreamScreenBase({
     [],
   );
 
-  const openOptionsModal = React.useCallback(async () => {
-    if (optionsDialogOpenRef.current) {
+  const openOptionsModal = React.useCallback(async (initialFocus?: string) => {
+    if (optionsDialogOpenRef.current || isRequestExit.current) {
       return;
     }
     if (portraitMode || isInPictureInPicture) {
@@ -3673,6 +3640,8 @@ export function NativeStreamScreenBase({
       active?: boolean;
       category?: string;
     }> = [];
+    const frameItems: typeof items = [];
+    const advancedItems: typeof items = [];
     if (connectState === CONNECTED) {
       ensureSessionStartTime();
       if (
@@ -3749,7 +3718,9 @@ export function NativeStreamScreenBase({
       // Input cadence and frame multiplier are independent settings.
       // Reuses the settings-page values so both stay in sync.
       const frameGenMode = getFrameGenQuickMode(settings);
-      items.push({
+      const wfg = isWfgBackend(frameGenBackend);
+      const inputItems = wfg ? items : frameItems;
+      inputItems.push({
         id: 'toggleStreamInputFps',
         title: `${t('StreamInputFpsTitle')}: ${
           frameGenMode === 'auto'
@@ -3760,7 +3731,7 @@ export function NativeStreamScreenBase({
         }`,
         active: frameGenMode !== 'off',
       });
-      if (frameGenMode !== 'off' && isWfgBackend(frameGenBackend)) {
+      if (frameGenMode !== 'off' && wfg) {
         items.push({
           id: 'wfgProfileInfo',
           title: `${
@@ -3769,18 +3740,62 @@ export function NativeStreamScreenBase({
               : t('FrameGenBackendWfgBalance')
           } · ${t('FrameGenMultiplier')}: 2×`,
         });
-      } else if (frameGenMode !== 'off') {
+      } else if (!wfg) {
         const factor = settings.framegen_multiplier;
+        const model = settings.framegen_model === 1 ? '3.1' : '4.0';
+        const multiplier = factor ? `${factor}×` : t('Auto');
+        const summary = frameGenMode === 'off' ? t('LsfgOff') : `LSFG ${model} · ${multiplier}`;
         items.push({
+          id: 'framegenOptions',
+          title: `${t('SmartFrameGenerationTitle')} · ${summary}`,
+          category: 'controller',
+        });
+        frameItems.push({
           id: 'toggleFrameMultiplier',
-          title: `LSFG · ${t('FrameGenMultiplier')}: ${
-            factor ? `${factor}×` : t('Auto')
-          }`,
+          category: 'tool',
+          title: `${t('FrameGenMultiplier')}: ${multiplier}`,
           active: !!factor,
         });
-        items.push({
+        frameItems.unshift({
+          id: 'lsfgPreset',
+          category: 'tool',
+          title: t('LsfgPreset') + ' · ' + t(currentPreset(settings)?.label ?? 'LsfgCustom'),
+        });
+        frameItems.push({
+          id: 'lsfgAdvanced',
+          category: 'tool',
+          title: t('LsfgAdvanced'),
+        });
+        advancedItems.push({
+          id: 'toggleLsfgModel',
+          category: 'tool',
+          title: t('LsfgModel') + ' · ' + model,
+        });
+        advancedItems.push({
+          id: 'toggleLsfgGuard',
+          title: t('LsfgEdge') + ' · ' + t(
+            !settings.framegen_guard ? 'LsfgOff'
+              : settings.framegen_model !== 1 ? 'LsfgOn'
+              : settings.framegen_guard === 2 ? 'LsfgLite' : 'LsfgFull',
+          ),
+          active: !!settings.framegen_guard,
+        });
+        advancedItems.push({
+          id: 'togglePrecision',
+          title: 'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
+          active: settings.framegen_precision === 1,
+        });
+        advancedItems.push({
+          id: 'togglePyramid',
+          title: `${t('PyramidMode')}: ${t(
+            ['Auto', 'PyramidOriginal', 'PyramidTiled'][settings.framegen_pyramid ?? 0],
+          )}`,
+          active: !!settings.framegen_pyramid,
+        });
+        advancedItems.push({
           id: 'toggleFrameQuality',
-          title: `LSFG · ${t('FrameGenQualityTitle')}: ${t(
+          category: 'tool',
+          title: `${t('FrameGenQualityTitle')}: ${t(
             frameGenQualityKey(settings.framegen_quality),
           )}`,
           active: settings.framegen_quality > 0,
@@ -3840,13 +3855,9 @@ export function NativeStreamScreenBase({
         });
       }
     }
-    items.push({
-      id: 'disconnect',
-      title: t('Disconnect'),
-    });
-
-    const result = await showNativeOptionsDialog(items, {
-      showAudioGainControl: connectState === CONNECTED,
+    const disconnect = {id: 'disconnect', title: t('Disconnect')};
+    items.push(disconnect);
+    const dialogOptions = {
       audioGain,
       sessionStartTime: sessionStartTimeRef.current,
       sessionLimitSeconds: sessionLimitSecondsRef.current,
@@ -3858,7 +3869,38 @@ export function NativeStreamScreenBase({
       })
         .replace('888', '%d')
         .replace('999', '%d'),
-    });
+    };
+    // Keep controller input captured across the options and LSFG pages.
+    let focusId = initialFocus;
+    let inFramePage = !!focusId && frameItems.length > 0;
+    let inAdvanced = advancedItems.some(item => item.id === focusId);
+    let result;
+    for (;;) {
+      result = await showNativeOptionsDialog(
+        inFramePage ? [...(inAdvanced ? advancedItems : frameItems), disconnect] : items,
+        {
+          ...dialogOptions,
+          showAudioGainControl: !inFramePage && connectState === CONNECTED,
+          backLabel: inFramePage ? t('Back') : '',
+          focusId,
+        },
+      );
+      if (result?.action === 'select' && result.id === 'framegenOptions') {
+        inFramePage = true;
+        focusId = 'lsfgPreset';
+      } else if (result?.action === 'select' && result.id === 'lsfgAdvanced') {
+        inAdvanced = true;
+        focusId = 'toggleLsfgModel';
+      } else if (inAdvanced && result?.action === 'back') {
+        inAdvanced = false;
+        focusId = 'lsfgAdvanced';
+      } else if (inFramePage && result?.action === 'back') {
+        inFramePage = false;
+        focusId = 'framegenOptions';
+      } else {
+        break;
+      }
+    }
     optionsDialogOpenRef.current = false;
 
     if (result?.action !== 'select') {
@@ -3872,6 +3914,73 @@ export function NativeStreamScreenBase({
       case 'togglePerformance':
         setShowPerformance(!showPerformance);
         break;
+      case 'lsfgPreset': {
+        const hints = await readLsfgHints();
+        const selected = currentPreset(settings)?.id;
+        const choice = await NativeInputDialog?.showPickerPopup?.({
+          title: t('LsfgPreset') + ' · ' + t('Auto') + ' · 2×',
+          items: presetOptions(t, hints).map(({value, text}) => ({
+            id: value,
+            title: text,
+            active: selected === value,
+          })),
+        }).catch(() => null);
+        const preset = lsfgPresets.find(p => p.id === choice?.id);
+        if (choice?.action === 'select' && preset) {
+          const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
+          if (!hints.imported?.split(' · ').includes(file)) {
+            ToastAndroid.show(t('LosslessDllNotImported') + ' ' + file, ToastAndroid.LONG);
+          } else {
+            const next = {...getSettings(), ...preset.values};
+            saveSettings(next);
+            setSettings(next);
+          }
+        }
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
+      case 'toggleLsfgModel':
+      case 'toggleLsfgGuard': {
+        const current = getSettings();
+        const key = result.id === 'toggleLsfgModel' ? 'framegen_model' : 'framegen_guard';
+        // Keep value 1 for existing full-guard users. Cycle Off → Lite → Full on 3.1.
+        const value = key === 'framegen_guard' && current.framegen_model === 1
+          ? current[key] === 2 ? 1 : current[key] === 1 ? 0 : 2
+          : current[key] ? 0 : 1;
+        const next = {...current, [key]: value};
+        if (key === 'framegen_model' &&
+            !(await FrameGenAssetModule?.isLosslessDllImported?.(next.framegen_model === 1).catch(() => false))) {
+          ToastAndroid.show(t('LosslessDllNotImported') + ' ' +
+            (next.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll'), ToastAndroid.LONG);
+        } else {
+          saveSettings(next);
+          setSettings(next);
+        }
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
+      case 'togglePrecision': {
+        const current = getSettings();
+        const next = {
+          ...current,
+          framegen_precision: current.framegen_precision === 1 ? 0 : 1,
+        };
+        saveSettings(next);
+        setSettings(next);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
+      case 'togglePyramid': {
+        const current = getSettings();
+        const next = {
+          ...current,
+          framegen_pyramid: ((current.framegen_pyramid ?? 0) + 1) % 3,
+        };
+        saveSettings(next);
+        setSettings(next);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+        break;
+      }
       case 'toggleFrameQuality': {
         const current = getSettings();
         const nextSettings = {
@@ -3884,7 +3993,7 @@ export function NativeStreamScreenBase({
         };
         saveSettings(nextSettings);
         setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleFrameMultiplier': {
@@ -3897,7 +4006,7 @@ export function NativeStreamScreenBase({
         };
         saveSettings(nextSettings);
         setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleStreamInputFps': {
@@ -3937,13 +4046,13 @@ export function NativeStreamScreenBase({
           if (nextMode !== 'off' && !isWfgBackend(frameGenBackend)) {
             const dllImported =
               typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
-                ? await FrameGenAssetModule.isLosslessDllImported().catch(
+                ? await FrameGenAssetModule.isLosslessDllImported(settings.framegen_model === 1).catch(
                     () => false,
                   )
                 : undefined;
             if (dllImported === false) {
               ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
-              setTimeout(() => openOptionsModalRef.current?.(), 80);
+              setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
               break;
             }
           }
@@ -3966,7 +4075,7 @@ export function NativeStreamScreenBase({
           );
         }
         // Return to the in-stream controls sheet after picking or cancelling.
-        setTimeout(() => openOptionsModalRef.current?.(), 80);
+        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
         break;
       }
       case 'toggleVirtualGamepad':
@@ -4082,6 +4191,11 @@ export function NativeStreamScreenBase({
     settings.stream_fps,
     settings.framegen_multiplier,
     settings.framegen_quality,
+    settings.framegen_pyramid,
+    settings.framegen_model,
+    settings.framegen_guard,
+    settings.framegen_precision,
+    frameGenBackend,
     showNativeOptionsDialog,
     showPerformance,
     showVirtualGamepad,
@@ -4228,7 +4342,13 @@ export function NativeStreamScreenBase({
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
             logVerbose={!!settings.debug}
-            framegenMultiplier={settings.framegen_multiplier ?? 0}
+            framegenMultiplier={
+              settings.framegen_multiplier ?? DEFAULT_FRAME_GEN_MULTIPLIER
+            }
+            framegenLegacy={settings.framegen_model === 1}
+            framegenGuard={settings.framegen_guard ?? 0}
+            framegenMixed={settings.framegen_precision === 1}
+            framegenPyramid={settings.framegen_pyramid ?? 0}
             framegenQuality={
               settings.framegen_quality ?? DEFAULT_FRAME_GEN_QUALITY
             }

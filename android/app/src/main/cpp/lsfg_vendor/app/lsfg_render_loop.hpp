@@ -17,6 +17,7 @@
 //   frame (multiplier-many per pushFrame). Drives the overlay's "total fps".
 
 #include <cstdint>
+#include <memory>
 
 struct ANativeWindow;
 struct AHardwareBuffer;
@@ -39,18 +40,12 @@ struct RenderLoopConfig {
     uint32_t width;
     uint32_t height;
     int multiplier;       // generationCount passed to LSFG: total = capture * multiplier
-    float flowScale;      // 0.25 .. 1.0
-    bool performance;     // selects LSFG_3_1P vs LSFG_3_1
+    float flowScale;      // 0.75 .. 1.0
+    int pyramidMode;
+    bool mixed;
+    bool legacy;
+    int edgeGuard;
     bool hdr;
-    bool antiArtifacts;
-    // Use the precompiled SPIR-V FP16 shader variants (Lossless.dll resource
-    // IDs 304..351) instead of the DXBC-translated FP32 set (255..302). The
-    // FP16 variants enable OpCapability Float16 and use mixed FP16/FP32 ops.
-    // Requires the GPU to support VK_KHR_shader_float16_int8 + shaderFloat16,
-    // and requires the FP16 SPIR-V cache to have been populated by the DLL
-    // extraction step. The render loop transparently falls back to the FP32
-    // path when either prerequisite is missing.
-    bool framegenFp16;
     bool npuPostProcessing;
     int npuPreset;        // see NpuPreset: 0 off, 1 sharpen, 2 detail boost, 3 chroma clean, 4 game crisp
     int npuUpscaleFactor; // 1 or 2
@@ -78,26 +73,25 @@ struct RenderLoopConfig {
     float outlierRatio;    // 2.0 .. 8.0 (default 4.0)
     float vsyncSlackMs;    // 1.0 .. 5.0 (default 2.0)
     int queueDepth;        // 2 .. 6 (default 4)
+    const char *vulkanDll;
+    const char *cacheDir; // borrowed only during initRenderLoop
 };
 
 // Initialise render loop: create Vulkan session, allocate ping-pong inputs +
 // (multiplier-1) outputs, initialize framegen, create context. Returns kOk
 // or one of kRenderLoop* on failure.
 //
-// `cacheDir` is forwarded to the framegen shader-loader callback.
-int initRenderLoop(const char *cacheDir, const RenderLoopConfig &cfg);
+int initRenderLoop(const RenderLoopConfig &cfg);
 
 // Attach (or replace) the output ANativeWindow. Caller transfers ownership;
 // the render loop will release the previous one (if any) and acquire `win`.
 // Pass nullptr to detach.
 void setOutputSurface(ANativeWindow *win, uint32_t w, uint32_t h);
 
-// Push a capture frame. The render loop acquires a reference to `ahb`
-// (so it stays valid past the caller's Image.close()) and processes it
-// asynchronously. `timestampNs` should come from Image.getTimestamp() when
-// available so output pacing can follow the real capture cadence.
+// Take the AHB and its Image lease. Release after the input copy fence or
+// immediately on discard. Sequence numbers are assigned before EGL export.
 // Safe to call from any thread.
-void pushFrame(AHardwareBuffer *ahb, int64_t timestampNs, int64_t intervalNs);
+void pushFrame(std::shared_ptr<AHardwareBuffer> ahb, int64_t timestampNs, int64_t intervalNs, int64_t sequence);
 
 // Shut down everything. Idempotent.
 void shutdownRenderLoop();
@@ -146,9 +140,6 @@ void setBypass(bool bypass);
 
 // 1 = bypass, 2 on a 4x context = midpoint only. Applied at a frame boundary.
 void setOutputMultiplier(int multiplier);
-
-// Toggle suppression of generated frames for high-delta frame pairs.
-void setAntiArtifacts(bool enabled);
 
 // Report the display's vsync period in nanoseconds (e.g. 16_666_666 for a
 // 60 Hz display, 8_333_333 for 120 Hz). When set to a positive value the

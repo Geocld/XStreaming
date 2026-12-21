@@ -22,6 +22,8 @@ import RNRestart from 'react-native-restart';
 import Slider from '@react-native-community/slider';
 import {useSelector} from 'react-redux';
 import {getSettings, saveSettings} from '../store/settingStore';
+import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {readLsfgHints} from '../common/lsfgHints';
 import {isWfgBackend} from '../common/frameGenBackend';
 import {clearStreamToken} from '../store/streamTokenStore';
 import {clearWebToken} from '../store/webTokenStore';
@@ -64,7 +66,7 @@ function SettingDetailScreen({navigation, route}) {
   const [value2, setValue2] = React.useState<any>('');
   const [currentMetas, setCurrentMetas] = React.useState<any>(null);
   const [settings, setSettings] = React.useState<any>({});
-  const [losslessDllImported, setLosslessDllImported] = React.useState(false);
+  const [importedDll, setImportedDll] = React.useState('');
   const regions = React.useRef<any>([]);
   const xgpuRegions = React.useRef<any>([]);
 
@@ -126,6 +128,29 @@ function SettingDetailScreen({navigation, route}) {
         }
       });
 
+      if (name === 'lsfg_preset') {
+        currentVal = isWfgBackend(_settings.framegen_backend)
+          ? ''
+          : currentPreset(_settings)?.id ?? '';
+        metas = {...metas, data: presetOptions(t, {})};
+        readLsfgHints().then(hints => {
+          setImportedDll(hints.imported || '');
+          setCurrentMetas((prev: any) => prev?.name === name
+            ? {...prev, data: presetOptions(t, hints)} : prev);
+        });
+      }
+      if (name === 'framegen_guard') {
+        const legacy = _settings.framegen_model === 1;
+        metas = {
+          ...metas,
+          data: metas.data
+            .filter((opt: any) => legacy || opt.value !== 2)
+            .map((opt: any) =>
+              legacy && opt.value === 1 ? {...opt, text: t('LsfgFull')} : opt,
+            ),
+        };
+        if (!legacy && currentVal === 2) currentVal = 1;
+      }
       if (name === 'xhome_bitrate_mode') {
         setValue2(_settings.xhome_bitrate);
       }
@@ -171,12 +196,12 @@ function SettingDetailScreen({navigation, route}) {
         name === 'smart_frame_generation' ||
         name === 'smart_frame_generation_dll'
       ) {
-        if (typeof FrameGenAssetModule?.isLosslessDllImported === 'function') {
-          FrameGenAssetModule.isLosslessDllImported()
-            .then((imported: boolean) => setLosslessDllImported(!!imported))
-            .catch(() => setLosslessDllImported(false));
+        if (FrameGenAssetModule?.getImportedDllName) {
+          FrameGenAssetModule.getImportedDllName()
+            .then(setImportedDll)
+            .catch(() => setImportedDll(''));
         } else {
-          setLosslessDllImported(false);
+          setImportedDll('');
         }
       }
       navigation.setOptions({
@@ -226,14 +251,33 @@ function SettingDetailScreen({navigation, route}) {
     saveSettings(settings);
   };
 
+  const modelFile = settings.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+  const selectedImported = importedDll.split(' · ').includes(modelFile);
   const handleSave = () => {
     if (
       currentMetas?.name === 'smart_frame_generation' &&
       (value === true || value === 'true') &&
       !isWfgBackend(settings.framegen_backend) &&
-      !losslessDllImported
+      !selectedImported
     ) {
-      Alert.alert(t('Warning'), t('LosslessDllNotImported'));
+      Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + modelFile);
+      return;
+    }
+
+    if (currentMetas?.name === 'lsfg_preset') {
+      const preset = lsfgPresets.find(p => p.id === value);
+      if (!preset) {
+        navigation.goBack();
+        return;
+      }
+      const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
+      if (!importedDll.split(' · ').includes(file)) {
+        Alert.alert(t('Warning'), t('LosslessDllNotImported') + ' ' + file);
+        return;
+      }
+      saveSettings({...getSettings(), ...preset.values, framegen_backend: 'lsfg'});
+      ToastAndroid.show(t('Saved'), ToastAndroid.SHORT);
+      navigation.goBack();
       return;
     }
 
@@ -243,8 +287,9 @@ function SettingDetailScreen({navigation, route}) {
         return;
       }
       FrameGenAssetModule.importLosslessDll()
-        .then(() => {
-          setLosslessDllImported(true);
+        .then(() => FrameGenAssetModule.getImportedDllName())
+        .then((name: string) => {
+          setImportedDll(name);
           Alert.alert(t('Warning'), t('LosslessDllImportSuccess'));
         })
         .catch((error: any) => {
@@ -403,7 +448,7 @@ function SettingDetailScreen({navigation, route}) {
     currentMetas?.name === 'smart_frame_generation' &&
     item.value === true &&
     !isWfgBackend(settings.framegen_backend) &&
-    !losslessDllImported;
+    !selectedImported;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
   const saveButtonIndex = isSliderType
     ? 1
@@ -506,8 +551,8 @@ function SettingDetailScreen({navigation, route}) {
     if (currentMetas.type === 'action') {
       return (
         <Text style={styles.actionStatus}>
-          {losslessDllImported
-            ? t('LosslessDllImported')
+          {importedDll
+            ? t('LosslessDllImported', {file: importedDll})
             : t('LosslessDllNotImported')}
         </Text>
       );
@@ -666,6 +711,7 @@ function SettingDetailScreen({navigation, route}) {
         contentContainerStyle={
           isGamepadActive || Platform.isTV ? {paddingBottom: 64} : undefined
         }>
+        {current === 'lsfg_preset' && renderOptions()}
         <Card style={heroCardStyle}>
           <Card.Content>
             <Text style={heroDescStyle}>{currentMetas?.description || ''}</Text>
@@ -677,7 +723,7 @@ function SettingDetailScreen({navigation, route}) {
 
         <Divider />
 
-        {renderOptions()}
+        {current !== 'lsfg_preset' && renderOptions()}
       </ScrollView>
 
       <View style={styles.buttonWrap}>

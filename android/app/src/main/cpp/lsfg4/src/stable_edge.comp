@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#version 450
+// Protect stationary edges only. Never read another invocation's output.
+layout(local_size_x=16,local_size_y=16) in;
+layout(binding=0,std140) uniform Params { uvec4 flags; float ratio; float time; };
+layout(binding=1) uniform sampler edgeSampler;
+layout(binding=3) uniform texture2D prevImage;
+layout(binding=4) uniform texture2D nextImage;
+layout(binding=16,rgba8) uniform image2D generated;
+float diff(vec3 a,vec3 b) { vec3 c=abs(a-b);return max(c.r,max(c.g,c.b)); }
+vec3 oldAt(ivec2 p) {return texelFetch(sampler2D(prevImage,edgeSampler),p,0).rgb;}
+vec3 newAt(ivec2 p) {return texelFetch(sampler2D(nextImage,edgeSampler),p,0).rgb;}
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=imageSize(generated);
+    if(any(lessThan(p,ivec2(2))) || any(greaterThanEqual(p,size-2))) return;
+    vec3 a=oldAt(p), b=newAt(p);
+    float change=diff(a,b);
+    if(change>=.065) return;
+    vec4 pred=imageLoad(generated,p);
+    vec3 target=mix(a,b,time);
+    float error=diff(target,pred.rgb);
+    if(error<=.035 || error<change*1.5) return;
+    const ivec2 taps[4]=ivec2[](ivec2(2,0),ivec2(-2,0),ivec2(0,2),ivec2(0,-2));
+    float contrast=0.,support=0.;
+    for(int i=0;i<4;i++){
+        vec3 x=oldAt(p+taps[i]),y=newAt(p+taps[i]);
+        float agree=1.-smoothstep(.03,.115,diff(x,y));
+        contrast=max(contrast,agree*min(diff(a,x),diff(b,y)));
+        support+=agree;
+    }
+    float trust=(1.-smoothstep(.012,.065,change))*smoothstep(2.1,3.7,support);
+    float w=.72*trust*smoothstep(.06,.22,contrast)*smoothstep(.035,.16,error);
+    if(w>.01) imageStore(generated,p,vec4(mix(pred.rgb,target,w),pred.a));
+}

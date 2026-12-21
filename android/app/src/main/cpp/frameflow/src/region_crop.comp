@@ -1,0 +1,16 @@
+#version 450
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0) uniform Params { float t; uint seq; };
+layout(binding=1) uniform sampler edge;
+layout(binding=2) uniform texture2DArray pair;
+layout(binding=6,rgba8) uniform writeonly image2DArray cropped;
+layout(binding=12,std430) readonly buffer Selection { ivec4 region; };
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p,imageSize(cropped).xy))) return;
+    for (int i=0;i<2;i++) {
+        ivec3 q = ivec3(p+region.xy, int(seq&1u)^i);
+        imageStore(cropped,ivec3(p,i),texelFetch(sampler2DArray(pair,edge),q,0));
+    }
+}

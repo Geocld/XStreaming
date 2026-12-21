@@ -11,8 +11,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -50,8 +48,6 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
     private Dialog currentDialog;
     private EditText currentInput;
     private Promise currentPromise;
-    private Handler playtimeTimerHandler;
-    private Runnable playtimeTimerRunnable;
 
     private static class OptionItem {
         final int originalIndex;
@@ -136,6 +132,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             currentInput = input;
             dialog.setOnCancelListener(d -> resolveCurrent("cancel", input.getText().toString()));
             dialog.setOnDismissListener(d -> {
+                if (currentDialog != dialog) return;
                 currentDialog = null;
                 currentInput = null;
             });
@@ -286,6 +283,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             boolean showAudioGainControl = getBoolean(options, "showAudioGainControl", false);
             int audioGain = Math.max(0, Math.min(10, getInt(options, "audioGain", 1)));
 
+            final Dialog dialog = new Dialog(activity);
             FrameLayout root = new FrameLayout(activity);
             root.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -296,9 +294,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             root.setFocusableInTouchMode(false);
             root.setOnClickListener(v -> {
                 resolveCurrentOption("cancel", -1, "");
-                if (currentDialog != null && currentDialog.isShowing()) {
-                    currentDialog.dismiss();
-                }
+                dialog.dismiss();
             });
 
             LinearLayout card = new LinearLayout(activity);
@@ -323,6 +319,22 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             LinearLayout headerBar = new LinearLayout(activity);
             headerBar.setOrientation(LinearLayout.HORIZONTAL);
             headerBar.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+
+            final String backLabel = getString(options, "backLabel", "");
+            final String focusId = getString(options, "focusId", "");
+            if (!TextUtils.isEmpty(backLabel)) {
+                TextView back = new TextView(activity);
+                back.setText("‹  " + backLabel);
+                back.setTextSize(13);
+                back.setTypeface(Typeface.DEFAULT_BOLD);
+                back.setTextColor(Color.parseColor("#34D399"));
+                back.setGravity(Gravity.CENTER_VERTICAL);
+                back.setOnClickListener(v -> {
+                    resolveCurrentOption("back", -1, "");
+                    dialog.dismiss();
+                });
+                headerBar.addView(back, new LinearLayout.LayoutParams(0, dp(activity, 32), 1f));
+            }
 
             LinearLayout playtimeChip = new LinearLayout(activity);
             playtimeChip.setOrientation(LinearLayout.HORIZONTAL);
@@ -351,12 +363,14 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             playtimeText.setSingleLine(true);
             playtimeChip.addView(playtimeText);
 
+            // Dismiss callbacks can arrive after the next page has already opened.
+            // Scope the clock and the dismiss target to this page.
+            final Runnable playtimeTimerRunnable;
             if (finalStartTime > 0) {
-                playtimeTimerHandler = new Handler(Looper.getMainLooper());
                 playtimeTimerRunnable = new Runnable() {
                     @Override
                     public void run() {
-                        if (currentDialog != null && !currentDialog.isShowing()) {
+                        if (!dialog.isShowing()) {
                             return;
                         }
                         long elapsed = Math.max(0, (System.currentTimeMillis() - finalStartTime) / 1000);
@@ -390,20 +404,19 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                             text += " (" + leftStr + ")";
                         }
                         playtimeText.setText(text);
-                        if (playtimeTimerHandler != null) {
-                            playtimeTimerHandler.removeCallbacks(this);
-                            playtimeTimerHandler.postDelayed(this, 1000);
-                        }
+                        playtimeText.postDelayed(this, 1000);
                     }
                 };
-                playtimeTimerRunnable.run();
                 LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                 );
                 chipParams.rightMargin = dp(activity, 8);
                 headerBar.addView(playtimeChip, chipParams);
-            } else if (headerPlaytime != null) {
+            } else {
+                playtimeTimerRunnable = null;
+            }
+            if (finalStartTime <= 0 && headerPlaytime != null) {
                 String cleanHeader = headerPlaytime.replace("⏱️", "").replace("⏱", "").trim();
                 playtimeText.setText(cleanHeader);
                 LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
@@ -429,9 +442,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             closeBtn.setBackground(closeBg);
             closeBtn.setOnClickListener(v -> {
                 resolveCurrentOption("cancel", -1, "");
-                if (currentDialog != null && currentDialog.isShowing()) {
-                    currentDialog.dismiss();
-                }
+                dialog.dismiss();
             });
             headerBar.addView(closeBtn, new LinearLayout.LayoutParams(
                     dp(activity, 26),
@@ -544,13 +555,6 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
 
             ScrollView scrollView = new ScrollView(activity) {
                 @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    int maxHeight = Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.82f);
-                    heightMeasureSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                }
-
-                @Override
                 public boolean executeKeyEvent(KeyEvent event) {
                     // The dialog owns DPAD navigation. ScrollView would otherwise
                     // consume up/down keys as scroll commands before the dialog
@@ -562,7 +566,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             scrollView.setFocusableInTouchMode(false);
             scrollView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            scrollView.setVerticalScrollBarEnabled(false);
+            scrollView.setVerticalScrollBarEnabled(true);
 
             LinearLayout columnsContainer = new LinearLayout(activity);
             columnsContainer.setOrientation(LinearLayout.HORIZONTAL);
@@ -572,9 +576,11 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                     ViewGroup.LayoutParams.WRAP_CONTENT
             ));
 
+            // Shrink just the list to fit the actual dialog after header, volume,
+            // system insets and the fixed disconnect action have been measured.
             LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             );
             scrollParams.topMargin = dp(activity, 4);
             card.addView(scrollView, scrollParams);
@@ -601,18 +607,16 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
 
             final List<View> leftViews = new ArrayList<>();
             final List<View> rightViews = new ArrayList<>();
-            final List<View> optionViews = new ArrayList<>();
+            final List<View> footerViews = new ArrayList<>();
 
             if (!tools.isEmpty()) {
                 for (OptionItem it : tools) {
                     View view = createCompactItemView(activity, it, false, () -> {
                         resolveCurrentOption("select", it.originalIndex, it.id);
-                        if (currentDialog != null && currentDialog.isShowing()) {
-                            currentDialog.dismiss();
-                        }
+                        dialog.dismiss();
                     });
                     leftViews.add(view);
-                    optionViews.add(view);
+                    view.setTag(it.id);
 
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -627,12 +631,10 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 for (OptionItem it : controllers) {
                     View view = createCompactItemView(activity, it, false, () -> {
                         resolveCurrentOption("select", it.originalIndex, it.id);
-                        if (currentDialog != null && currentDialog.isShowing()) {
-                            currentDialog.dismiss();
-                        }
+                        dialog.dismiss();
                     });
                     rightViews.add(view);
-                    optionViews.add(view);
+                    view.setTag(it.id);
 
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -647,12 +649,10 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 for (OptionItem it : generals) {
                     View view = createCompactItemView(activity, it, false, () -> {
                         resolveCurrentOption("select", it.originalIndex, it.id);
-                        if (currentDialog != null && currentDialog.isShowing()) {
-                            currentDialog.dismiss();
-                        }
+                        dialog.dismiss();
                     });
                     rightViews.add(view);
-                    optionViews.add(view);
+                    view.setTag(it.id);
 
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -667,12 +667,10 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 for (OptionItem it : sessions) {
                     View view = createCompactItemView(activity, it, false, () -> {
                         resolveCurrentOption("select", it.originalIndex, it.id);
-                        if (currentDialog != null && currentDialog.isShowing()) {
-                            currentDialog.dismiss();
-                        }
+                        dialog.dismiss();
                     });
                     rightViews.add(view);
-                    optionViews.add(view);
+                    view.setTag(it.id);
 
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -685,23 +683,20 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 for (OptionItem it : dangers) {
                     View view = createCompactItemView(activity, it, true, () -> {
                         resolveCurrentOption("select", it.originalIndex, it.id);
-                        if (currentDialog != null && currentDialog.isShowing()) {
-                            currentDialog.dismiss();
-                        }
+                        dialog.dismiss();
                     });
-                    rightViews.add(view);
-                    optionViews.add(view);
+                    footerViews.add(view);
+                    view.setTag(it.id);
 
                     LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             dp(activity, 36)
                     );
-                    itemParams.bottomMargin = dp(activity, 2);
-                    rightCol.addView(view, itemParams);
+                    itemParams.topMargin = dp(activity, 4);
+                    card.addView(view, itemParams);
                 }
             }
 
-            Dialog dialog = new Dialog(activity);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             dialog.setContentView(root);
 
@@ -722,18 +717,19 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                     window.getAttributes().setBlurBehindRadius(dp(activity, 22));
                 }
             }
-            dialog.setOnCancelListener(d -> resolveCurrentOption("cancel", -1, ""));
+            final String backAction = TextUtils.isEmpty(backLabel) ? "cancel" : "back";
+            dialog.setOnCancelListener(d -> resolveCurrentOption(backAction, -1, ""));
             dialog.setOnDismissListener(d -> {
-                if (playtimeTimerHandler != null && playtimeTimerRunnable != null) {
-                    playtimeTimerHandler.removeCallbacks(playtimeTimerRunnable);
-                    playtimeTimerHandler = null;
-                    playtimeTimerRunnable = null;
-                }
-                currentDialog = null;
+                if (playtimeTimerRunnable != null) playtimeText.removeCallbacks(playtimeTimerRunnable);
+                if (currentDialog == dialog) currentDialog = null;
             });
             dialog.setOnShowListener(d -> {
                 if (playtimeTimerRunnable != null) {
                     playtimeTimerRunnable.run();
+                }
+                if (!TextUtils.isEmpty(focusId)) {
+                    View target = columnsContainer.findViewWithTag(focusId);
+                    if (target != null) target.requestFocus();
                 }
             });
             dialog.setOnKeyListener((d, keyCode, event) -> {
@@ -745,7 +741,8 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                 boolean isAudioGainFocused = (finalAudioGainContent != null && cur == finalAudioGainContent);
                 int leftIdx = leftViews.indexOf(cur);
                 int rightIdx = rightViews.indexOf(cur);
-                boolean hasNavigableFocus = isAudioGainFocused || leftIdx >= 0 || rightIdx >= 0;
+                int footerIdx = footerViews.indexOf(cur);
+                boolean hasNavigableFocus = isAudioGainFocused || leftIdx >= 0 || rightIdx >= 0 || footerIdx >= 0;
 
                 if (!hasNavigableFocus
                         && (keyCode == KeyEvent.KEYCODE_DPAD_UP
@@ -758,6 +755,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                     } else if (initialFocus == null && !rightViews.isEmpty()) {
                         initialFocus = rightViews.get(0);
                     }
+                    if (initialFocus == null && !footerViews.isEmpty()) initialFocus = footerViews.get(0);
                     if (initialFocus != null) {
                         initialFocus.requestFocus();
                         return true;
@@ -776,12 +774,19 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
                     } else if (rightIdx >= 0 && rightIdx + 1 < rightViews.size()) {
                         rightViews.get(rightIdx + 1).requestFocus();
                         return true;
+                    } else if (footerIdx + 1 < footerViews.size()) {
+                        footerViews.get(footerIdx + 1).requestFocus();
                     }
                     return true;
                 }
 
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (isAudioGainFocused) {
+                    if (footerIdx > 0) {
+                        footerViews.get(footerIdx - 1).requestFocus();
+                    } else if (footerIdx == 0) {
+                        List<View> lastColumn = leftViews.size() > rightViews.size() ? leftViews : rightViews;
+                        if (!lastColumn.isEmpty()) lastColumn.get(lastColumn.size() - 1).requestFocus();
+                    } else if (isAudioGainFocused) {
                         return true;
                     } else if (leftIdx == 0 && finalAudioGainContent != null) {
                         finalAudioGainContent.requestFocus();
@@ -850,7 +855,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
 
                 if (keyCode == KeyEvent.KEYCODE_BACK
                         || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
-                    resolveCurrentOption("cancel", -1, "");
+                    resolveCurrentOption(backAction, -1, "");
                     dialog.dismiss();
                     return true;
                 }
@@ -979,8 +984,8 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
             dialog.setOnDismissListener(d -> {
                 if (currentDialog == dialog) {
                     currentDialog = null;
+                    resolveCurrentOption("cancel", -1, "");
                 }
-                resolveCurrentOption("cancel", -1, "");
             });
 
             Window window = dialog.getWindow();
@@ -1209,6 +1214,7 @@ public class NativeInputDialogModule extends ReactContextBaseJavaModule {
         switch (id) {
             case "togglePerformance":
                 return R.drawable.ic_bs_activity;
+            case "framegenOptions":
             case "toggleStreamInputFps":
                 return R.drawable.ic_bs_fg;
             case "toggleVirtualGamepad":

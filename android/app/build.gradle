@@ -84,6 +84,9 @@ android {
             jniLibs.srcDirs += ["$buildDir/generated/sdlJniLibs", "$buildDir/generated/nanoJniLibs"]
         }
     }
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         versionCode 1
         minSdkVersion rootProject.ext.minSdkVersion

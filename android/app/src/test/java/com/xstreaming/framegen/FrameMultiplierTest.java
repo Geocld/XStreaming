@@ -4,6 +4,13 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 public class FrameMultiplierTest {
+    @Test public void defaultMultiplierDoesNotFollowRefreshRate() {
+        assertEquals(2, FrameMultiplier.select(FrameMultiplier.DEFAULT_MULTIPLIER, 30, 165));
+        assertEquals(2, FrameMultiplier.select(FrameMultiplier.DEFAULT_MULTIPLIER, 60, 60));
+        assertEquals(4, FrameMultiplier.select(0, 30, 165));
+        assertEquals(1, FrameMultiplier.select(0, 60, 60));
+    }
+
     @Test public void prefersEvenPacingFor120Fps() {
         assertEquals(120f, FrameMultiplier.preferredRate(165, 60, 120, 90, 144), 0f);
         assertEquals(119.88f, FrameMultiplier.preferredRate(119.88f, 144), 0f);
@@ -17,7 +24,7 @@ public class FrameMultiplierTest {
         float[] modes = {60, 90, 120, 144, 165};
         assertEquals(90f, FrameMultiplier.preferredRateFor(3, 30, modes), 0f);
         assertEquals(89.91f, FrameMultiplier.preferredRateFor(3, 30, 89.91f, 120), 0f);
-        assertEquals(180f, FrameMultiplier.preferredRateFor(3, 30, 90, 120, 180), 0f);
+        assertEquals(90f, FrameMultiplier.preferredRateFor(3, 30, 90, 120, 180), 0f);
         assertEquals(120f, FrameMultiplier.preferredRateFor(3, 30, 60, 120), 0f);
         assertEquals(120f, FrameMultiplier.preferredRateFor(3, 60, modes), 0f);
         assertEquals(120f, FrameMultiplier.preferredRateFor(0, 30, modes), 0f);
@@ -26,6 +33,7 @@ public class FrameMultiplierTest {
 
     @Test public void reuseOnlyCompatibleInterpolationTimes() {
         assertEquals(4, FrameMultiplier.capacity(0, 2, 119.88f));
+        assertEquals(4, FrameMultiplier.capacity(4, 2, 120));
         assertEquals(2, FrameMultiplier.capacity(2, 2, 120));
         assertEquals(2, FrameMultiplier.capacity(0, 1, 60));
         assertEquals(3, FrameMultiplier.capacity(0, 3, 120));
@@ -46,11 +54,31 @@ public class FrameMultiplierTest {
         }
     }
 
-    @Test public void explicitFactorsOverrideDisplayAndInput() {
+    @Test public void manualFactorsSurvivePanelAndCadenceChanges() {
         for (int n = 2; n <= 4; n++) {
-            assertEquals(n, FrameMultiplier.select(n, 60, 60));
-            assertEquals(n, FrameMultiplier.select(n, 30, 144));
+            for (float rate : new float[]{0, 60, 90, 119.88f, 165, 60}) {
+                assertEquals(n, FrameMultiplier.select(n, 30, rate));
+                assertEquals(n, FrameMultiplier.select(n, 60, rate));
+            }
         }
+    }
+
+    @Test public void requestLowestMatchingMode() {
+        float[] rates = {165, 120, 90, 60};
+        assertEquals(60f, FrameMultiplier.preferredRateFor(2, 30, rates), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(2, 60, rates), 0f);
+        assertEquals(120f, FrameMultiplier.preferredRateFor(3, 60, rates), 0f);
+        assertEquals(90f, FrameMultiplier.preferredRateFor(4, 30, 60, 90), 0f);
+        assertEquals(60f, FrameMultiplier.preferredRateFor(0, 30, 60), 0f);
+        assertEquals(0f, FrameMultiplier.preferredRateFor(0, 60, Float.NaN, 0), 0f);
+    }
+
+    @Test public void onlyAutoPacesSubmissionsAgainstThePanel() {
+        for (float hz : new float[]{60f, 90f, 119.88f, 165f}) {
+            assertEquals((long) (1_000_000_000d / hz), FrameMultiplier.pacingPeriodNs(0, hz));
+            for (int n = 2; n <= 4; n++) assertEquals(0L, FrameMultiplier.pacingPeriodNs(n, hz));
+        }
+        assertEquals(0L, FrameMultiplier.pacingPeriodNs(0, Float.NaN));
     }
 
     @Test public void missingOrInvalidSettingsUseSafeDefaults() {
