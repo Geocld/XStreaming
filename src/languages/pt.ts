@@ -478,6 +478,11 @@ export default {
     'Hold Buttons': 'Manter botões pressionados',
     FSR_desc:
       'Ative o FSR (FidelityFX Super Resolution) para melhorar a nitidez da imagem sem aumentar o uso da internet. Isso aumenta o uso do processador e da placa gráfica e pode causar aquecimento em alguns dispositivos. Use com cuidado.',
+    ImageEnhancementTitle: 'Aprimoramento de imagem(FSR)',
+    ImageEnhancementDesc:
+      'Melhora localmente a nitidez do streaming nativo sem alterar a resolução ou a largura de banda. Nítido realça os detalhes diretamente; Natural reconstrói as bordas apenas ao ampliar e aplica nitidez suave nos demais casos. Aumenta a carga da GPU.',
+    ImageEnhancementSharp: 'Nítido',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Geração inteligente de quadros',
     SmartFrameGenerationDesc:
       'Gera quadros intermediários para tornar o streaming nativo mais fluido. Primeiro selecione um motor: o LSFG exige o arquivo de modelo correspondente, enquanto o WFG não exige arquivo. Isso aumenta a carga da GPU. Snapdragon 8 Gen ou superior é recomendado; experimente primeiro o WFG em dispositivos Dimensity ou outros.',

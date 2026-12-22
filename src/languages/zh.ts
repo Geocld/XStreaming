@@ -475,6 +475,11 @@ export default {
     'Hold Buttons': '保持按键',
     FSR_desc:
       '启用FSR(FidelityFX Super Resolution)实现超分辨率，可以在不增加带宽的情况下提升画面清晰度，但会增加CPU/GPU负载，可能会导致部分设备发热严重，请酌情使用',
+    ImageEnhancementTitle: '画质增强(FSR)',
+    ImageEnhancementDesc:
+      '在本机提升原生串流画面清晰度，不改变当前分辨率和带宽。清晰模式直接增强细节；自然模式仅在画面需要放大时重建边缘，否则使用柔和锐化。开启后会增加 GPU 负载。',
+    ImageEnhancementSharp: '清晰',
+    ImageEnhancementNatural: '自然',
     SmartFrameGenerationTitle: '智能插帧',
     SmartFrameGenerationDesc:
       '为原生串流生成中间帧以提升流畅度。请先选择插帧引擎：LSFG 需要导入对应模型文件，WFG 无需文件。该功能会增加 GPU 负载，建议骁龙 8 Gen 以上设备使用；天玑或其他设备可优先尝试 WFG',

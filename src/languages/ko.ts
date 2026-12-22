@@ -422,6 +422,11 @@ export default {
     HoldButtonsSettingsDesc: '버튼 유지 기능 설정',
     'Hold Buttons': '홀드 버튼',
     FSR_desc: 'FSR로 화질 개선',
+    ImageEnhancementTitle: '화질 향상(FSR)',
+    ImageEnhancementDesc:
+      '선택한 해상도나 대역폭을 변경하지 않고 기기에서 네이티브 스트림 선명도를 높입니다. 선명 모드는 디테일을 직접 강조하고, 자연 모드는 확대가 필요할 때만 가장자리를 복원하며 그 외에는 부드러운 선명화를 적용합니다. GPU 부하가 증가합니다.',
+    ImageEnhancementSharp: '선명',
+    ImageEnhancementNatural: '자연',
     SmartFrameGenerationTitle: '스마트 프레임 생성',
     SmartFrameGenerationDesc:
       '네이티브 스트리밍을 더 부드럽게 만들기 위해 중간 프레임을 생성합니다. 먼저 엔진을 선택하세요. LSFG는 해당 모델 파일이 필요하지만 WFG는 파일이 필요하지 않습니다. 이 기능은 GPU 부하를 증가시킵니다. Snapdragon 8 Gen 이상을 권장하며, Dimensity나 기타 기기에서는 WFG를 먼저 사용해 보세요.',

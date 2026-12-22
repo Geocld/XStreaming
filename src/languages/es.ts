@@ -387,6 +387,11 @@ export default {
     HoldButtonsSettingsDesc: 'Configura botones de pulsación larga.',
     'Hold Buttons': 'Mantener botones',
     FSR_desc: 'Mejora la imagen con FSR.',
+    ImageEnhancementTitle: 'Mejora de imagen(FSR)',
+    ImageEnhancementDesc:
+      'Mejora localmente la claridad del streaming nativo sin cambiar la resolución ni el ancho de banda. Nítido realza los detalles; Natural reconstruye bordes solo al ampliar y aplica un enfoque suave en los demás casos. Aumenta la carga de la GPU.',
+    ImageEnhancementSharp: 'Nítido',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
       'Genera fotogramas intermedios para mejorar la fluidez de la transmisión nativa. Primero selecciona un motor: LSFG requiere su archivo de modelo, mientras que WFG no requiere archivos. Esto aumenta la carga de la GPU. Se recomienda Snapdragon 8 Gen o superior; prueba primero WFG en dispositivos Dimensity u otros.',

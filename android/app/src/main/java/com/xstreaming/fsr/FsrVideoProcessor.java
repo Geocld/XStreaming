@@ -31,6 +31,9 @@ public class FsrVideoProcessor implements VideoProcessor {
     private static final int PIPELINE_NONE = 0;
     private static final int PIPELINE_TWO_PASS = 1;
     private static final int PIPELINE_MOBILE_SINGLE_PASS = 2;
+    private static final String MODE_OFF = "off";
+    private static final String MODE_SHARP = "sharp";
+    private static final String MODE_NATURAL = "natural";
 
     private final Context context;
 
@@ -49,6 +52,8 @@ public class FsrVideoProcessor implements VideoProcessor {
     private GlProgram mobileProgram;
     @Nullable
     private GlProgram passthroughProgram;
+    @Nullable
+    private GlProgram sharpenProgram;
 
     // RCAS sharpness is inverse (0 = strongest, bigger = weaker).
     private float rcasSharpness = 0.1f;
@@ -60,6 +65,7 @@ public class FsrVideoProcessor implements VideoProcessor {
     private boolean twoPassFailureLogged;
 
     private volatile boolean fsrEnabled = true;
+    private volatile String enhancementMode = MODE_NATURAL;
 
     // Only a completed FSR pass counts. The LSFG export surface is an intermediate
     // texture and may be smaller than the final display surface.
@@ -84,6 +90,9 @@ public class FsrVideoProcessor implements VideoProcessor {
     }
 
     private void reportOutput() {
+        if (output == null) {
+            return;
+        }
         output.drawNs = System.nanoTime();
         if (activeOutput.get() != output) {
             Log.i(TAG, "FSR draw " + activeShaderDir + " output " + output.size);
@@ -205,8 +214,34 @@ public class FsrVideoProcessor implements VideoProcessor {
                         int frameWidth,
                         int frameHeight,
                         float[] transformMatrix) {
-        if (!fsrEnabled) {
+        if (!fsrEnabled || MODE_OFF.equals(enhancementMode)) {
             return drawPassthrough(frameTexture, transformMatrix);
+        }
+
+        if (MODE_SHARP.equals(enhancementMode)) {
+            return drawAdaptiveSharpen(
+                    frameTexture,
+                    frameWidth,
+                    frameHeight,
+                    transformMatrix,
+                    1f
+            );
+        }
+
+        // Natural mode reconstructs edges only when the decoded frame must be enlarged.
+        boolean canReconstruct = frameWidth > 0
+                && frameHeight > 0
+                && outputWidth > 0
+                && outputHeight > 0
+                && (outputWidth > frameWidth + 1 || outputHeight > frameHeight + 1);
+        if (!canReconstruct) {
+            return drawAdaptiveSharpen(
+                    frameTexture,
+                    frameWidth,
+                    frameHeight,
+                    transformMatrix,
+                    0.55f
+            );
         }
 
         if (pipelineMode == PIPELINE_TWO_PASS) {
@@ -216,7 +251,13 @@ public class FsrVideoProcessor implements VideoProcessor {
             return drawMobileSinglePass(frameTexture, frameWidth, frameHeight, transformMatrix);
         }
 
-        return drawPassthrough(frameTexture, transformMatrix);
+        return drawAdaptiveSharpen(
+                frameTexture,
+                frameWidth,
+                frameHeight,
+                transformMatrix,
+                0.55f
+        );
     }
 
     @Override
@@ -258,6 +299,14 @@ public class FsrVideoProcessor implements VideoProcessor {
 
     public void setFsrEnabled(boolean enabled) {
         fsrEnabled = enabled;
+    }
+
+    public void setEnhancementMode(String mode) {
+        if (MODE_SHARP.equals(mode) || MODE_NATURAL.equals(mode)) {
+            enhancementMode = mode;
+        } else {
+            enhancementMode = MODE_OFF;
+        }
     }
 
     public void setBypassScaleThreshold(float threshold) {
@@ -502,6 +551,65 @@ public class FsrVideoProcessor implements VideoProcessor {
         return true;
     }
 
+    private boolean drawAdaptiveSharpen(int frameTexture,
+                                        int frameWidth,
+                                        int frameHeight,
+                                        float[] transformMatrix,
+                                        float strengthScale) {
+        if (frameWidth <= 0 || frameHeight <= 0) {
+            return drawPassthrough(frameTexture, transformMatrix);
+        }
+
+        try {
+            GlProgram program = ensureSharpenProgram();
+            program.use();
+            program.setSamplerTexIdUniform("inputTexture", frameTexture, 0);
+            program.setFloatsUniform(
+                    "inputTextureSize",
+                    new float[]{frameWidth, frameHeight}
+            );
+            program.setFloatsUniform("uTexTransform", transformMatrix);
+            program.setFloatUniform("sharpness", mobileSharpness * strengthScale);
+            program.setFloatUniform(
+                    "uHdrToneMap",
+                    shouldApplySoftwareHdrToneMap() ? 1f : 0f
+            );
+            program.bindAttributesAndUniforms();
+        } catch (GlException | IOException e) {
+            Log.e(TAG, "Failed to bind adaptive sharpen shader", e);
+            return drawPassthrough(frameTexture, transformMatrix);
+        }
+
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        if (!checkGlError("Adaptive sharpen draw failed")) {
+            return drawPassthrough(frameTexture, transformMatrix);
+        }
+        reportOutput();
+        return true;
+    }
+
+    private GlProgram ensureSharpenProgram() throws GlException, IOException {
+        if (sharpenProgram == null) {
+            sharpenProgram = new GlProgram(
+                    context,
+                    "fsr/2.0/opt_fsr_vertex.glsl",
+                    "fsr/2.0/adaptive_sharpen_fragment.glsl"
+            );
+            sharpenProgram.setBufferAttribute(
+                    "aPosition",
+                    GlUtil.getNormalizedCoordinateBounds(),
+                    GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+            );
+            sharpenProgram.setBufferAttribute(
+                    "aTexCoords",
+                    GlUtil.getTextureCoordinateBounds(),
+                    GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+            );
+        }
+        return sharpenProgram;
+    }
+
     private void createFramebuffer() {
         if (outputWidth <= 0 || outputHeight <= 0) {
             return;
@@ -609,6 +717,9 @@ public class FsrVideoProcessor implements VideoProcessor {
 
         safeDeleteProgram(passthroughProgram);
         passthroughProgram = null;
+
+        safeDeleteProgram(sharpenProgram);
+        sharpenProgram = null;
 
         pipelineMode = PIPELINE_NONE;
         activeShaderDir = "none";

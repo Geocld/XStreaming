@@ -440,6 +440,11 @@ export default {
     'Hold Buttons': '保持按鍵',
     FSR_desc:
       '啟用 FSR (FidelityFX Super Resolution) 改善畫面清晰度，不增加頻寬但會提高 CPU/GPU 負載，部分裝置可能會過熱，請斟酌使用。',
+    ImageEnhancementTitle: '畫質增強(FSR)',
+    ImageEnhancementDesc:
+      '在本機提升原生串流畫面清晰度，不改變目前解析度和頻寬。清晰模式直接增強細節；自然模式僅在畫面需要放大時重建邊緣，否則使用柔和銳化。開啟後會增加 GPU 負載。',
+    ImageEnhancementSharp: '清晰',
+    ImageEnhancementNatural: '自然',
     SmartFrameGenerationTitle: '智慧插幀',
     SmartFrameGenerationDesc:
       '為原生串流產生中間幀以提升流暢度。請先選擇插幀引擎：LSFG 需要匯入對應模型檔案，WFG 無需檔案。此功能會增加 GPU 負載，建議 Snapdragon 8 Gen 以上裝置使用；天璣或其他裝置可優先嘗試 WFG。',

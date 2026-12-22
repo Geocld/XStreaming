@@ -53,6 +53,11 @@ public class RTCFrameGenVideoViewManager extends SimpleViewManager<RTCFrameGenVi
         view.setFsrSharpness(sharpness);
     }
 
+    @ReactProp(name = "enhancementMode")
+    public void setEnhancementMode(RTCFrameGenVideoView view, String mode) {
+        view.setEnhancementMode(mode);
+    }
+
     @ReactProp(name = "logVerbose", defaultBoolean = false)
     public void setLogVerbose(RTCFrameGenVideoView view, boolean enabled) {
         view.setLogVerbose(enabled);

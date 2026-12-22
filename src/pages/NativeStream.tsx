@@ -18,7 +18,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {IconButton} from 'react-native-paper';
-import {RTCView, MediaStream, RTCRtpReceiver} from 'react-native-webrtc';
+import {MediaStream, RTCRtpReceiver} from 'react-native-webrtc';
 import Orientation from 'react-native-orientation-locker';
 import Spinner from '../components/Spinner';
 import {
@@ -63,6 +63,11 @@ import {
   isWfgBackend,
   normalizeFrameGenBackend,
 } from '../common/frameGenBackend';
+import {
+  imageEnhancementLabelKey,
+  normalizeImageEnhancementMode,
+  type ImageEnhancementMode,
+} from '../common/imageEnhancement';
 import NativeTouchOverlay from '../components/NativeTouchOverlay';
 import PortraitVirtualGamepad, {
   PortraitGamepadControl,
@@ -3981,6 +3986,17 @@ export function NativeStreamScreenBase({
           title: t('Toggle Performance'),
           active: showPerformance,
         });
+        const activeEnhancementMode = normalizeImageEnhancementMode(
+          settings.image_enhancement_mode,
+          settings.fsr,
+        );
+        items.push({
+          id: 'imageEnhancement',
+          title: `${t('ImageEnhancementTitle')}: ${t(
+            imageEnhancementLabelKey(activeEnhancementMode),
+          )}`,
+          active: activeEnhancementMode !== 'off',
+        });
         // Input cadence and frame multiplier are independent settings.
         // Reuses the settings-page values so both stay in sync.
         const frameGenMode = getFrameGenQuickMode(settings);
@@ -4201,6 +4217,47 @@ export function NativeStreamScreenBase({
         case 'togglePerformance':
           setShowPerformance(!showPerformance);
           break;
+        case 'imageEnhancement': {
+          const current = getSettings();
+          const currentMode = normalizeImageEnhancementMode(
+            current.image_enhancement_mode,
+            current.fsr,
+          );
+          const choice = await NativeInputDialog?.showPickerPopup?.({
+            title: t('ImageEnhancementTitle'),
+            items: [
+              {
+                id: 'off',
+                title: t('Disable'),
+                active: currentMode === 'off',
+              },
+              {
+                id: 'sharp',
+                title: t('ImageEnhancementSharp'),
+                active: currentMode === 'sharp',
+              },
+              {
+                id: 'natural',
+                title: t('ImageEnhancementNatural'),
+                active: currentMode === 'natural',
+              },
+            ],
+          }).catch(() => null);
+          if (choice?.action === 'select') {
+            const nextMode = normalizeImageEnhancementMode(
+              choice.id as ImageEnhancementMode,
+            );
+            const next = {
+              ...current,
+              image_enhancement_mode: nextMode,
+              fsr: nextMode !== 'off',
+            };
+            saveSettings(next);
+            setSettings(next);
+          }
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
+        }
         case 'lsfgPreset': {
           const hints = await readLsfgHints();
           const selected = currentPreset(settings)?.id;
@@ -4501,6 +4558,8 @@ export function NativeStreamScreenBase({
       pureStreamExit,
       route.params?.streamType,
       settings.enable_microphone,
+      settings.fsr,
+      settings.image_enhancement_mode,
       settings.power_on,
       settings.smart_frame_generation,
       settings.stream_fps,
@@ -4589,7 +4648,11 @@ export function NativeStreamScreenBase({
     }
   };
 
-  const useFsrRenderer = !!settings.fsr;
+  const imageEnhancementMode = normalizeImageEnhancementMode(
+    settings.image_enhancement_mode,
+    settings.fsr,
+  );
+  const useFsrRenderer = imageEnhancementMode !== 'off';
   const fsrSharpness = settings.fsr_display_options?.sharpness ?? 2;
   const handleNativePointerInput = React.useCallback(
     (event: PointerWireData) => {
@@ -4634,6 +4697,9 @@ export function NativeStreamScreenBase({
             flow={frameGenBackend === 'wfg_fast' ? 'fast' : 'balance'}
             bypass={!settings.smart_frame_generation}
             videoFps={settings.stream_fps ?? 0}
+            fsrEnabled={useFsrRenderer}
+            fsrSharpness={fsrSharpness}
+            enhancementMode={imageEnhancementMode}
           />
           <NativeTouchOverlay
             enabled={!!settings.native_touch && !isInPictureInPicture}
@@ -4658,6 +4724,7 @@ export function NativeStreamScreenBase({
             videoFormat={video_format || ''}
             fsrEnabled={useFsrRenderer}
             fsrSharpness={fsrSharpness}
+            enhancementMode={imageEnhancementMode}
             logVerbose={!!settings.debug}
             framegenMultiplier={
               settings.framegen_multiplier ?? DEFAULT_FRAME_GEN_MULTIPLIER
@@ -4681,35 +4748,17 @@ export function NativeStreamScreenBase({
       );
     }
 
-    if (useFsrRenderer) {
-      return (
-        <View style={containerStyle}>
-          <RTCFsrView
-            style={playerStyle}
-            zOrder={9}
-            objectFit={objectFit}
-            streamURL={remote}
-            videoFormat={video_format || ''}
-            fsrEnabled={true}
-            fsrSharpness={fsrSharpness}
-          />
-          <NativeTouchOverlay
-            enabled={!!settings.native_touch && !isInPictureInPicture}
-            videoFormat={video_format || ''}
-            onPointerInput={handleNativePointerInput}
-          />
-        </View>
-      );
-    }
-
     return (
       <View style={containerStyle}>
-        <RTCView
+        <RTCFsrView
           style={playerStyle}
           zOrder={9}
           objectFit={objectFit}
           streamURL={remote}
           videoFormat={video_format || ''}
+          fsrEnabled={useFsrRenderer}
+          fsrSharpness={fsrSharpness}
+          enhancementMode={imageEnhancementMode}
         />
         <NativeTouchOverlay
           enabled={!!settings.native_touch && !isInPictureInPicture}

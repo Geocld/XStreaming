@@ -166,6 +166,19 @@ public final class RTCWfgVideoView extends ViewGroup {
         addView(outputView);
     }
 
+    // Enhancement belongs to the final display output; WFG input textures stay untouched.
+    public void setFsrEnabled(boolean enabled) {
+        outputProcessor.setFsrEnabled(enabled);
+    }
+
+    public void setFsrSharpness(float sharpness) {
+        outputProcessor.setSharpness(sharpness / 10f);
+    }
+
+    public void setEnhancementMode(String mode) {
+        outputProcessor.setEnhancementMode(mode);
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();

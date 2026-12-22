@@ -426,6 +426,11 @@ export default {
     HoldButtonsSettingsDesc: 'ボタン維持の設定',
     'Hold Buttons': 'ホールドボタン',
     FSR_desc: 'FSRで画質向上',
+    ImageEnhancementTitle: '画質向上(FSR)',
+    ImageEnhancementDesc:
+      '選択中の解像度や帯域幅を変えず、ネイティブストリームの鮮明さを端末側で向上します。シャープは細部を直接強調し、ナチュラルは拡大時のみ輪郭を再構成し、それ以外では穏やかなシャープ処理を行います。GPU負荷が増加します。',
+    ImageEnhancementSharp: 'シャープ',
+    ImageEnhancementNatural: 'ナチュラル',
     SmartFrameGenerationTitle: 'スマートフレーム生成',
     SmartFrameGenerationDesc:
       'ネイティブストリーミングの滑らかさを向上するために中間フレームを生成します。最初にエンジンを選択してください。LSFGには対応するモデルファイルが必要ですが、WFGにはファイルが不要です。この機能はGPU負荷を増加させます。Snapdragon 8 Gen以降を推奨し、Dimensityやその他の端末ではまずWFGをお試しください。',

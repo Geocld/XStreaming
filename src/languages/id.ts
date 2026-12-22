@@ -499,6 +499,11 @@ export default {
     'Hold Buttons': 'Tombol Tahan',
     FSR_desc:
       'Aktifkan teknologi AMD FSR (FidelityFX Super Resolution) untuk meningkatkan ketajaman visual gambar tanpa menambah konsumsi bandwidth. Fitur ini meningkatkan beban prosesor dan grafis; gunakan dengan bijak.',
+    ImageEnhancementTitle: 'Peningkatan kualitas gambar(FSR)',
+    ImageEnhancementDesc:
+      'Meningkatkan kejernihan streaming native secara lokal tanpa mengubah resolusi atau bandwidth. Tajam memperkuat detail secara langsung; Natural merekonstruksi tepi hanya saat diperbesar dan menggunakan penajaman ringan pada kondisi lain. Fitur ini menambah beban GPU.',
+    ImageEnhancementSharp: 'Tajam',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Pembuatan frame cerdas',
     SmartFrameGenerationDesc:
       'Membuat frame perantara agar streaming native lebih lancar. Pilih mesin terlebih dahulu: LSFG memerlukan file model yang sesuai, sedangkan WFG tidak memerlukan file. Fitur ini menambah beban GPU. Snapdragon 8 Gen atau yang lebih baru disarankan; coba WFG terlebih dahulu pada perangkat Dimensity atau lainnya.',

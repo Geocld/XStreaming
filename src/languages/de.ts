@@ -463,6 +463,11 @@ export default {
     'Hold Buttons': 'Tasten halten',
     FSR_desc:
       'Enable FSR (FidelityFX Super Resolution) to improve image clarity without increasing bandwidth. It increases CPU/GPU load and may cause overheating on some devices. Use with care.',
+    ImageEnhancementTitle: 'Bildverbesserung(FSR)',
+    ImageEnhancementDesc:
+      'Verbessert die Klarheit des nativen Streams lokal, ohne Auflösung oder Bandbreite zu ändern. Scharf verstärkt Details direkt; Natürlich rekonstruiert Kanten nur beim Hochskalieren und schärft sonst sanft. Erhöht die GPU-Last.',
+    ImageEnhancementSharp: 'Scharf',
+    ImageEnhancementNatural: 'Natürlich',
     SmartFrameGenerationTitle: 'Smart Frame Generation',
     SmartFrameGenerationDesc:
       'Erzeugt Zwischenbilder für flüssigeres natives Streaming. Wählen Sie zuerst eine Engine: LSFG benötigt die passende Modelldatei, WFG benötigt keine Datei. Dies erhöht die GPU-Last. Snapdragon 8 Gen oder neuer wird empfohlen; auf Dimensity- oder anderen Geräten sollte zuerst WFG ausprobiert werden.',

@@ -17,13 +17,14 @@ const display = [
     ],
   },
   {
-    name: 'fsr',
+    name: 'image_enhancement_mode',
     type: 'radio',
-    title: t('FSR'),
-    description: t('FSR_desc'),
+    title: t('ImageEnhancementTitle'),
+    description: t('ImageEnhancementDesc'),
     data: [
-      {value: false, text: t('Disable')},
-      {value: true, text: t('Enable')},
+      {value: 'off', text: t('Disable')},
+      {value: 'sharp', text: t('ImageEnhancementSharp')},
+      {value: 'natural', text: t('ImageEnhancementNatural')},
     ],
   },
   {
