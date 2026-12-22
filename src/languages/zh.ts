@@ -495,6 +495,8 @@ export default {
     LsfgTry30: '30 帧游戏可将输入设为 30 FPS。',
     LsfgTryLower: '可降低分辨率或选择兼容优先。',
     LsfgModel: 'LSFG 模型',
+    LsfgModelHelp:
+      'LSFG 3.1 默认兼容更多设备。LSFG 4.0 不支持所有设备；为获得更好的体验，建议仅在骁龙 8 Elite 或更高性能设备上使用。',
     LsfgEdge: 'LSFG 边缘保护',
     LsfgOff: '关闭',
     LsfgOn: '开启',
@@ -536,6 +538,27 @@ export default {
     LsfgFileNotImported: '未导入',
     LsfgImportTargetHelp:
       '先选择模型，再点击下方按钮导入对应文件。重新导入会替换该模型的旧文件，不影响另一模型。',
+    LsfgDllGuideTitle: '如何获取 LSFG DLL',
+    LsfgDllGuideEntry: '如何获取 DLL 文件？',
+    LsfgDllGuideIntroTitle: '准备工作',
+    LsfgDllGuideIntroBody:
+      '你需要在 Steam 中拥有 Lossless Scaling，并通过 Windows 电脑取得所需文件。DLL 仅用于 LSFG；WFG 无需导入文件。',
+    LsfgDllGuideVersionTitle: '在 Steam 中选择版本',
+    LsfgDllGuideVersionBody:
+      '在 Steam 库中右键 Lossless Scaling，打开“属性 → 游戏版本与测试版”。LSFG 4.0 使用默认公开版本；LSFG 3.1 使用 lsfg-vk 分支，请不要选择名称相近但更旧的 legacy_3.1 分支。',
+    LsfgDllGuideFolderTitle: '打开本地文件夹',
+    LsfgDllGuideFolderBody:
+      '等待 Steam 完成更新，然后右键 Lossless Scaling，选择“管理 → 浏览本地文件”。常见路径为 C:\\Program Files (x86)\\Steam\\steamapps\\common\\Lossless Scaling；即使安装在其他磁盘，Steam 也会打开正确目录。',
+    LsfgDllGuideCopyTitle: '复制对应的 DLL',
+    LsfgDllGuideCopyBody:
+      'LSFG 4.0 复制 Lossless.dll，LSFG 3.1 复制 lsfg-vk.dll。保持原始文件名，并将文件传到安卓设备的 Downloads 文件夹。如果需要两个版本，请在切换 Steam 分支前先复制第一个文件，因为切换分支会替换安装目录中的文件。',
+    LsfgDllGuideImportTitle: '回到应用导入',
+    LsfgDllGuideImportBody:
+      '打开“设置 → 智能插帧 → LSFG 模型文件”，选择对应模型，再点击导入按钮并从 Downloads 中选择文件。重新导入其中一个模型不会删除另一个模型的文件。',
+    LsfgDllGuideCheckTitle: '找不到文件或导入失败？',
+    LsfgDllGuideCheckBody:
+      'LosslessScaling.dll 是另一个文件，重命名也不能使用。若 Lossless.dll 不兼容 LSFG 4.0，请确认已切回 Steam 默认分支，等待更新完成后重新复制。',
+    LsfgDllGuideBack: '返回模型文件导入',
     LsfgFileRequiredTitle: '需要 LSFG 模型文件',
     LsfgFileRequired:
       '当前 LSFG 设置需要 {{file}}。请先导入文件，再启用或保存。',

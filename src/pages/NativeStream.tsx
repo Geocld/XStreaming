@@ -4249,6 +4249,7 @@ export function NativeStreamScreenBase({
         <PerfPanel
           performance={performance}
           streamType={route.params?.streamType}
+          onClose={() => setShowPerformance(false)}
         />
       );
     } else {

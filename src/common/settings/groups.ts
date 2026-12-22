@@ -2,6 +2,7 @@ export type SettingsGroupId =
   | 'bases'
   | 'xcloud'
   | 'display'
+  | 'framegen'
   | 'gamepad'
   | 'vgamepad'
   | 'audio'
@@ -35,7 +36,13 @@ export const SETTINGS_GROUPS: SettingsGroupDefinition[] = [
     id: 'display',
     icon: 'monitor',
     titleKey: 'DisplaySettings',
-    summaryKeys: ['Resolution', 'SmartFrameGenerationTitle'],
+    summaryKeys: ['Resolution', 'Video stream format'],
+  },
+  {
+    id: 'framegen',
+    icon: 'motion-play-outline',
+    titleKey: 'SmartFrameGenerationTitle',
+    summaryKeys: ['FrameGenBackendTitle', 'LsfgPreset'],
   },
   {
     id: 'gamepad',

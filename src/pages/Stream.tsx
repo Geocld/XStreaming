@@ -2178,7 +2178,10 @@ function StreamScreen({ navigation, route }: any) {
       )}
 
       {!isInPictureInPicture && showPerformance && isNativeLikeKernel && (
-        <PerfPanel performance={performance} />
+        <PerfPanel
+          performance={performance}
+          onClose={() => setShowPerformance(false)}
+        />
       )}
 
       {renderVirtualGamepad()}

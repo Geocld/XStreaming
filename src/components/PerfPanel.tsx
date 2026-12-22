@@ -1,5 +1,5 @@
 import React from 'react';
-import {StyleSheet, View, NativeModules} from 'react-native';
+import {NativeModules, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from 'react-native-paper';
 import {useTranslation} from 'react-i18next';
 import {isWfgBackend} from '../common/frameGenBackend';
@@ -13,9 +13,14 @@ const {BatteryModule} = NativeModules;
 type Props = {
   performance: any;
   streamType?: string;
+  onClose?: () => void;
 };
 
-const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
+const PerfPanel: React.FC<Props> = ({
+  performance = {},
+  streamType,
+  onClose,
+}) => {
   const {t} = useTranslation();
   const settings = getSettings();
   const [battery, setBattery] = React.useState(100);
@@ -177,6 +182,34 @@ const PerfPanel: React.FC<Props> = ({performance = {}, streamType}) => {
             <Text style={styles.text}>{renderBattery(battery)}</Text>
           </View>
         )}
+        {isHorizon && onClose ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Close')}
+            hitSlop={6}
+            onPress={onClose}
+            style={({pressed}) => [
+              styles.closeButton,
+              styles.closeButtonH,
+              pressed && styles.closeButtonPressed,
+            ]}>
+            <Text style={styles.closeText}>×</Text>
+          </Pressable>
+        ) : null}
+        {!isHorizon && onClose ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Close')}
+            hitSlop={6}
+            onPress={onClose}
+            style={({pressed}) => [
+              styles.closeButton,
+              styles.closeButtonV,
+              pressed && styles.closeButtonPressed,
+            ]}>
+            <Text style={styles.closeText}>×</Text>
+          </Pressable>
+        ) : null}
       </View>
       {!!limitHint && (
         <Text style={styles.failure}>
@@ -232,7 +265,36 @@ const styles = StyleSheet.create({
   },
   wrapperV: {
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    padding: 2,
+    paddingVertical: 2,
+    paddingLeft: 2,
+    paddingRight: 26,
+    position: 'relative',
+  },
+  closeButton: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  closeButtonH: {
+    flexShrink: 0,
+    marginHorizontal: 3,
+  },
+  closeButtonV: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+  },
+  closeButtonPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  closeText: {
+    color: '#fff',
+    fontSize: 17,
+    lineHeight: 19,
+    fontWeight: '500',
   },
   failure: {
     alignSelf: 'center',

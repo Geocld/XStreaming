@@ -7,6 +7,8 @@ const base = {
   framegen_pyramid: 0,
 };
 
+export const DEFAULT_LSFG_PRESET_ID = 'compat';
+
 export const lsfgPresets = [
   {
     id: 'compat',

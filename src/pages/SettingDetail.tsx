@@ -23,7 +23,12 @@ import Slider from '@react-native-community/slider';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector} from 'react-redux';
 import {getSettings, saveSettings} from '../store/settingStore';
-import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {
+  currentPreset,
+  DEFAULT_LSFG_PRESET_ID,
+  lsfgPresets,
+  presetOptions,
+} from '../common/lsfgPresets';
 import {readLsfgHints} from '../common/lsfgHints';
 import {isWfgBackend} from '../common/frameGenBackend';
 import {clearStreamToken} from '../store/streamTokenStore';
@@ -38,6 +43,7 @@ import GamepadFooterHints from '../components/GamepadFooterHints';
 
 import bases from '../common/settings/bases';
 import display from '../common/settings/display';
+import framegen from '../common/settings/framegen';
 import gamepad from '../common/settings/gamepad';
 import vgamepad from '../common/settings/vgamepad';
 import audio from '../common/settings/audio';
@@ -134,6 +140,7 @@ function SettingDetailScreen({navigation, route}) {
       const settingsMeta = [
         ...bases,
         ...display,
+        ...framegen,
         ...gamepad,
         ...vgamepad,
         ...audio,
@@ -151,9 +158,7 @@ function SettingDetailScreen({navigation, route}) {
       });
 
       if (name === 'lsfg_preset') {
-        currentVal = isWfgBackend(_settings.framegen_backend)
-          ? ''
-          : currentPreset(_settings)?.id ?? '';
+        currentVal = currentPreset(_settings)?.id ?? DEFAULT_LSFG_PRESET_ID;
         metas = {...metas, data: presetOptions(t, {})};
         readLsfgHints().then(hints => {
           setImportedDll(hints.imported || '');
@@ -162,7 +167,7 @@ function SettingDetailScreen({navigation, route}) {
         });
       }
       if (name === 'smart_frame_generation_dll') {
-        currentVal = route.params?.model ?? _settings.framegen_model ?? 0;
+        currentVal = route.params?.model ?? _settings.framegen_model ?? 1;
       }
       if (name === 'framegen_guard') {
         const legacy = _settings.framegen_model === 1;
@@ -528,13 +533,16 @@ function SettingDetailScreen({navigation, route}) {
   }, [currentMetas, importedDll, t]);
 
   const numOptions = optionsList.length;
+  const hasDllGuide =
+    currentMetas?.name === 'smart_frame_generation_dll';
   const isOptionDisabled = (_item: {value: any}) => false;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
+  const dllGuideIndex = hasDllGuide ? numOptions : -1;
   const saveButtonIndex = isSliderType
     ? 1
     : hasCustomBitrateSlider
     ? numOptions + 1
-    : numOptions;
+    : numOptions + (hasDllGuide ? 1 : 0);
   const backButtonIndex = saveButtonIndex + 1;
   const totalTargets = backButtonIndex + 1;
 
@@ -572,7 +580,9 @@ function SettingDetailScreen({navigation, route}) {
       }
     },
     onSelect: () => {
-      if (focusedIndex === saveButtonIndex) {
+      if (focusedIndex === dllGuideIndex) {
+        navigation.navigate('LsfgDllGuide');
+      } else if (focusedIndex === saveButtonIndex) {
         handleSave();
       } else if (focusedIndex === backButtonIndex) {
         navigation.goBack();
@@ -635,6 +645,23 @@ function SettingDetailScreen({navigation, route}) {
             {optionsList.map((item, idx) => renderRadioItem(item, idx))}
           </RadioButton.Group>
           <Text style={styles.actionStatus}>{t('LsfgImportTargetHelp')}</Text>
+          <Button
+            icon="help-circle-outline"
+            mode={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === dllGuideIndex
+                ? 'contained'
+                : 'outlined'
+            }
+            style={[
+              styles.guideButton,
+              (isGamepadActive || Platform.isTV) &&
+                focusedIndex === dllGuideIndex &&
+                styles.tvButtonFocused,
+            ]}
+            onPress={() => navigation.navigate('LsfgDllGuide')}>
+            {t('LsfgDllGuideEntry')}
+          </Button>
         </View>
       );
     }
@@ -792,7 +819,6 @@ function SettingDetailScreen({navigation, route}) {
         contentContainerStyle={
           isGamepadActive || Platform.isTV ? {paddingBottom: 64} : undefined
         }>
-        {current === 'lsfg_preset' && renderOptions()}
         <Card style={heroCardStyle}>
           <Card.Content>
             <Text style={heroDescStyle}>{currentMetas?.description || ''}</Text>
@@ -804,7 +830,7 @@ function SettingDetailScreen({navigation, route}) {
 
         <Divider />
 
-        {current !== 'lsfg_preset' && renderOptions()}
+        {renderOptions()}
       </ScrollView>
 
       <View style={styles.buttonWrap}>
@@ -908,7 +934,12 @@ const styles = StyleSheet.create({
   },
   actionStatus: {
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  guideButton: {
+    marginHorizontal: 16,
+    marginBottom: 12,
   },
   slider: {
     width: '100%',

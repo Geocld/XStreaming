@@ -1312,7 +1312,11 @@ function NanoStreamScreen({navigation, route}: any) {
         />
       </View>
       {showPerformance && (
-        <PerfPanel performance={performance} streamType={streamType} />
+        <PerfPanel
+          performance={performance}
+          streamType={streamType}
+          onClose={() => setShowPerformance(false)}
+        />
       )}
       <RecordingIndicator visible={isRecording} />
       {renderVirtualGamepad()}
