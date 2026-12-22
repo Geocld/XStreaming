@@ -404,6 +404,12 @@ export default {
       'NAT failed. If you are trying remote streaming, make sure the router is configured correctly and port forwarding is set. If remote streaming still cannot be resolved, use the official Xbox app.',
     'Reconnected failed':
       'Network changed and reconnection failed. Please reconnect.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Kein 1440p-Video empfangen. Automatisch auf 1080p gewechselt.',
+    'No video after switching resolution. Reconnecting...':
+      'Nach dem Wechsel der Auflösung kein Video. Verbindung wird wiederhergestellt...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'Die automatische Videowiederherstellung ist fehlgeschlagen. Bitte manuell erneut verbinden.',
     Nano: 'Nano (experimentell)',
     renderEngineTitle: 'Rendering engine',
     renderEngineDesc:
@@ -457,6 +463,11 @@ export default {
     'Hold Buttons': 'Tasten halten',
     FSR_desc:
       'Enable FSR (FidelityFX Super Resolution) to improve image clarity without increasing bandwidth. It increases CPU/GPU load and may cause overheating on some devices. Use with care.',
+    ImageEnhancementTitle: 'Bildverbesserung(FSR)',
+    ImageEnhancementDesc:
+      'Verbessert die Klarheit des nativen Streams lokal, ohne Auflösung oder Bandbreite zu ändern. Scharf verstärkt Details direkt; Natürlich rekonstruiert Kanten nur beim Hochskalieren und schärft sonst sanft. Erhöht die GPU-Last.',
+    ImageEnhancementSharp: 'Scharf',
+    ImageEnhancementNatural: 'Natürlich',
     SmartFrameGenerationTitle: 'Smart Frame Generation',
     SmartFrameGenerationDesc:
       'Erzeugt Zwischenbilder für flüssigeres natives Streaming. Wählen Sie zuerst eine Engine: LSFG benötigt die passende Modelldatei, WFG benötigt keine Datei. Dies erhöht die GPU-Last. Snapdragon 8 Gen oder neuer wird empfohlen; auf Dimensity- oder anderen Geräten sollte zuerst WFG ausprobiert werden.',

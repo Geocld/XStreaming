@@ -51,4 +51,9 @@ public class RTCFsrVideoViewManager extends SimpleViewManager<RTCFsrVideoView> {
     public void setFsrSharpness(RTCFsrVideoView view, float sharpness) {
         view.setFsrSharpness(sharpness);
     }
+
+    @ReactProp(name = "enhancementMode")
+    public void setEnhancementMode(RTCFsrVideoView view, String mode) {
+        view.setEnhancementMode(mode);
+    }
 }

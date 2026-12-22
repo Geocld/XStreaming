@@ -384,6 +384,12 @@ export default {
     'NAT failed':
       'NAT失敗，如果你正在嘗試遠端串流，請確認已正確設定路由器並完成連接埠轉發。如果仍無法解決遠端串流，請使用官方 Xbox 應用。',
     'Reconnected failed': '網絡發生了變化，重連失敗，請重新連接',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '未收到 1440p 視訊，已自動切換至 1080p',
+    'No video after switching resolution. Reconnecting...':
+      '切換解析度後仍無畫面，正在重新連線...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      '自動恢復畫面失敗，請手動重新連線',
     Nano: 'Nano (實驗性)',
     renderEngineTitle: '渲染引擎',
     renderEngineDesc: '你可以選擇 Native/Nano/Webview 渲染引擎來播放影片串流。',
@@ -434,6 +440,11 @@ export default {
     'Hold Buttons': '保持按鍵',
     FSR_desc:
       '啟用 FSR (FidelityFX Super Resolution) 改善畫面清晰度，不增加頻寬但會提高 CPU/GPU 負載，部分裝置可能會過熱，請斟酌使用。',
+    ImageEnhancementTitle: '畫質增強(FSR)',
+    ImageEnhancementDesc:
+      '在本機提升原生串流畫面清晰度，不改變目前解析度和頻寬。清晰模式直接增強細節；自然模式僅在畫面需要放大時重建邊緣，否則使用柔和銳化。開啟後會增加 GPU 負載。',
+    ImageEnhancementSharp: '清晰',
+    ImageEnhancementNatural: '自然',
     SmartFrameGenerationTitle: '智慧插幀',
     SmartFrameGenerationDesc:
       '為原生串流產生中間幀以提升流暢度。請先選擇插幀引擎：LSFG 需要匯入對應模型檔案，WFG 無需檔案。此功能會增加 GPU 負載，建議 Snapdragon 8 Gen 以上裝置使用；天璣或其他裝置可優先嘗試 WFG。',

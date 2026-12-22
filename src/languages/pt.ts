@@ -418,6 +418,12 @@ export default {
       'Falha na conexão NAT. Não foi possível estabelecer a conexão remota. Verifique sua conexão com a internet e as configurações do roteador. Se o problema persistir, tente usar o aplicativo oficial do Xbox.',
     'Reconnected failed':
       'A rede mudou e não foi possível reconectar. Conecte-se novamente e tente outra vez.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Nenhum vídeo em 1440p foi recebido. Alterado automaticamente para 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'Sem vídeo após alterar a resolução. Reconectando...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'A recuperação automática do vídeo falhou. Reconecte manualmente.',
     Nano: 'Nano (experimental)',
     renderEngineTitle: 'Motor de processamento de vídeo',
     renderEngineDesc:
@@ -472,6 +478,11 @@ export default {
     'Hold Buttons': 'Manter botões pressionados',
     FSR_desc:
       'Ative o FSR (FidelityFX Super Resolution) para melhorar a nitidez da imagem sem aumentar o uso da internet. Isso aumenta o uso do processador e da placa gráfica e pode causar aquecimento em alguns dispositivos. Use com cuidado.',
+    ImageEnhancementTitle: 'Aprimoramento de imagem(FSR)',
+    ImageEnhancementDesc:
+      'Melhora localmente a nitidez do streaming nativo sem alterar a resolução ou a largura de banda. Nítido realça os detalhes diretamente; Natural reconstrói as bordas apenas ao ampliar e aplica nitidez suave nos demais casos. Aumenta a carga da GPU.',
+    ImageEnhancementSharp: 'Nítido',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Geração inteligente de quadros',
     SmartFrameGenerationDesc:
       'Gera quadros intermediários para tornar o streaming nativo mais fluido. Primeiro selecione um motor: o LSFG exige o arquivo de modelo correspondente, enquanto o WFG não exige arquivo. Isso aumenta a carga da GPU. Snapdragon 8 Gen ou superior é recomendado; experimente primeiro o WFG em dispositivos Dimensity ou outros.',

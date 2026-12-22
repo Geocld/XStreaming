@@ -14,6 +14,11 @@ import {
 } from '../utils/virtualMacro';
 import { DEFAULT_THEME_PRIMARY_COLOR } from '../utils/themeColor';
 import { getSystemLocale } from '../utils/locale';
+import {
+  DEFAULT_IMAGE_ENHANCEMENT_MODE,
+  normalizeImageEnhancementMode,
+  type ImageEnhancementMode,
+} from '../common/imageEnhancement';
 const log = debugFactory('settingStore');
 
 export const SETTINGS_CHANGED_EVENT = 'SETTINGS_CHANGED';
@@ -106,6 +111,7 @@ export type Settings = {
   theme_primary_color: string;
   show_menu: boolean;
   fsr: boolean;
+  image_enhancement_mode: ImageEnhancementMode;
   smart_frame_generation: boolean;
   framegen_backend: FrameGenBackend;
   framegen_multiplier: number;
@@ -208,6 +214,7 @@ const defaultSettings: Settings = {
   theme_primary_color: DEFAULT_THEME_PRIMARY_COLOR,
   show_menu: false,
   fsr: false,
+  image_enhancement_mode: DEFAULT_IMAGE_ENHANCEMENT_MODE,
   smart_frame_generation: false,
   framegen_backend: DEFAULT_FRAME_GEN_BACKEND,
   framegen_multiplier: DEFAULT_FRAME_GEN_MULTIPLIER,
@@ -233,6 +240,11 @@ export const saveSettings = (settings: Settings) => {
   totalSettings.framegen_backend = normalizeFrameGenBackend(
     totalSettings.framegen_backend,
   );
+  totalSettings.image_enhancement_mode = normalizeImageEnhancementMode(
+    settings.image_enhancement_mode,
+    settings.fsr,
+  );
+  totalSettings.fsr = totalSettings.image_enhancement_mode !== 'off';
   const stereoAudioValue = (totalSettings as any).enable_stereo_audio;
   totalSettings.enable_stereo_audio =
     stereoAudioValue === true || stereoAudioValue === 'true';
@@ -285,6 +297,11 @@ export const getSettings = (): Settings => {
     merged.framegen_backend = normalizeFrameGenBackend(
       merged.framegen_backend,
     );
+    merged.image_enhancement_mode = normalizeImageEnhancementMode(
+      _settings.image_enhancement_mode,
+      _settings.fsr,
+    );
+    merged.fsr = merged.image_enhancement_mode !== 'off';
     merged.locale_follow_system = hasLocaleFollowSystem
       ? !!_settings.locale_follow_system
       : false;

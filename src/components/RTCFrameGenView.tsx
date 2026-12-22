@@ -15,6 +15,7 @@ type Props = ViewProps & {
   videoFormat?: string;
   fsrEnabled?: boolean;
   fsrSharpness?: number;
+  enhancementMode?: 'off' | 'sharp' | 'natural';
   logVerbose?: boolean;
   framegenMultiplier?: number;
   framegenQuality?: number;

@@ -497,6 +497,10 @@ public class RTCFsrVideoView extends ViewGroup {
         fsrVideoProcessor.setSharpness(sharpness / 10f);
     }
 
+    public void setEnhancementMode(String mode) {
+        fsrVideoProcessor.setEnhancementMode(mode);
+    }
+
     private void tryAddRendererToVideoTrack() {
         if (!rendererAttached && videoTrack != null && ViewCompat.isAttachedToWindow(this)) {
             EglBase.Context sharedContext = EglUtils.getRootEglBaseContext();

@@ -90,7 +90,9 @@ export default class InputChannel extends BaseChannel {
 
   constructor(channelName: string, client: any) {
     super(channelName, client);
-    const size = streamDimensions(getSettings().resolution);
+    const size = streamDimensions(
+      client.homeResolution ?? getSettings().resolution,
+    );
     this._serverWidth = size.horizontal;
     this._serverHeight = size.vertical;
   }

@@ -476,6 +476,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
         outputVideoProcessor.setSharpness(sharpness / 10f);
     }
 
+    public void setEnhancementMode(String mode) {
+        outputVideoProcessor.setEnhancementMode(mode);
+    }
+
     public void setLogVerbose(boolean enabled) {
         logVerbose = enabled;
         FrameGenLog.configure(getContext(), enabled);

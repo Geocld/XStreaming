@@ -174,11 +174,7 @@ const withSolidPageBackground = (ScreenComponent: any) => {
   return WrappedScreen;
 };
 
-const forSettingsSlide = ({
-  current,
-  inverted,
-  layouts: {screen},
-}: any) => ({
+const forSettingsSlide = ({current, inverted, layouts: {screen}}: any) => ({
   cardStyle: {
     opacity: current.progress.interpolate({
       inputRange: [0, 0.25, 1],

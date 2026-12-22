@@ -440,6 +440,12 @@ export default {
       'Negosiasi koneksi NAT gagal. Jika menggunakan streaming jarak jauh, pastikan router Anda mendukung UPnP atau telah dikonfigurasi port forwarding. Jika tetap bermasalah, gunakan aplikasi resmi Xbox.',
     'Reconnected failed':
       'Jaringan terputus atau beralih dan gagal menyambung kembali. Silakan hubungkan ulang sesi streaming.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Video 1440p tidak diterima. Otomatis beralih ke 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'Tidak ada video setelah mengganti resolusi. Menyambungkan ulang...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'Pemulihan video otomatis gagal. Silakan sambungkan ulang secara manual.',
     Nano: 'Nano (Eksperimental)',
     renderEngineTitle: 'Mesin render video',
     renderEngineDesc:
@@ -493,6 +499,11 @@ export default {
     'Hold Buttons': 'Tombol Tahan',
     FSR_desc:
       'Aktifkan teknologi AMD FSR (FidelityFX Super Resolution) untuk meningkatkan ketajaman visual gambar tanpa menambah konsumsi bandwidth. Fitur ini meningkatkan beban prosesor dan grafis; gunakan dengan bijak.',
+    ImageEnhancementTitle: 'Peningkatan kualitas gambar(FSR)',
+    ImageEnhancementDesc:
+      'Meningkatkan kejernihan streaming native secara lokal tanpa mengubah resolusi atau bandwidth. Tajam memperkuat detail secara langsung; Natural merekonstruksi tepi hanya saat diperbesar dan menggunakan penajaman ringan pada kondisi lain. Fitur ini menambah beban GPU.',
+    ImageEnhancementSharp: 'Tajam',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Pembuatan frame cerdas',
     SmartFrameGenerationDesc:
       'Membuat frame perantara agar streaming native lebih lancar. Pilih mesin terlebih dahulu: LSFG memerlukan file model yang sesuai, sedangkan WFG tidak memerlukan file. Fitur ini menambah beban GPU. Snapdragon 8 Gen atau yang lebih baru disarankan; coba WFG terlebih dahulu pada perangkat Dimensity atau lainnya.',
