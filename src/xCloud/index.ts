@@ -470,6 +470,13 @@ export default class XcloudApi {
     }
   }
 
+  async reconnectSession(): Promise<any> {
+    // Reuse the active server session while rebuilding only WebRTC transport.
+    this.isStoped = false;
+    await this.waitState();
+    return await this.getConfiguration();
+  }
+
   // Check host streaming status is ready or not
   async waitState(): Promise<any> {
     try {

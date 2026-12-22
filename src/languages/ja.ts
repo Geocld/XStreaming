@@ -372,6 +372,12 @@ export default {
     'Streaming is closed': '終了しました',
     'NAT failed': 'NAT失敗।ルーター設定を確認।',
     'Reconnected failed': '再接続失敗',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '1440p映像を受信できなかったため、自動的に1080pへ切り替えました。',
+    'No video after switching resolution. Reconnecting...':
+      '解像度の切り替え後も映像がありません。再接続しています...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      '映像を自動復旧できませんでした。手動で再接続してください。',
     Nano: 'Nano (実験的)',
     renderEngineTitle: 'エンジン',
     renderEngineDesc:
@@ -420,6 +426,11 @@ export default {
     HoldButtonsSettingsDesc: 'ボタン維持の設定',
     'Hold Buttons': 'ホールドボタン',
     FSR_desc: 'FSRで画質向上',
+    ImageEnhancementTitle: '画質向上(FSR)',
+    ImageEnhancementDesc:
+      '選択中の解像度や帯域幅を変えず、ネイティブストリームの鮮明さを端末側で向上します。シャープは細部を直接強調し、ナチュラルは拡大時のみ輪郭を再構成し、それ以外では穏やかなシャープ処理を行います。GPU負荷が増加します。',
+    ImageEnhancementSharp: 'シャープ',
+    ImageEnhancementNatural: 'ナチュラル',
     SmartFrameGenerationTitle: 'スマートフレーム生成',
     SmartFrameGenerationDesc:
       'ネイティブストリーミングの滑らかさを向上するために中間フレームを生成します。最初にエンジンを選択してください。LSFGには対応するモデルファイルが必要ですが、WFGにはファイルが不要です。この機能はGPU負荷を増加させます。Snapdragon 8 Gen以降を推奨し、Dimensityやその他の端末ではまずWFGをお試しください。',

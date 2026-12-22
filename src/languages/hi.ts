@@ -381,6 +381,12 @@ export default {
     'Streaming is closed': 'स्ट्रीमिंग बंद है',
     'NAT failed': 'NAT विफल। राउटर सेटिंग्स की जाँच करें।',
     'Reconnected failed': 'पुन: कनेक्शन विफल रहा।',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '1440p वीडियो नहीं मिला। अपने आप 1080p पर स्विच किया गया।',
+    'No video after switching resolution. Reconnecting...':
+      'रिज़ॉल्यूशन बदलने के बाद भी वीडियो नहीं मिला। फिर से कनेक्ट किया जा रहा है...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'वीडियो अपने आप बहाल नहीं हुआ। कृपया मैन्युअल रूप से फिर कनेक्ट करें।',
     Nano: 'Nano (प्रयोगात्मक)',
     renderEngineTitle: 'रेंडरिंग इंजन',
     renderEngineDesc:
@@ -431,6 +437,11 @@ export default {
     HoldButtonsSettingsDesc: 'बटन को दबाए रखने के लिए इसका उपयोग करें।',
     'Hold Buttons': 'होल्ड बटन',
     FSR_desc: 'FSR के साथ बेहतर स्पष्टता पाएं।',
+    ImageEnhancementTitle: 'चित्र गुणवत्ता संवर्धन',
+    ImageEnhancementDesc:
+      'चुने गए रिज़ॉल्यूशन या बैंडविड्थ को बदले बिना नेटिव स्ट्रीम की स्पष्टता स्थानीय रूप से बढ़ाता है। शार्प सीधे विवरण बढ़ाता है; नैचुरल केवल स्केलिंग के समय किनारों का पुनर्निर्माण करता है और अन्यथा हल्की शार्पनिंग लगाता है। इससे GPU लोड बढ़ता है।',
+    ImageEnhancementSharp: 'शार्प',
+    ImageEnhancementNatural: 'नैचुरल',
     SmartFrameGenerationTitle: 'स्मार्ट फ्रेम जनरेशन',
     SmartFrameGenerationDesc:
       'नेटिव स्ट्रीमिंग को अधिक स्मूथ बनाने के लिए बीच के फ्रेम बनाता है। पहले इंजन चुनें: LSFG को संबंधित मॉडल फ़ाइल चाहिए, जबकि WFG को किसी फ़ाइल की आवश्यकता नहीं है। इससे GPU लोड बढ़ता है। Snapdragon 8 Gen या नया डिवाइस अनुशंसित है; Dimensity या अन्य डिवाइस पर पहले WFG आज़माएँ।',

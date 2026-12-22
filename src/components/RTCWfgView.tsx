@@ -16,6 +16,9 @@ type Props = ViewProps & {
   flow: 'balance' | 'fast';
   bypass?: boolean;
   videoFps?: number;
+  fsrEnabled?: boolean;
+  fsrSharpness?: number;
+  enhancementMode?: 'off' | 'sharp' | 'natural';
 };
 
 const NativeRTCWfgVideoView =

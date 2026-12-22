@@ -334,6 +334,12 @@ export default {
     'Streaming is closed': 'Streaming cerrado',
     'NAT failed': 'Fallo de NAT. Revisa el router.',
     'Reconnected failed': 'Fallo al reconectar.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'No se recibió vídeo a 1440p. Se cambió automáticamente a 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'No hay vídeo tras cambiar la resolución. Reconectando...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'La recuperación automática del vídeo falló. Vuelve a conectarte manualmente.',
     Nano: 'Nano (experimental)',
     renderEngineTitle: 'Motor de renderizado',
     renderEngineDesc:
@@ -381,6 +387,11 @@ export default {
     HoldButtonsSettingsDesc: 'Configura botones de pulsación larga.',
     'Hold Buttons': 'Mantener botones',
     FSR_desc: 'Mejora la imagen con FSR.',
+    ImageEnhancementTitle: 'Mejora de imagen(FSR)',
+    ImageEnhancementDesc:
+      'Mejora localmente la claridad del streaming nativo sin cambiar la resolución ni el ancho de banda. Nítido realza los detalles; Natural reconstruye bordes solo al ampliar y aplica un enfoque suave en los demás casos. Aumenta la carga de la GPU.',
+    ImageEnhancementSharp: 'Nítido',
+    ImageEnhancementNatural: 'Natural',
     SmartFrameGenerationTitle: 'Generación inteligente de fotogramas',
     SmartFrameGenerationDesc:
       'Genera fotogramas intermedios para mejorar la fluidez de la transmisión nativa. Primero selecciona un motor: LSFG requiere su archivo de modelo, mientras que WFG no requiere archivos. Esto aumenta la carga de la GPU. Se recomienda Snapdragon 8 Gen o superior; prueba primero WFG en dispositivos Dimensity u otros.',

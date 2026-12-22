@@ -56,4 +56,19 @@ public final class RTCWfgVideoViewManager extends SimpleViewManager<RTCWfgVideoV
     public void setVideoFps(RTCWfgVideoView view, int videoFps) {
         view.setVideoFps(videoFps);
     }
+
+    @ReactProp(name = "fsrEnabled", defaultBoolean = false)
+    public void setFsrEnabled(RTCWfgVideoView view, boolean enabled) {
+        view.setFsrEnabled(enabled);
+    }
+
+    @ReactProp(name = "fsrSharpness", defaultFloat = 2f)
+    public void setFsrSharpness(RTCWfgVideoView view, float sharpness) {
+        view.setFsrSharpness(sharpness);
+    }
+
+    @ReactProp(name = "enhancementMode")
+    public void setEnhancementMode(RTCWfgVideoView view, String mode) {
+        view.setEnhancementMode(mode);
+    }
 }
