@@ -111,7 +111,7 @@ export function frameGenSettings(
       name: 'framegen_pyramid',
       type: 'radio',
       title: t('PyramidMode'),
-      description: t(dedicated ? 'PyramidHelp' : 'Lsfg4PyramidHelp'),
+      description: t('PyramidHelp'),
       data: [
         {value: 0, text: t('Auto')},
         {value: 1, text: t('PyramidOriginal')},

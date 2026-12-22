@@ -65,7 +65,13 @@ test.each(['classic', 'lsfg4', 'vulkan31'] as const)(
       ]),
     );
     expect(names.includes('framegen_precision')).toBe(profile !== 'classic');
-    expect(names.includes('framegen_pyramid')).toBe(profile !== 'classic');
+    const pyramid = items.find(item => item.name === 'framegen_pyramid');
+    if (profile === 'classic') {
+      expect(pyramid).toBeUndefined();
+    } else {
+      expect(pyramid?.description).toBe('PyramidHelp');
+      expect(pyramid?.data?.map(item => item.value)).toEqual([0, 1, 2]);
+    }
     const guard = items.find(item => item.name === 'framegen_guard');
     const choices = profile === 'vulkan31' ? [0, 2, 1] : [0, 1];
     expect(guard?.data?.map(item => item.value)).toEqual(choices);

@@ -1017,7 +1017,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     LsfgRuntime.activeKernel = started == Lsfg31Backend.CLASSIC
                             ? "LSFG 3.1 Classic FP32" + (guard == 0 ? "" : " + Guard")
                             : model + (legacy ? " Vulkan " : " ") + precision
-                            + (pyramid == 0 && !legacy ? "Auto→" : "") + name
+                            + (pyramid == 0 ? "Auto→" : "") + name
                             + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
                 }
             } else {

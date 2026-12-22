@@ -113,6 +113,8 @@ The final build was also exercised with Xbox home streaming on the Samsung phone
 
 ## Dedicated LSFG 3.1 preprocessing
 
-Auto retains Original on 3.1. Tiled is a separate override for the first luminance pyramid pass. It uses 16 × 16 workgroups. Test both paths on each device at fixed flow and precision, with protection off.
+With **3.1 Vulkan** selected, leave **Preprocessing** on **Auto**. At startup the app times the Original and Tiled luminance passes on the current GPU. The performance panel shows the selected path. Choosing **Original** or **Tiled** skips this measurement. The separate 3.1 backend preference controls which DLL is used. Classic always uses Original.
+
+The probe runs on cleared internal textures before the first frame. After warming up both kernels it alternates their order over three pairs, using at most 12 by 8 workgroups per pass. Tiled uses 16 by 16 threads. Auto selects it when its median GPU time is below 85% of Original. A small difference in this pass may disappear in the complete frame. Auto keeps Original when timestamps are unavailable or invalid, or the optional Tiled kernel cannot be created.
 
 In a 60-pair 720p running sequence at 75% flow, 2×, FP16, median submit-to-completion time fell from 37.51 to 25.02 ms on Adreno 650 and rose from 2.04 to 2.26 ms on Adreno 840. These exclude upload, readback and display. On Adreno 650 the mean absolute RGB error 4–24 pixels outside the runner changed from 10.11494 to 10.11510. Enabling protection with Tiled reduced this to 9.43464 but increased the median to 45.75 ms. The 4.0 measurements above use GPU timestamps and a different workload.

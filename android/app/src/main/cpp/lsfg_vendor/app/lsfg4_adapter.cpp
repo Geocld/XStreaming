@@ -292,10 +292,9 @@ bool Lsfg4Adapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue queu
         auto s = std::make_unique<Impl>();
         if (legacy && !classic) {
             s->model31=std::make_unique<FrameFlowAdapter>();
-            *selectedTiled=pyramidMode==2;
             if (!s->model31->init(physical, device, queue, family, path, extent, outputs,
                                   buffers, count, inverseScale, mixed, performance, edgeGuard,
-                                  *selectedTiled, error, errorCapacity)) return false;
+                                  pyramidMode, selectedTiled, error, errorCapacity)) return false;
             state=s.release();
             return true;
         }
