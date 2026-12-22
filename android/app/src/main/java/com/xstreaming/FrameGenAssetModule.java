@@ -2,9 +2,7 @@ package com.xstreaming;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.database.Cursor;
 import android.net.Uri;
-import android.provider.OpenableColumns;
 
 import androidx.annotation.Nullable;
 
@@ -19,8 +17,6 @@ import com.facebook.react.bridge.UiThreadUtil;
 import com.xstreaming.framegen.LsfgAsset;
 import com.xstreaming.framegen.LsfgRuntime;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 
 public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
@@ -70,7 +66,20 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void isLosslessDllImported(boolean legacy, Promise promise) {
-        promise.resolve(LsfgRuntime.imported(reactContext, LsfgAsset.forModel(legacy)));
+        promise.resolve(LsfgRuntime.available(reactContext, legacy));
+    }
+
+    @ReactMethod
+    public void getClassic31Status(Promise promise) {
+        promise.resolve(!LsfgRuntime.hasClassic(reactContext) ? "missing"
+                : LsfgRuntime.useClassic(reactContext) ? "active" : "available");
+    }
+
+    @ReactMethod
+    public void preferClassic31(boolean enabled, Promise promise) {
+        reactContext.getSharedPreferences("lsfg", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("preferClassic", enabled).apply();
+        getClassic31Status(promise);
     }
 
     @ReactMethod
@@ -108,52 +117,20 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
         }
     }
 
-    private void importDll(Uri uri, LsfgAsset asset, Promise promise) {
-        File temporary = null;
+    private void importDll(Uri uri, LsfgAsset requested, Promise promise) {
         try {
-            String name = getDisplayName(uri);
-            if (name != null && !asset.file.equalsIgnoreCase(name)) {
-                throw new ImportFailure("WRONG_LSFG_FILE", asset.file);
+            final LsfgAsset asset;
+            try (InputStream input = reactContext.getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IllegalStateException("Unable to read selected file");
+                asset = LsfgAsset.install(input, LsfgRuntime.asset(reactContext, requested).getParentFile());
             }
-            File destination = LsfgRuntime.asset(reactContext, asset);
-            File parent = destination.getParentFile();
-            if (!parent.isDirectory() && !parent.mkdirs()) {
-                throw new IllegalStateException("Unable to create private frame generation directory");
-            }
-
-            temporary = File.createTempFile(asset.slot, ".importing", parent);
-            try (InputStream input = reactContext.getContentResolver().openInputStream(uri);
-                 FileOutputStream output = new FileOutputStream(temporary)) {
-                if (input == null) {
-                    throw new IllegalStateException("Unable to read selected file");
-                }
-                byte[] buffer = new byte[64 * 1024];
-                long total = 0;
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    if ((total += read) > LsfgAsset.MAX_FILE_SIZE) {
-                        throw new IllegalArgumentException("Selected DLL is larger than 64 MiB");
-                    }
-                    output.write(buffer, 0, read);
-                }
-                output.getFD().sync();
-            }
-            if (!asset.acceptsStoredSize(temporary.length())) {
-                throw new IllegalArgumentException("Selected DLL is empty");
-            }
-            if (!asset.acceptsContents(temporary)) {
-                throw new ImportFailure("INCOMPATIBLE_LSFG_FILE", asset.file);
-            }
-            // Never replace a working import on failure.
-            android.system.Os.rename(temporary.getPath(), destination.getPath());
+            if (asset == null) throw new ImportFailure("INCOMPATIBLE_LSFG_FILE", requested.file);
             UiThreadUtil.runOnUiThread(() -> {
                 importPromise = null;
                 importAsset = null;
                 promise.resolve(asset.file);
             });
         } catch (Exception e) {
-            //noinspection ResultOfMethodCallIgnored
-            if (temporary != null) temporary.delete();
             String code = e instanceof ImportFailure
                     ? ((ImportFailure) e).code
                     : "DLL_IMPORT_FAILED";
@@ -174,21 +151,4 @@ public final class FrameGenAssetModule extends ReactContextBaseJavaModule {
         }
     }
 
-    private String getDisplayName(Uri uri) {
-        try (Cursor cursor = reactContext.getContentResolver().query(
-                uri,
-                new String[]{OpenableColumns.DISPLAY_NAME},
-                null,
-                null,
-                null
-        )) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (column >= 0) {
-                    return cursor.getString(column);
-                }
-            }
-        }
-        return null;
-    }
 }

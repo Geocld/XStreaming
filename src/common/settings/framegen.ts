@@ -66,8 +66,8 @@ const framegen = [
     title: t('LsfgModel'),
     description: t('LsfgModelHelp'),
     data: [
-      {value: 0, text: 'LSFG 4.0 · Lossless.dll'},
-      {value: 1, text: 'LSFG 3.1 · lsfg-vk.dll'},
+      {value: 0, text: 'LSFG 4.0'},
+      {value: 1, text: 'LSFG 3.1'},
     ],
   },
   {

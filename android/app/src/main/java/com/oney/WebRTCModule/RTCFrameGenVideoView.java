@@ -987,11 +987,14 @@ public class RTCFrameGenVideoView extends ViewGroup {
             LsfgRuntime.PrepareResult prepareResult = LsfgRuntime.ensureReady(appContext, legacy);
             String failure = prepareResult.ready ? null : prepareResult.message;
             if (prepareResult.ready) {
-                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight, capacity, quality, pyramid, mixed, legacy, guard);
+                boolean classic = legacy && LsfgRuntime.useClassic(appContext);
+                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight, capacity, quality, pyramid, mixed, legacy, classic, guard);
                 if (rc == 0) {
                     String name = NativeBridge.usesTiledPyramid() ? "Tiled" : "Original";
                     String precision = NativeBridge.usesMixedPrecision() ? "FP16 " : (mixed ? "FP16→FP32 " : "FP32 ");
-                    LsfgRuntime.activeKernel = model + " " + precision + (pyramid == 0 && !legacy ? "Auto→" : "") + name + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
+                    LsfgRuntime.activeKernel = classic
+                            ? "LSFG 3.1 Classic FP32" + (guard == 0 ? "" : " + Guard")
+                            : model + " " + precision + (pyramid == 0 && !legacy ? "Auto→" : "") + name + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
                 }
                 if (rc != 0) {
                     String detail = NativeBridge.getInitError();

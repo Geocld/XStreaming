@@ -22,6 +22,21 @@ public final class LsfgRuntime {
                 && model.acceptsContents(dll);
     }
 
+    public static boolean hasClassic(Context context) {
+        File dll = asset(context, LsfgAsset.V4);
+        return imported(context, LsfgAsset.V4) && LsfgAsset.hasClassic(dll);
+    }
+
+    public static boolean useClassic(Context context) {
+        return hasClassic(context) && (!imported(context, LsfgAsset.V31)
+                || context.getSharedPreferences("lsfg", Context.MODE_PRIVATE)
+                        .getBoolean("preferClassic", false));
+    }
+
+    public static boolean available(Context context, boolean legacy) {
+        return imported(context, LsfgAsset.forModel(legacy)) || (legacy && hasClassic(context));
+    }
+
     private static final int STREAM_TARGET_FPS_CAP = 0;
     private static final float STREAM_EMA_ALPHA = 0.2f;
     private static final float STREAM_OUTLIER_RATIO = 3.0f;
@@ -64,20 +79,20 @@ public final class LsfgRuntime {
         }
 
         LsfgAsset model = LsfgAsset.forModel(legacy);
-        if (!imported(appContext, model)) {
+        if (!available(appContext, legacy)) {
             return new PrepareResult(false, model.required);
         }
         // The native reader verifies the exact bytes it will use before parsing.
         return new PrepareResult(true, "");
     }
 
-    public static int initContext(Context context, int width, int height, int multiplier, FrameGenQuality quality, int pyramidMode, boolean mixed, boolean legacy, int guard) {
+    public static int initContext(Context context, int width, int height, int multiplier, FrameGenQuality quality, int pyramidMode, boolean mixed, boolean legacy, boolean classic, int guard) {
         return NativeBridge.initContext(
                 width,
                 height,
                 multiplier,
                 quality.flowScale,
-                pyramidMode, mixed, legacy, guard,
+                pyramidMode, mixed, legacy, classic, guard,
                 false,
                 false,
                 0,
@@ -103,7 +118,7 @@ public final class LsfgRuntime {
                 STREAM_OUTLIER_RATIO,
                 STREAM_VSYNC_SLACK_MS,
                 STREAM_QUEUE_DEPTH,
-                asset(context, LsfgAsset.forModel(legacy)).getAbsolutePath(),
+                asset(context, LsfgAsset.forModel(legacy && !classic)).getAbsolutePath(),
                 legacy ? null : context.getCodeCacheDir().getAbsolutePath());
     }
 

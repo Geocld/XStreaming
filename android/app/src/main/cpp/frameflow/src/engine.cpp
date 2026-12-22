@@ -68,6 +68,11 @@ struct Engine::Impl {
     std::array<VkDescriptorSet, 3> sets{};
     VkPipelineLayout pipelineLayout{};
     VkBuffer params{};
+    // Direct outputs have immutable, per-phase descriptor sets. A nonzero
+    // stride gives each phase its own uniform range so only pass 0 needs to
+    // record the dynamic input and interpolation times.
+    VkDeviceSize phaseStride = 0;
+    std::array<bool, 3> recorded{};
     VkDeviceMemory constants{};
     std::array<VkPipeline, 27> shaders{}; // Last slot reserved for our optional post-pass.
     std::array<VkCommandBuffer, 3> commands{};
@@ -209,6 +214,13 @@ struct Engine::Impl {
     void makeSet() {
         VkBufferCreateInfo buf{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         buf.size = sizeof(Parameters);
+        if (config.directOutput && config.reuseCommands && !config.staticGuard && outputs.size() > 1) {
+            VkPhysicalDeviceProperties props{};
+            vkGetPhysicalDeviceProperties(vk.physical, &props);
+            const auto alignment = props.limits.minUniformBufferOffsetAlignment;
+            phaseStride = (sizeof(Parameters) + alignment - 1) / alignment * alignment;
+            buf.size = phaseStride * outputs.size();
+        }
         buf.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 #ifdef FRAMEFLOW_LOCAL_REVERSE
         if (config.staticGuard) {
@@ -260,6 +272,7 @@ struct Engine::Impl {
         check("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &ai, sets.data()));
         VkDescriptorBufferInfo bi{params, 0, sizeof(Parameters)};
         for (unsigned i = 0; i < n; ++i) {
+            bi.offset = i * phaseStride;
             if (config.directOutput) bindings[55][0].imageView = views[i];
             for (const auto &slot : slots) {
                 VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -567,50 +580,7 @@ struct Engine::Impl {
         check("vkResetFences", vkResetFences(device, passes, fences.data()));
         for (unsigned i = 0; i < passes; ++i) {
             const auto cb = commands[i];
-            // RESET_COMMAND_BUFFER_BIT makes begin reset an executable buffer.
-            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-            begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-            check("vkBeginCommandBuffer", vkBeginCommandBuffer(cb, &begin));
-            if (!initialized) {
-                prepareImages(cb);
-#ifdef FRAMEFLOW_LOCAL_REVERSE
-                if (reverse) {
-                    reverse->prepareImages(cb);
-                    region.prepare(cb, reverse->grids);
-                    barrier(cb);
-                }
-#endif
-            }
-            if (i == 0) {
-                boundary(cb);
-                external(cb, current, true, true);
-                copy(cb, current, textures.front().image, sequence % 2);
-                external(cb, current, false, true);
-            }
-            const Parameters data{historyOnly ? 0.5f : float(i + 1) / float(factor),
-                                  sequence, 0, 0, config.inverseScale, 0.5f};
-            vkCmdUpdateBuffer(cb, params, 0, sizeof(data), &data);
-#ifdef FRAMEFLOW_LOCAL_REVERSE
-            if (reverse && !historyOnly) {
-                const Parameters rev{float(factor - 1 - i) / float(factor), 1, 0, 0,
-                                     config.inverseScale, .5f};
-                vkCmdUpdateBuffer(cb, params, sizeof(data), sizeof(rev), &rev);
-            }
-#endif
-            barrier(cb);
-            if (!historyOnly) external(cb, outputs[i], true, false);
-            if (config.reuseCommands && !historyOnly)
-                vkCmdExecuteCommands(cb, 1, &recordings[i]);
-            else
-                recordCompute(cb, i, historyOnly);
-            if (!historyOnly && !config.directOutput)
-                copy(cb, textures.back().image, outputs[i], 0);
-            if (!historyOnly) external(cb, outputs[i], false, false);
-            // The next phase reuses our parameters and feature images on this
-            // queue. External hand-off still runs for each individual output.
-            if (i + 1 == passes) boundary(cb);
-            else barrier(cb);
-            check("vkEndCommandBuffer", vkEndCommandBuffer(cb));
+            if (!recorded[i]) recordPass(cb, current, factor, i, historyOnly);
             VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers = &cb;
@@ -619,6 +589,62 @@ struct Engine::Impl {
             initialized = true;
         }
         ++sequence;
+    }
+
+    void recordPass(VkCommandBuffer cb, VkImage current, unsigned factor, unsigned i, bool historyOnly) {
+        const bool cache = phaseStride && i > 0;
+        // RESET_COMMAND_BUFFER_BIT makes begin reset an executable buffer.
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = cache ? 0 : VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check("vkBeginCommandBuffer", vkBeginCommandBuffer(cb, &begin));
+        if (!initialized) {
+            prepareImages(cb);
+#ifdef FRAMEFLOW_LOCAL_REVERSE
+            if (reverse) {
+                reverse->prepareImages(cb);
+                region.prepare(cb, reverse->grids);
+                barrier(cb);
+            }
+#endif
+        }
+        if (i == 0) {
+            boundary(cb);
+            external(cb, current, true, true);
+            copy(cb, current, textures.front().image, sequence % 2);
+            external(cb, current, false, true);
+        }
+        const Parameters data{historyOnly ? 0.5f : float(i + 1) / float(factor),
+                              sequence, 0, 0, config.inverseScale, 0.5f};
+        if (!cache) {
+            vkCmdUpdateBuffer(cb, params, 0, sizeof(data), &data);
+            if (phaseStride) {
+                for (unsigned j = 1; j + 1 < factor; ++j) {
+                    Parameters phase = data;
+                    phase.fraction = float(j + 1) / float(factor);
+                    vkCmdUpdateBuffer(cb, params, j * phaseStride, sizeof(phase), &phase);
+                }
+            }
+        }
+#ifdef FRAMEFLOW_LOCAL_REVERSE
+        if (reverse && !historyOnly) {
+            const Parameters rev{float(factor - 1 - i) / float(factor), 1, 0, 0,
+                                 config.inverseScale, .5f};
+            vkCmdUpdateBuffer(cb, params, sizeof(data), sizeof(rev), &rev);
+        }
+#endif
+        barrier(cb);
+        if (!historyOnly) external(cb, outputs[i], true, false);
+        if (config.reuseCommands && !historyOnly)
+            vkCmdExecuteCommands(cb, 1, &recordings[i]);
+        else
+            recordCompute(cb, i, historyOnly);
+        if (!historyOnly && !config.directOutput)
+            copy(cb, textures.back().image, outputs[i], 0);
+        if (!historyOnly) external(cb, outputs[i], false, false);
+        // A cached phase may be the final pass at 3x but intermediate at 4x.
+        boundary(cb);
+        check("vkEndCommandBuffer", vkEndCommandBuffer(cb));
+        recorded[i] = cache;
     }
 };
 

@@ -73,6 +73,7 @@ function SettingDetailScreen({navigation, route}) {
   const [value2, setValue2] = React.useState<any>('');
   const [currentMetas, setCurrentMetas] = React.useState<any>(null);
   const [settings, setSettings] = React.useState<any>({});
+  const [classic31, setClassic31] = React.useState('missing');
   const [importedDll, setImportedDll] = React.useState('');
   const [isImportingDll, setIsImportingDll] = React.useState(false);
   const regions = React.useRef<any>([]);
@@ -90,6 +91,10 @@ function SettingDetailScreen({navigation, route}) {
     React.useCallback(() => {
       let active = true;
       if (FrameGenAssetModule?.getImportedDllName) {
+        FrameGenAssetModule.getClassic31Status?.()
+          .then((status: string) => {
+            if (active) setClassic31(status);
+          }).catch(() => {});
         FrameGenAssetModule.getImportedDllName()
           .then((name: string) => {
             if (active) setImportedDll(name || '');
@@ -167,7 +172,7 @@ function SettingDetailScreen({navigation, route}) {
         });
       }
       if (name === 'smart_frame_generation_dll') {
-        currentVal = route.params?.model ?? _settings.framegen_model ?? 1;
+        currentVal = route.params?.model ?? 0;
       }
       if (name === 'framegen_guard') {
         const legacy = _settings.framegen_model === 1;
@@ -269,7 +274,8 @@ function SettingDetailScreen({navigation, route}) {
     saveSettings(settings);
   };
 
-  const modelFile = settings.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+  const file31 = classic31 === 'active' ? 'Lossless.dll' : 'lsfg-vk.dll';
+  const modelFile = settings.framegen_model === 1 ? file31 : 'Lossless.dll';
   const selectedImported = importedDll.split(' · ').includes(modelFile);
   const importedFiles = importedDll.split(' · ').filter(Boolean);
   const importFile = value === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
@@ -301,6 +307,8 @@ function SettingDetailScreen({navigation, route}) {
         () => (typeof file === 'string' ? file : ''),
       );
       setImportedDll(name);
+      setValue(file === 'lsfg-vk.dll' ? 1 : 0);
+      setClassic31(await FrameGenAssetModule.getClassic31Status());
       Alert.alert(
         t('Success'),
         t('LosslessDllImportSuccess', {
@@ -343,7 +351,7 @@ function SettingDetailScreen({navigation, route}) {
     }
 
     if (currentMetas?.name === 'framegen_model') {
-      const file = value === 1 ? 'lsfg-vk.dll' : 'Lossless.dll';
+      const file = value === 1 ? file31 : 'Lossless.dll';
       if (!importedFiles.includes(file)) {
         showMissingDll(file);
         return;
@@ -361,7 +369,7 @@ function SettingDetailScreen({navigation, route}) {
         navigation.goBack();
         return;
       }
-      const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
+      const file = preset.values.framegen_model ? file31 : 'Lossless.dll';
       if (!importedFiles.includes(file)) {
         showMissingDll(file);
         return;
@@ -497,7 +505,7 @@ function SettingDetailScreen({navigation, route}) {
     if (currentMetas.type === 'action') {
       return [
         {
-          label: `LSFG 4.0 · Lossless.dll · ${t(
+          label: `LSFG 4.0${classic31 !== 'missing' ? ' + 3.1 Classic' : ''}\nLossless.dll · ${t(
             importedFiles.includes('Lossless.dll')
               ? 'LsfgFileImported'
               : 'LsfgFileNotImported',
@@ -505,7 +513,7 @@ function SettingDetailScreen({navigation, route}) {
           value: 0,
         },
         {
-          label: `LSFG 3.1 · lsfg-vk.dll · ${t(
+          label: `LSFG 3.1 Vulkan\nlsfg-vk.dll · ${t(
             importedFiles.includes('lsfg-vk.dll')
               ? 'LsfgFileImported'
               : 'LsfgFileNotImported',
@@ -530,19 +538,32 @@ function SettingDetailScreen({navigation, route}) {
       });
     }
     return [];
-  }, [currentMetas, importedDll, t]);
+  }, [currentMetas, importedDll, classic31, t]);
 
   const numOptions = optionsList.length;
   const hasDllGuide =
     currentMetas?.name === 'smart_frame_generation_dll';
   const isOptionDisabled = (_item: {value: any}) => false;
   const customSliderIndex = hasCustomBitrateSlider ? numOptions : -1;
-  const dllGuideIndex = hasDllGuide ? numOptions : -1;
+  const canSwitch31 =
+    hasDllGuide && classic31 !== 'missing' && importedFiles.includes('lsfg-vk.dll');
+  const switch31Index = canSwitch31 ? numOptions : -1;
+  const dllGuideIndex = hasDllGuide ? numOptions + Number(canSwitch31) : -1;
+  const Footer = hasDllGuide ? View : React.Fragment;
+  const showHints = isGamepadActive || Platform.isTV;
+  const switch31 = async () => {
+    if (isImportingDll) return;
+    try {
+      setClassic31(await FrameGenAssetModule.preferClassic31(classic31 !== 'active'));
+    } catch (error: any) {
+      Alert.alert(t('Warning'), String(error?.message || error));
+    }
+  };
   const saveButtonIndex = isSliderType
     ? 1
     : hasCustomBitrateSlider
     ? numOptions + 1
-    : numOptions + (hasDllGuide ? 1 : 0);
+    : hasDllGuide ? dllGuideIndex + 1 : numOptions;
   const backButtonIndex = saveButtonIndex + 1;
   const totalTargets = backButtonIndex + 1;
 
@@ -580,7 +601,9 @@ function SettingDetailScreen({navigation, route}) {
       }
     },
     onSelect: () => {
-      if (focusedIndex === dllGuideIndex) {
+      if (focusedIndex === switch31Index) {
+        switch31();
+      } else if (focusedIndex === dllGuideIndex) {
         navigation.navigate('LsfgDllGuide');
       } else if (focusedIndex === saveButtonIndex) {
         handleSave();
@@ -644,6 +667,19 @@ function SettingDetailScreen({navigation, route}) {
           <RadioButton.Group onValueChange={val => setValue(val)} value={value}>
             {optionsList.map((item, idx) => renderRadioItem(item, idx))}
           </RadioButton.Group>
+          {canSwitch31 && (
+            <Button
+              icon="swap-horizontal"
+              mode={showHints && focusedIndex === switch31Index ? 'contained' : 'outlined'}
+              style={[
+                styles.guideButton,
+                showHints && focusedIndex === switch31Index && styles.tvButtonFocused,
+              ]}
+              disabled={isImportingDll}
+              onPress={switch31}>
+              {t('Lsfg31Backend', {file: file31})}
+            </Button>
+          )}
           <Text style={styles.actionStatus}>{t('LsfgImportTargetHelp')}</Text>
           <Button
             icon="help-circle-outline"
@@ -815,7 +851,7 @@ function SettingDetailScreen({navigation, route}) {
       }}>
       <ScrollView
         ref={scrollViewRef}
-        style={styles.scrollView}
+        style={hasDllGuide ? styles.dllScroll : styles.scrollView}
         contentContainerStyle={
           isGamepadActive || Platform.isTV ? {paddingBottom: 64} : undefined
         }>
@@ -833,78 +869,81 @@ function SettingDetailScreen({navigation, route}) {
         {renderOptions()}
       </ScrollView>
 
-      <View style={styles.buttonWrap}>
-        <Button
-          mode={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === saveButtonIndex
-              ? 'contained'
-              : 'elevated'
-          }
-          buttonColor={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === saveButtonIndex
-              ? theme.colors.primary
-              : undefined
-          }
-          textColor={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === saveButtonIndex
-              ? '#FFFFFF'
-              : undefined
-          }
-          style={[
-            styles.button,
-            (isGamepadActive || Platform.isTV) &&
-              focusedIndex === saveButtonIndex &&
-              styles.tvButtonFocused,
-          ]}
-          loading={currentMetas?.type === 'action' && isImportingDll}
-          disabled={currentMetas?.type === 'action' && isImportingDll}
-          onPress={handleSave}>
-          {currentMetas?.type === 'action'
-            ? isImportingDll
-              ? t('LosslessDllImporting')
-              : t('ImportLsfgFile', {file: importFile})
-            : t('Save')}
-        </Button>
-        <Button
-          mode={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === backButtonIndex
-              ? 'contained'
-              : 'text'
-          }
-          buttonColor={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === backButtonIndex
-              ? theme.colors.primary
-              : undefined
-          }
-          textColor={
-            (isGamepadActive || Platform.isTV) &&
-            focusedIndex === backButtonIndex
-              ? '#FFFFFF'
-              : undefined
-          }
-          style={[
-            styles.button,
-            (isGamepadActive || Platform.isTV) &&
-              focusedIndex === backButtonIndex &&
-              styles.tvButtonFocused,
-          ]}
-          onPress={() => navigation.goBack()}>
-          {t('Back')}
-        </Button>
-      </View>
+      <Footer {...(hasDllGuide ? {style: styles.dllFooter} : {})}>
+        <View style={hasDllGuide ? styles.dllActions : styles.buttonWrap}>
+          <Button
+            mode={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === saveButtonIndex
+                ? 'contained'
+                : 'elevated'
+            }
+            buttonColor={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === saveButtonIndex
+                ? theme.colors.primary
+                : undefined
+            }
+            textColor={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === saveButtonIndex
+                ? '#FFFFFF'
+                : undefined
+            }
+            style={[
+              styles.button,
+              (isGamepadActive || Platform.isTV) &&
+                focusedIndex === saveButtonIndex &&
+                styles.tvButtonFocused,
+            ]}
+            loading={currentMetas?.type === 'action' && isImportingDll}
+            disabled={currentMetas?.type === 'action' && isImportingDll}
+            onPress={handleSave}>
+            {currentMetas?.type === 'action'
+              ? isImportingDll
+                ? t('LosslessDllImporting')
+                : t('ImportLsfgFile', {file: importFile})
+              : t('Save')}
+          </Button>
+          <Button
+            mode={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === backButtonIndex
+                ? 'contained'
+                : 'text'
+            }
+            buttonColor={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === backButtonIndex
+                ? theme.colors.primary
+                : undefined
+            }
+            textColor={
+              (isGamepadActive || Platform.isTV) &&
+              focusedIndex === backButtonIndex
+                ? '#FFFFFF'
+                : undefined
+            }
+            style={[
+              styles.button,
+              (isGamepadActive || Platform.isTV) &&
+                focusedIndex === backButtonIndex &&
+                styles.tvButtonFocused,
+            ]}
+            onPress={() => navigation.goBack()}>
+            {t('Back')}
+          </Button>
+        </View>
 
-      <GamepadFooterHints
-        visible={isGamepadActive || Platform.isTV}
-        hints={[
-          {button: 'A', label: t('Select')},
-          {button: 'B', label: t('Back')},
-        ]}
-      />
+        <GamepadFooterHints
+          visible={showHints}
+          inline={hasDllGuide}
+          hints={[
+            {button: 'A', label: t('Select')},
+            {button: 'B', label: t('Back')},
+          ]}
+        />
+      </Footer>
     </View>
   );
 }
@@ -936,6 +975,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
+  },
+  dllScroll: {
+    flex: 1,
+  },
+  dllFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    gap: 12,
+  },
+  dllActions: {
+    flex: 1,
   },
   guideButton: {
     marginHorizontal: 16,

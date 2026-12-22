@@ -78,7 +78,7 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_lsfg_android_session_NativeBridge_initContext(
         JNIEnv *env, jobject /*thiz*/,
         jint width, jint height,
-        jint multiplier, jfloat flowScale, jint pyramidMode, jboolean mixed, jboolean legacy, jint edgeGuard,
+        jint multiplier, jfloat flowScale, jint pyramidMode, jboolean mixed, jboolean legacy, jboolean classic, jint edgeGuard,
         jboolean hdr,
         jboolean npuPostProcessing, jint npuPreset,
         jint npuUpscaleFactor, jfloat npuAmount,
@@ -107,6 +107,7 @@ Java_com_lsfg_android_session_NativeBridge_initContext(
         .pyramidMode = pyramidMode,
         .mixed = mixed == JNI_TRUE,
         .legacy = legacy == JNI_TRUE,
+        .classic = classic == JNI_TRUE,
         .edgeGuard = edgeGuard, // 0 off, 1 full, 2 lightweight (3.1 only)
         .hdr = hdr == JNI_TRUE,
         .npuPostProcessing = npuPostProcessing == JNI_TRUE,

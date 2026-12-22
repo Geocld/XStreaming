@@ -520,8 +520,7 @@ export default {
     StreamInputFpsTitle: '插帧输入帧率',
     StreamInputFpsDesc:
       '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS',
-    LosslessDllImportDesc:
-      '选择 LSFG 4.0 或 3.1，并导入对应文件。LSFG 4.0 需要包含 401–432 模型资源的 Lossless.dll；仅包含 LSFG 3.x 的同名文件不能用于 4.0。LSFG 3.1 使用 lsfg-vk.dll。',
+    LosslessDllImportDesc: '从 Steam 默认版本导入 Lossless.dll。文件包含两套模型时，可同时使用 4.0 和 3.1 Classic。',
     ImportLosslessDll: 'LSFG 模型文件',
     ImportLsfgFile: '导入 {{file}}',
     LosslessDllImporting: '正在导入…',
@@ -532,26 +531,23 @@ export default {
     LosslessDllImportSuccess: '{{file}} 导入成功',
     LosslessDllImportFailed: 'LSFG DLL 导入失败',
     LosslessDllWrongFile: '当前需要 {{file}}，请确认选择的模型和文件一致。',
-    LosslessDllIncompatible:
-      '{{file}} 不包含所选 LSFG 模型需要的资源。最新版 Lossless.dll 目前可能只包含 LSFG 3.x；使用 LSFG 3.1 时请导入 lsfg-vk.dll。',
+    LosslessDllIncompatible: '文件内容不完整或不兼容。请重新从 Steam 复制 DLL。',
     LsfgFileImported: '已导入',
     LsfgFileNotImported: '未导入',
-    LsfgImportTargetHelp:
-      '先选择模型，再点击下方按钮导入对应文件。重新导入会替换该模型的旧文件，不影响另一模型。',
+    Lsfg31Backend: '3.1 · {{file}} · 切换',
+    LsfgImportTargetHelp: '按文件内容识别模型。两份文件可共存，切换 3.1 后端后请重新连接。',
     LsfgDllGuideTitle: '如何获取 LSFG DLL',
     LsfgDllGuideEntry: '如何获取 DLL 文件？',
     LsfgDllGuideIntroTitle: '准备工作',
     LsfgDllGuideIntroBody:
       '你需要在 Steam 中拥有 Lossless Scaling，并通过 Windows 电脑取得所需文件。DLL 仅用于 LSFG；WFG 无需导入文件。',
     LsfgDllGuideVersionTitle: '在 Steam 中选择版本',
-    LsfgDllGuideVersionBody:
-      '在 Steam 库中右键 Lossless Scaling，打开“属性 → 游戏版本与测试版”。LSFG 4.0 使用默认公开版本；LSFG 3.1 使用 lsfg-vk 分支，请不要选择名称相近但更旧的 legacy_3.1 分支。',
+    LsfgDllGuideVersionBody: '推荐使用 Steam 默认版本。若需要 3.1 专用 Vulkan 后端，可在“属性 → 游戏版本与测试版”中选择 lsfg-vk。',
     LsfgDllGuideFolderTitle: '打开本地文件夹',
     LsfgDllGuideFolderBody:
       '等待 Steam 完成更新，然后右键 Lossless Scaling，选择“管理 → 浏览本地文件”。常见路径为 C:\\Program Files (x86)\\Steam\\steamapps\\common\\Lossless Scaling；即使安装在其他磁盘，Steam 也会打开正确目录。',
     LsfgDllGuideCopyTitle: '复制对应的 DLL',
-    LsfgDllGuideCopyBody:
-      'LSFG 4.0 复制 Lossless.dll，LSFG 3.1 复制 lsfg-vk.dll。保持原始文件名，并将文件传到安卓设备的 Downloads 文件夹。如果需要两个版本，请在切换 Steam 分支前先复制第一个文件，因为切换分支会替换安装目录中的文件。',
+    LsfgDllGuideCopyBody: '复制 Lossless.dll 到安卓设备。lsfg-vk.dll 是可选的 3.1 专用文件。',
     LsfgDllGuideImportTitle: '回到应用导入',
     LsfgDllGuideImportBody:
       '打开“设置 → 智能插帧 → LSFG 模型文件”，选择对应模型，再点击导入按钮并从 Downloads 中选择文件。重新导入其中一个模型不会删除另一个模型的文件。',

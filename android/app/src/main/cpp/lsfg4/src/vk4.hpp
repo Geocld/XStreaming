@@ -17,6 +17,8 @@ inline void check(VkResult r, const char* where) {
 inline constexpr VkImageSubresourceRange rgba{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 inline VkFormat nativeFormat(Format f) {
     switch (f) {
+    case Format::rgba16:
+        return VK_FORMAT_R16G16B16A16_SFLOAT;
     case Format::rg16:
         return VK_FORMAT_R16G16_SFLOAT;
     case Format::r16:
@@ -63,7 +65,7 @@ class Executor {
     VkDevice dev;
     VkPipelineCache pipelineCache{}; // borrowed only while initializing
     VkDescriptorPool pool{};
-    VkSampler linear[2]{};
+    VkSampler linear[3]{};
     VkBuffer constants{};
     VkDeviceMemory host{};
     VkDeviceSize stride{}, allocated = 0;
@@ -210,6 +212,9 @@ class Executor {
                     shader.bindings.push_back(slot);
         }
 #endif
+        createKernel(k, shader, id);
+    }
+    void createKernel(Kernel& k, const Shader& shader, int id) {
         auto& limits = props.limits;
         if (shader.x * shader.y * shader.z > limits.maxComputeWorkGroupInvocations ||
             shader.x > limits.maxComputeWorkGroupSize[0] || shader.y > limits.maxComputeWorkGroupSize[1])
@@ -219,7 +224,7 @@ class Executor {
         const auto storage = std::count_if(shader.bindings.begin(), shader.bindings.end(),
                                            [](uint32_t b) { return b >= 16; });
         if (storage > limits.maxPerStageDescriptorStorageImages || storage > limits.maxDescriptorSetStorageImages)
-            throw std::runtime_error("LSFG 4.0 needs " + std::to_string(storage) +
+            throw std::runtime_error("LSFG needs " + std::to_string(storage) +
                                      " storage images in pass " + std::to_string(id));
         k.slots = shader.bindings;
         std::vector<VkDescriptorSetLayoutBinding> slots;
@@ -253,35 +258,45 @@ class Executor {
         vkDestroyShaderModule(dev, m, nullptr);
         return r;
     }
-    void makeParams(uint32_t alpha) {
-        stride = std::max<VkDeviceSize>(sizeof(Params), props.limits.minUniformBufferOffsetAlignment);
+    void makeConstants(VkDeviceSize bytes, uint32_t count, bool dynamic = false) {
+        const auto align = props.limits.minUniformBufferOffsetAlignment;
+        stride = (bytes + align - 1) / align * align;
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size = stride * 6;
+        bi.size = stride * count;
         bi.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        if (dynamic) bi.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         check(vkCreateBuffer(dev, &bi, nullptr, &constants), "params buffer");
         VkMemoryRequirements r{};
         vkGetBufferMemoryRequirements(dev, constants, &r);
-        host = alloc(r, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        host = alloc(r, dynamic ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT :
+                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         check(vkBindBufferMemory(dev, constants, host, 0), "params memory");
+    }
+    void makeParams(uint32_t alpha) {
+        makeConstants(sizeof(Params), 6);
         void* mapped{};
-        check(vkMapMemory(dev, host, 0, bi.size, 0, &mapped), "map params");
+        check(vkMapMemory(dev, host, 0, stride * 6, 0, &mapped), "map params");
         float times[] = {0.f, .5f, 1.f / 3, 2.f / 3, .25f, .75f};
         for (unsigned i = 0; i < 6; i++) {
             Params p{0, 0, alpha, 0, 1.f / graph.scale, times[i]};
             std::memcpy(static_cast<uint8_t*>(mapped) + i * stride, &p, sizeof(p));
         }
         vkUnmapMemory(dev, host);
-        for (int i = 0; i < 2; i++) {
+        makeSamplers(false);
+    }
+    void makeSamplers(bool white) {
+        for (int i = 0; i < (white ? 3 : 2); i++) {
             VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
             si.magFilter = si.minFilter = VK_FILTER_LINEAR;
             si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
             si.addressModeU = si.addressModeV = si.addressModeW =
-                i ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+                i == 1 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+            if (i == 2) si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
             si.maxLod = VK_LOD_CLAMP_NONE;
             check(vkCreateSampler(dev, &si, nullptr, &linear[i]), "sampler");
         }
     }
-    Draw bind(const Pass& p, int param = 0, int outIndex = 1) {
+    Draw bind(const Pass& p, int param = 0, int outIndex = 1, bool white = false, VkDeviceSize bytes = sizeof(Params)) {
         auto& k = shaders.at(p.id - 401);
         Draw draw{p.id, p.groups};
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -289,7 +304,7 @@ class Executor {
         ai.descriptorSetCount = 1;
         ai.pSetLayouts = &k.descriptors;
         check(vkAllocateDescriptorSets(dev, &ai, &draw.set), "descriptor set");
-        VkDescriptorBufferInfo bi{constants, param * stride, sizeof(Params)};
+        VkDescriptorBufferInfo bi{constants, param * stride, bytes};
         VkDescriptorImageInfo ii[24]{};
         VkWriteDescriptorSet writes[24]{};
         int count = 0;
@@ -306,7 +321,7 @@ class Executor {
             }
             w.pImageInfo = &ii[b];
             if (b < 3) {
-                ii[b].sampler = linear[b - 1];
+                ii[b].sampler = linear[white && b == 1 ? 2 : b - 1];
                 continue;
             }
             const bool out = b >= 16;
@@ -320,6 +335,17 @@ class Executor {
         }
         vkUpdateDescriptorSets(dev, count, writes, 0, nullptr);
         return draw;
+    }
+    void makePool(uint32_t cap) {
+        VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, cap},
+                                        {VK_DESCRIPTOR_TYPE_SAMPLER, cap * 2},
+                                        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, cap * 13},
+                                        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, cap * 8}};
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.maxSets = cap;
+        poolInfo.poolSizeCount = 4;
+        poolInfo.pPoolSizes = sizes;
+        check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &pool), "descriptor pool");
     }
     void init(const std::vector<uint8_t>& dll, VkImage input, const std::vector<VkImage>& outputs,
               unsigned alpha = 0, VkImage alternate = VK_NULL_HANDLE, bool twoSets = false) {
@@ -360,15 +386,7 @@ class Executor {
         makeImages();
         makeParams(alpha);
         uint32_t cap = uint32_t(2 * graph.steps.size() + (gpu.edgeGuard ? 28 : 16));
-        VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, cap},
-                                        {VK_DESCRIPTOR_TYPE_SAMPLER, cap * 2},
-                                        {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, cap * 13},
-                                        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, cap * 8}};
-        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-        poolInfo.maxSets = cap;
-        poolInfo.poolSizeCount = 4;
-        poolInfo.pPoolSizes = sizes;
-        check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &pool), "descriptor pool");
+        makePool(cap);
 #ifdef FF4_ANDROID_PYRAMID
         if (gpu.pyramidMode == 0 && !tiled && gpu.probeQueue && fitsPyramid(props.limits, 16)) {
             PyramidProbe probe{dev};

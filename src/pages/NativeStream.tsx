@@ -3930,7 +3930,7 @@ export function NativeStreamScreenBase({
         const preset = lsfgPresets.find(p => p.id === choice?.id);
         if (choice?.action === 'select' && preset) {
           const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
-          if (!hints.imported?.split(' · ').includes(file)) {
+          if (!(await FrameGenAssetModule?.isLosslessDllImported?.(preset.values.framegen_model === 1).catch(() => false))) {
             ToastAndroid.show(t('LosslessDllNotImported') + ' ' + file, ToastAndroid.LONG);
           } else {
             const next = {...getSettings(), ...preset.values};
