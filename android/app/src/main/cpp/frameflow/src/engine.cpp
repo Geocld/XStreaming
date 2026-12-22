@@ -562,9 +562,12 @@ struct Engine::Impl {
     void run(VkImage current, unsigned factor) {
         const bool historyOnly = factor == 1;
         const unsigned passes = historyOnly ? 1 : factor - 1;
+        // The previous final fence retires the entire pair. Keep separate
+        // completion signals so the presenter can consume the first phase early.
+        check("vkResetFences", vkResetFences(device, passes, fences.data()));
         for (unsigned i = 0; i < passes; ++i) {
             const auto cb = commands[i];
-            check("vkResetCommandBuffer", vkResetCommandBuffer(cb, 0));
+            // RESET_COMMAND_BUFFER_BIT makes begin reset an executable buffer.
             VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
             begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
             check("vkBeginCommandBuffer", vkBeginCommandBuffer(cb, &begin));
@@ -583,8 +586,6 @@ struct Engine::Impl {
                 external(cb, current, true, true);
                 copy(cb, current, textures.front().image, sequence % 2);
                 external(cb, current, false, true);
-            } else {
-                barrier(cb);
             }
             const Parameters data{historyOnly ? 0.5f : float(i + 1) / float(factor),
                                   sequence, 0, 0, config.inverseScale, 0.5f};
@@ -605,12 +606,14 @@ struct Engine::Impl {
             if (!historyOnly && !config.directOutput)
                 copy(cb, textures.back().image, outputs[i], 0);
             if (!historyOnly) external(cb, outputs[i], false, false);
-            boundary(cb);
+            // The next phase reuses our parameters and feature images on this
+            // queue. External hand-off still runs for each individual output.
+            if (i + 1 == passes) boundary(cb);
+            else barrier(cb);
             check("vkEndCommandBuffer", vkEndCommandBuffer(cb));
             VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers = &cb;
-            check("vkResetFences", vkResetFences(device, 1, &fences[i]));
             check("vkQueueSubmit", vkQueueSubmit(vk.queue, 1, &submitInfo, fences[i]));
             ++pending;
             initialized = true;
