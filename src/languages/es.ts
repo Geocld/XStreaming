@@ -334,6 +334,12 @@ export default {
     'Streaming is closed': 'Streaming cerrado',
     'NAT failed': 'Fallo de NAT. Revisa el router.',
     'Reconnected failed': 'Fallo al reconectar.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'No se recibió vídeo a 1440p. Se cambió automáticamente a 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'No hay vídeo tras cambiar la resolución. Reconectando...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'La recuperación automática del vídeo falló. Vuelve a conectarte manualmente.',
     Nano: 'Nano (experimental)',
     renderEngineTitle: 'Motor de renderizado',
     renderEngineDesc:

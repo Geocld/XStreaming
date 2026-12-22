@@ -65,6 +65,13 @@ export default class ControlChannel extends BaseChannel {
     });
   }
 
+  sendResolutionUpdate(resolution: 720 | 1080 | 1440) {
+    return this._sendControlMessage({
+      message: 'userRequestedResolutionUpdate',
+      resolutionAlias: String(resolution),
+    });
+  }
+
   sendGamepadAdded(gamepadIndex: number) {
     this._sendControlMessage({
       message: 'gamepadChanged',
@@ -120,9 +127,9 @@ export default class ControlChannel extends BaseChannel {
   _sendControlMessage(data: any) {
     const channel = this.getClient().getChannel(this._channelName);
     if (!channel || channel.readyState !== 'open') {
-      return;
+      return false;
     }
 
-    this.send(JSON.stringify(data));
+    return this.send(JSON.stringify(data));
   }
 }

@@ -370,6 +370,12 @@ export default {
     'Streaming is closed': '스트리밍 종료',
     'NAT failed': 'NAT 실패. 라우터 설정을 확인하세요.',
     'Reconnected failed': '재연결 실패',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '1440p 영상을 수신하지 못해 자동으로 1080p로 전환했습니다.',
+    'No video after switching resolution. Reconnecting...':
+      '해상도 전환 후에도 영상이 없어 다시 연결하는 중입니다...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      '영상을 자동으로 복구하지 못했습니다. 수동으로 다시 연결해 주세요.',
     Nano: 'Nano (실험용)',
     renderEngineTitle: '렌더링 엔진',
     renderEngineDesc: 'Native/Nano/WebView 렌더링 엔진을 선택하세요.',

@@ -17,8 +17,8 @@ import {
   StatusBar,
   useWindowDimensions,
 } from 'react-native';
-import { IconButton } from 'react-native-paper';
-import { RTCView, MediaStream, RTCRtpReceiver } from 'react-native-webrtc';
+import {IconButton} from 'react-native-paper';
+import {RTCView, MediaStream, RTCRtpReceiver} from 'react-native-webrtc';
 import Orientation from 'react-native-orientation-locker';
 import Spinner from '../components/Spinner';
 import {
@@ -26,7 +26,7 @@ import {
   getCurrentScreenOrientation,
   type ScreenOrientation,
 } from '../utils/orientation';
-import { useSelector } from 'react-redux';
+import {useSelector} from 'react-redux';
 import XcloudApi from '../xCloud';
 import WebApi from '../web';
 import {
@@ -37,9 +37,9 @@ import {
 import {saveSettings as saveGamepadLayout} from '../store/gamepadStore';
 import {useTranslation} from 'react-i18next';
 import webRTCClient from '../webrtc';
-import { debugFactory } from '../utils/debug';
-import { GAMEPAD_MAPING } from '../common';
-import { XBOX_360_GAMEPAD_MAPING } from '../common/usbGamepadMaping';
+import {debugFactory} from '../utils/debug';
+import {GAMEPAD_MAPING} from '../common';
+import {XBOX_360_GAMEPAD_MAPING} from '../common/usbGamepadMaping';
 import VirtualGamepad from '../components/VirtualGamepad';
 import CustomVirtualGamepad from '../components/CustomVirtualGamepad';
 import VirtualGamepadEditor, {
@@ -67,7 +67,7 @@ import NativeTouchOverlay from '../components/NativeTouchOverlay';
 import PortraitVirtualGamepad, {
   PortraitGamepadControl,
 } from '../components/PortraitVirtualGamepad';
-import type { PointerWireData } from '../webrtc/Channel/Input';
+import type {PointerWireData} from '../webrtc/Channel/Input';
 import {
   normalizeMacroLoopIntervalMs,
   normalizeMacroSteps,
@@ -169,7 +169,17 @@ const STOP_STREAM_TIMEOUT_MS = 5000;
 const PROCESSED_FRAME_FEEDBACK_DECODE_MS = 10;
 const RECONNECT_INTERVAL_MS = 1000;
 const MAX_RECONNECT_ATTEMPTS = 20;
+const RESOLUTION_GUARD_SAMPLE_INTERVAL_MS = 1000;
+const RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS = 12 * 1000;
+const RESOLUTION_GUARD_RECONNECT_TIMEOUT_MS = 20 * 1000;
+const RESOLUTION_GUARD_RECOVERY_TIMEOUT_MS = 12 * 1000;
 const AUDIO_HAPTICS_PROFILE = 'DFO_R2_15_C1';
+
+type ResolutionGuardStage =
+  | 'idle'
+  | 'fallback_sent'
+  | 'reconnect_sent'
+  | 'completed';
 
 let nextAudioHapticsGeneration = Date.now();
 const allocateAudioHapticsGeneration = () => {
@@ -294,8 +304,8 @@ export function NativeStreamScreenBase({
       },
     };
   }
-  const { t } = useTranslation();
-  const { width: screenWidth } = useWindowDimensions();
+  const {t} = useTranslation();
+  const {width: screenWidth} = useWindowDimensions();
   const authentication = useSelector((state: any) => state.authentication);
   const streamingTokens = useSelector((state: any) => state.streamingTokens);
   const webToken = useSelector((state: any) => state.webToken);
@@ -332,7 +342,7 @@ export function NativeStreamScreenBase({
     return () => {
       gameRecorder.isRecording().then(recording => {
         if (recording) {
-          gameRecorder.stopRecording().catch(() => { });
+          gameRecorder.stopRecording().catch(() => {});
         }
       });
     };
@@ -350,12 +360,14 @@ export function NativeStreamScreenBase({
   const xCloudApiRef = React.useRef<any>(undefined);
   const isRumbling = React.useRef(false);
   const lastRumbleTime = React.useRef(0);
-  const lastRumbleValues = React.useRef({ weak: 0, strong: 0, lt: 0, rt: 0 });
+  const lastRumbleValues = React.useRef({weak: 0, strong: 0, lt: 0, rt: 0});
   const systemKeyboardTransactionRef = React.useRef<any>(null);
   const handleExitRef = React.useRef<(off?: boolean) => void | Promise<void>>(
-    () => { },
+    () => {},
   );
-  const openOptionsModalRef = React.useRef<(focusId?: string) => void>(() => {});
+  const openOptionsModalRef = React.useRef<(focusId?: string) => void>(
+    () => {},
+  );
 
   // webrtc
   const [webrtcClient, setWebrtcClient] = React.useState<any>(undefined);
@@ -387,6 +399,19 @@ export function NativeStreamScreenBase({
   const lastServerSecondsLeftRef = React.useRef<number | null>(null);
   const activeWebrtcClientRef = React.useRef<any>(null);
   const audioHapticsGenerationRef = React.useRef(0);
+  const resolutionGuardIntervalRef = React.useRef<any>(null);
+  const resolutionGuardStageRef = React.useRef<ResolutionGuardStage>('idle');
+  const resolutionGuardStartedAtRef = React.useRef(0);
+  const resolutionGuardLastFrameAtRef = React.useRef(0);
+  const resolutionGuardLastFramesReceivedRef = React.useRef<number | null>(
+    null,
+  );
+  const resolutionGuardFallbackAtRef = React.useRef(0);
+  const resolutionGuardReconnectAtRef = React.useRef(0);
+  const resolutionGuardSamplingRef = React.useRef(false);
+  const resolutionGuardAlertShownRef = React.useRef(false);
+  const hostRecoveryResolutionRef = React.useRef<number | null>(null);
+  const appStateRef = React.useRef(AppState.currentState || 'active');
 
   const stopAudioHaptics = React.useCallback(() => {
     const generation = audioHapticsGenerationRef.current;
@@ -533,9 +558,9 @@ export function NativeStreamScreenBase({
         const currentElapsed =
           sessionStartTimeRef.current > 0
             ? Math.max(
-              0,
-              Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
-            )
+                0,
+                Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+              )
             : 0;
         const limit = getCloudSessionTimeLimitSeconds({
           streamType: route.params?.streamType,
@@ -615,7 +640,7 @@ export function NativeStreamScreenBase({
   const [playtimeReminder, setPlaytimeReminder] = React.useState<{
     visible: boolean;
     minutes: number;
-  }>({ visible: false, minutes: 0 });
+  }>({visible: false, minutes: 0});
 
   const triggerPlaytimeReminder = React.useCallback(
     (minutes: number) => {
@@ -625,7 +650,7 @@ export function NativeStreamScreenBase({
       });
       try {
         Vibration.vibrate([0, 250, 150, 250]);
-      } catch { }
+      } catch {}
       try {
         GamepadManager.vibrate(
           400,
@@ -635,12 +660,12 @@ export function NativeStreamScreenBase({
           0.2,
           settings?.rumble_intensity || 3,
         );
-      } catch { }
+      } catch {}
       if (playtimeReminderTimerRef.current) {
         clearTimeout(playtimeReminderTimerRef.current);
       }
       playtimeReminderTimerRef.current = setTimeout(() => {
-        setPlaytimeReminder(prev => ({ ...prev, visible: false }));
+        setPlaytimeReminder(prev => ({...prev, visible: false}));
       }, 8500);
     },
     [settings?.rumble_intensity],
@@ -676,8 +701,8 @@ export function NativeStreamScreenBase({
   const stickEventListener = React.useRef<any>(undefined);
   const triggerEventListener = React.useRef<any>(undefined);
   const isRightstickMoving = React.useRef(false);
-  const physicalRightStick = React.useRef({ x: 0, y: 0 });
-  const gyroStick = React.useRef({ x: 0, y: 0 });
+  const physicalRightStick = React.useRef({x: 0, y: 0});
+  const gyroStick = React.useRef({x: 0, y: 0});
   const timer = React.useRef<any>(undefined);
   const menuLongPressTimer = React.useRef<any>(undefined);
   const menuLongPressTriggered = React.useRef(false);
@@ -780,7 +805,7 @@ export function NativeStreamScreenBase({
         Orientation.lockToLandscape();
       }
 
-      orientationLayoutTimer.current = setTimeout(() => { }, 100);
+      orientationLayoutTimer.current = setTimeout(() => {}, 100);
     }, 500);
 
     return () => {
@@ -970,7 +995,7 @@ export function NativeStreamScreenBase({
         };
 
         const buttons: Array<any> = [];
-        commandButtons.forEach(({ label, result }) => {
+        commandButtons.forEach(({label, result}) => {
           if (!label) {
             return;
           }
@@ -1012,8 +1037,8 @@ export function NativeStreamScreenBase({
               typeof payload.CancelIndex === 'number'
                 ? payload.CancelIndex
                 : typeof payload.DefaultIndex === 'number'
-                  ? payload.DefaultIndex
-                  : 0;
+                ? payload.DefaultIndex
+                : 0;
 
             // Message dialog should always complete with a Result value.
             // Defer to avoid racing with button onPress callback order on Android.
@@ -1097,7 +1122,7 @@ export function NativeStreamScreenBase({
         ) {
           try {
             event.completion.complete('');
-          } catch { }
+          } catch {}
         }
         return true;
       }
@@ -1113,7 +1138,8 @@ export function NativeStreamScreenBase({
           Object.keys(additionalProps).length > 0;
 
         log.info(
-          `ShowAdditionalContextForGame: hasProps=${hasAdditionalProps}, titleId=${payload.TitleId ?? payload.titleId
+          `ShowAdditionalContextForGame: hasProps=${hasAdditionalProps}, titleId=${
+            payload.TitleId ?? payload.titleId
           }, payload=${JSON.stringify(payload)}`,
         );
 
@@ -1149,7 +1175,7 @@ export function NativeStreamScreenBase({
         ) {
           try {
             event.completion.complete('');
-          } catch { }
+          } catch {}
         }
         return true;
       }
@@ -1255,7 +1281,7 @@ export function NativeStreamScreenBase({
         ) {
           try {
             event.completion.complete('');
-          } catch { }
+          } catch {}
         }
         const payload = event.payload || {};
         const reason = String(payload.reason ?? payload.Reason ?? '');
@@ -1367,7 +1393,7 @@ export function NativeStreamScreenBase({
       : undefined;
     navigation.navigate({
       name: getStreamDestination(),
-      params: { needRefresh: true, sessionReport },
+      params: {needRefresh: true, sessionReport},
     });
   }, [
     flushCloudPlaytime,
@@ -1394,7 +1420,7 @@ export function NativeStreamScreenBase({
     restorePreviousOrientation();
     navigation.navigate({
       name: getStreamDestination(),
-      params: { needRefresh: false, sessionReport: false },
+      params: {needRefresh: false, sessionReport: false},
     });
   }, [
     flushCloudPlaytime,
@@ -1456,7 +1482,8 @@ export function NativeStreamScreenBase({
     reconnectAttemptsRef.current += 1;
     setLoading(true);
     setLoadingText(
-      `${t('Connecting...')} (${reconnectAttemptsRef.current
+      `${t('Connecting...')} (${
+        reconnectAttemptsRef.current
       }/${MAX_RECONNECT_ATTEMPTS})`,
     );
 
@@ -1618,6 +1645,18 @@ export function NativeStreamScreenBase({
     appStateSubscription.current = AppState.addEventListener(
       'change',
       async state => {
+        appStateRef.current = state;
+        if (state === 'active') {
+          // Time spent in the background must not count as missing video.
+          const now = getFrameFeedbackNowMs();
+          resolutionGuardStartedAtRef.current = now;
+          resolutionGuardLastFrameAtRef.current = now;
+          if (resolutionGuardStageRef.current === 'fallback_sent') {
+            resolutionGuardFallbackAtRef.current = now;
+          } else if (resolutionGuardStageRef.current === 'reconnect_sent') {
+            resolutionGuardReconnectAtRef.current = now;
+          }
+        }
         if (
           !Platform.isTV &&
           !portraitMode &&
@@ -1631,7 +1670,7 @@ export function NativeStreamScreenBase({
             if (enteredPip) {
               return;
             }
-          } catch (error) { }
+          } catch (error) {}
         }
       },
     );
@@ -1732,7 +1771,7 @@ export function NativeStreamScreenBase({
             !!_settings.short_trigger,
             false,
           ),
-        ).catch(() => { });
+        ).catch(() => {});
       }
       gpDownEventListener.current = eventEmitter.addListener(
         'onGamepadKeyDown',
@@ -1863,8 +1902,8 @@ export function NativeStreamScreenBase({
           const pressedKeys = Array.isArray(event.dpadIdxList)
             ? event.dpadIdxList
             : event.dpadIdx >= 0
-              ? [event.dpadIdx]
-              : [];
+            ? [event.dpadIdx]
+            : [];
           syncDpadState(pressedKeys, event.gamepadIndex);
           if (webrtcClient) {
             const targetState = resolveGamepadState(event.gamepadIndex);
@@ -1908,7 +1947,7 @@ export function NativeStreamScreenBase({
 
           const normRx = normaliseAxis(event.rightStickX);
           const normRy = normaliseAxis(event.rightStickY);
-          physicalRightStick.current = { x: normRx, y: normRy };
+          physicalRightStick.current = {x: normRx, y: normRy};
 
           if (Math.abs(normRx) > 0.05 || Math.abs(normRy) > 0.05) {
             isRightstickMoving.current = true;
@@ -1995,7 +2034,7 @@ export function NativeStreamScreenBase({
       sensorEventListener.current = eventEmitter.addListener(
         'SensorData',
         params => {
-          const { x, y } = params;
+          const {x, y} = params;
 
           let stickX = x / 32767;
           let stickY = y / 32767;
@@ -2049,7 +2088,7 @@ export function NativeStreamScreenBase({
               y: Number((stickY * scaleY).toFixed(3)),
             };
           } else {
-            gyroStick.current = { x: 0, y: 0 };
+            gyroStick.current = {x: 0, y: 0};
           }
 
           const baseStickX = physicalRightStick.current.x;
@@ -2168,9 +2207,11 @@ export function NativeStreamScreenBase({
     if (streamApi && webrtcClient !== undefined) {
       activeWebrtcClientRef.current = webrtcClient;
       reconnectPendingRef.current = false;
-      webrtcClient.init(
-        route.params?.streamType === 'cloud' ? undefined : _settings.resolution,
-      );
+      const requestedResolution =
+        route.params?.streamType === 'cloud'
+          ? undefined
+          : hostRecoveryResolutionRef.current ?? _settings.resolution;
+      webrtcClient.init(requestedResolution);
 
       remoteStream.current = new MediaStream(undefined);
 
@@ -2213,6 +2254,24 @@ export function NativeStreamScreenBase({
 
       webrtcClient.setConnectedHandler(state => {
         if (activeWebrtcClientRef.current !== webrtcClient) {
+          return;
+        }
+
+        if (
+          resolutionGuardStageRef.current === 'reconnect_sent' &&
+          (state === DISCONNECTED || state === CLOSED || state === FAILED)
+        ) {
+          if (!resolutionGuardAlertShownRef.current) {
+            resolutionGuardAlertShownRef.current = true;
+            resolutionGuardStageRef.current = 'completed';
+            setLoading(false);
+            Alert.alert(
+              t('Warning'),
+              t('Automatic video recovery failed. Please reconnect manually.'),
+            );
+          }
+          setConnectState(state);
+          connectStateRef.current = state;
           return;
         }
 
@@ -2498,7 +2557,7 @@ export function NativeStreamScreenBase({
               return;
             }
             isRumbling.current = false;
-            lastRumbleValues.current = { weak: 0, strong: 0, lt: 0, rt: 0 };
+            lastRumbleValues.current = {weak: 0, strong: 0, lt: 0, rt: 0};
             GamepadManager.vibrate(
               0,
               0,
@@ -2668,17 +2727,17 @@ export function NativeStreamScreenBase({
           ) {
             if (info.estimatedWaitInSeconds > 60) {
               const minutes = Math.ceil(info.estimatedWaitInSeconds / 60);
-              let msg = t('In queue: ~{{min}} min wait', { min: minutes });
+              let msg = t('In queue: ~{{min}} min wait', {min: minutes});
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
+                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
               }
               setLoadingText(msg);
             } else {
               let msg = t('In queue: less than a minute...');
               if (info.position) {
                 msg +=
-                  '\n' + t('Position in queue: {{pos}}', { pos: info.position });
+                  '\n' + t('Position in queue: {{pos}}', {pos: info.position});
               }
               setLoadingText(msg);
             }
@@ -2686,7 +2745,7 @@ export function NativeStreamScreenBase({
             let msg = t('In queue, waiting for available server...');
             if (info.position) {
               msg +=
-                '\n' + t('Position in queue: {{pos}}', { pos: info.position });
+                '\n' + t('Position in queue: {{pos}}', {pos: info.position});
             }
             setLoadingText(msg);
           }
@@ -2697,12 +2756,18 @@ export function NativeStreamScreenBase({
         }
       };
 
-      streamApi
-        .startSession(
-          route.params?.sessionId,
-          _settings.resolution,
-          handleQueueProgress,
-        )
+      const sessionStartPromise =
+        route.params?.streamType !== 'cloud' &&
+        resolutionGuardStageRef.current === 'reconnect_sent' &&
+        typeof streamApi.reconnectSession === 'function'
+          ? streamApi.reconnectSession()
+          : streamApi.startSession(
+              route.params?.sessionId,
+              requestedResolution ?? _settings.resolution,
+              handleQueueProgress,
+            );
+
+      sessionStartPromise
         .then(() => {
           setLoadingText(
             `${t('Configuration obtained successfully, initiating offer...')}`,
@@ -2798,11 +2863,13 @@ export function NativeStreamScreenBase({
                     ? t('noAllow')
                     : t('homeNoAllow');
                 msg =
-                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${
+                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + error;
               } else {
                 msg =
-                  `[StartSession](${route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
+                  `[StartSession](${
+                    route.params?.streamType === 'cloud' ? 'Cloud' : 'Home'
                   }) - (${route.params?.sessionId}) Fail:` + e;
               }
             }
@@ -2911,6 +2978,199 @@ export function NativeStreamScreenBase({
     syncLeftThumbButton,
   ]);
 
+  React.useEffect(() => {
+    const clearGuardInterval = () => {
+      if (resolutionGuardIntervalRef.current) {
+        clearInterval(resolutionGuardIntervalRef.current);
+        resolutionGuardIntervalRef.current = null;
+      }
+      resolutionGuardSamplingRef.current = false;
+    };
+
+    const resetGuard = () => {
+      clearGuardInterval();
+      resolutionGuardStageRef.current = 'idle';
+      resolutionGuardStartedAtRef.current = 0;
+      resolutionGuardLastFrameAtRef.current = 0;
+      resolutionGuardLastFramesReceivedRef.current = null;
+      resolutionGuardFallbackAtRef.current = 0;
+      resolutionGuardReconnectAtRef.current = 0;
+      resolutionGuardAlertShownRef.current = false;
+      hostRecoveryResolutionRef.current = null;
+    };
+
+    const isEligible =
+      route.params?.streamType !== 'cloud' &&
+      Number(settings?.resolution) === 1440 &&
+      !isRequestExit.current;
+
+    if (!isEligible) {
+      resetGuard();
+      return;
+    }
+
+    if (
+      connectState !== CONNECTED ||
+      !webrtcClient ||
+      typeof webrtcClient.getVideoFrameStats !== 'function' ||
+      resolutionGuardStageRef.current === 'completed'
+    ) {
+      clearGuardInterval();
+      return;
+    }
+
+    const now = getFrameFeedbackNowMs();
+    if (resolutionGuardStartedAtRef.current === 0) {
+      resolutionGuardStartedAtRef.current = now;
+      resolutionGuardLastFrameAtRef.current = now;
+    }
+    if (
+      resolutionGuardStageRef.current === 'reconnect_sent' &&
+      resolutionGuardReconnectAtRef.current === 0
+    ) {
+      resolutionGuardReconnectAtRef.current = now;
+    }
+
+    const sampleVideoFrames = async () => {
+      if (
+        resolutionGuardSamplingRef.current ||
+        isRequestExit.current ||
+        activeWebrtcClientRef.current !== webrtcClient ||
+        connectStateRef.current !== CONNECTED
+      ) {
+        return;
+      }
+
+      if (
+        appStateRef.current !== 'active' &&
+        !isInPictureInPictureRef.current
+      ) {
+        return;
+      }
+
+      resolutionGuardSamplingRef.current = true;
+      try {
+        const stats = await webrtcClient.getVideoFrameStats();
+        if (
+          !stats?.statsAvailable ||
+          typeof stats.framesReceived !== 'number'
+        ) {
+          // Pause all deadlines while WebRTC stats are temporarily unavailable.
+          const pausedAt = getFrameFeedbackNowMs();
+          resolutionGuardStartedAtRef.current = pausedAt;
+          resolutionGuardLastFrameAtRef.current = pausedAt;
+          if (resolutionGuardStageRef.current === 'fallback_sent') {
+            resolutionGuardFallbackAtRef.current = pausedAt;
+          } else if (resolutionGuardStageRef.current === 'reconnect_sent') {
+            resolutionGuardReconnectAtRef.current = pausedAt;
+          }
+          return;
+        }
+
+        const sampledAt = getFrameFeedbackNowMs();
+        const framesReceived = stats.framesReceived;
+        const previousFrames = resolutionGuardLastFramesReceivedRef.current;
+
+        if (previousFrames === null || framesReceived < previousFrames) {
+          // A new receiver or a reset stats counter establishes a new baseline.
+          resolutionGuardLastFramesReceivedRef.current = framesReceived;
+          resolutionGuardStartedAtRef.current = sampledAt;
+          resolutionGuardLastFrameAtRef.current = sampledAt;
+          return;
+        }
+
+        if (framesReceived > previousFrames) {
+          resolutionGuardLastFramesReceivedRef.current = framesReceived;
+          resolutionGuardLastFrameAtRef.current = sampledAt;
+          if (resolutionGuardStageRef.current !== 'idle') {
+            resolutionGuardStageRef.current = 'completed';
+            setLoading(false);
+            clearGuardInterval();
+          }
+          return;
+        }
+
+        const stage = resolutionGuardStageRef.current;
+        if (
+          stage === 'idle' &&
+          sampledAt - resolutionGuardStartedAtRef.current >=
+            RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS &&
+          sampledAt - resolutionGuardLastFrameAtRef.current >=
+            RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS
+        ) {
+          const control = webrtcClient.getChannelProcessor?.('control');
+          const sent = control?.sendResolutionUpdate?.(1080) === true;
+          if (!sent) {
+            return;
+          }
+
+          resolutionGuardStageRef.current = 'fallback_sent';
+          resolutionGuardFallbackAtRef.current = sampledAt;
+          hostRecoveryResolutionRef.current = 1080;
+          ToastAndroid.show(
+            t('No 1440p video received. Switched to 1080p automatically.'),
+            ToastAndroid.LONG,
+          );
+          return;
+        }
+
+        if (
+          stage === 'fallback_sent' &&
+          sampledAt - resolutionGuardFallbackAtRef.current >=
+            RESOLUTION_GUARD_RECONNECT_TIMEOUT_MS
+        ) {
+          resolutionGuardStageRef.current = 'reconnect_sent';
+          resolutionGuardReconnectAtRef.current = 0;
+          resolutionGuardLastFramesReceivedRef.current = null;
+          setLoading(true);
+          setLoadingText(
+            t('No video after switching resolution. Reconnecting...'),
+          );
+          setConnectState('');
+          connectStateRef.current = '';
+          setWebrtcClient(new webRTCClient());
+          return;
+        }
+
+        if (
+          stage === 'reconnect_sent' &&
+          resolutionGuardReconnectAtRef.current > 0 &&
+          sampledAt - resolutionGuardReconnectAtRef.current >=
+            RESOLUTION_GUARD_RECOVERY_TIMEOUT_MS &&
+          !resolutionGuardAlertShownRef.current
+        ) {
+          resolutionGuardAlertShownRef.current = true;
+          resolutionGuardStageRef.current = 'completed';
+          setLoading(false);
+          clearGuardInterval();
+          Alert.alert(
+            t('Warning'),
+            t('Automatic video recovery failed. Please reconnect manually.'),
+          );
+        }
+      } catch (error) {
+        // A transient stats failure is ignored and never advances recovery.
+        log.warn('Resolution guard failed to read video stats:', error);
+      } finally {
+        resolutionGuardSamplingRef.current = false;
+      }
+    };
+
+    sampleVideoFrames();
+    resolutionGuardIntervalRef.current = setInterval(
+      sampleVideoFrames,
+      RESOLUTION_GUARD_SAMPLE_INTERVAL_MS,
+    );
+
+    return clearGuardInterval;
+  }, [
+    connectState,
+    route.params?.streamType,
+    settings?.resolution,
+    t,
+    webrtcClient,
+  ]);
+
   const isSessionTrackerStartedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -2943,8 +3203,8 @@ export function NativeStreamScreenBase({
         gamePoster = rawPoster.startsWith('http')
           ? rawPoster
           : rawPoster.startsWith('//')
-            ? `https:${rawPoster}`
-            : `https://${rawPoster}`;
+          ? `https:${rawPoster}`
+          : `https://${rawPoster}`;
       }
 
       sessionStatsTracker.startSession({
@@ -2959,8 +3219,8 @@ export function NativeStreamScreenBase({
           activeSettings?.resolution === 1081
             ? '1080p HQ'
             : activeSettings?.resolution
-              ? `${activeSettings.resolution}p`
-              : undefined,
+            ? `${activeSettings.resolution}p`
+            : undefined,
       });
     } else if (connectState !== CONNECTED) {
       isSessionTrackerStartedRef.current = false;
@@ -3017,7 +3277,8 @@ export function NativeStreamScreenBase({
           : await frameGenStatsModule.getStats(smartFrameGenerationEnabled);
         const videoStats = {
           ...streamPerformance,
-          fsrOutput: !wfgStatsSelected && settings.fsr ? stats?.fsrOutput : null,
+          fsrOutput:
+            !wfgStatsSelected && settings.fsr ? stats?.fsrOutput : null,
         };
         if (!smartFrameGenerationEnabled) {
           frameGenStatsSampleRef.current = null;
@@ -3129,7 +3390,7 @@ export function NativeStreamScreenBase({
             });
           }
         })
-        .catch(() => { });
+        .catch(() => {});
     };
 
     updatePerformance();
@@ -3173,7 +3434,7 @@ export function NativeStreamScreenBase({
       try {
         await webApi.sendText(route.params?.sessionId, text);
         ToastAndroid.show(t('Sended'), ToastAndroid.SHORT);
-      } catch (e) { }
+      } catch (e) {}
       setMessageSending(false);
     },
     [route.params?.sessionId, t, webToken],
@@ -3406,7 +3667,7 @@ export function NativeStreamScreenBase({
     }
   };
 
-  const handleMacroPressOut = () => { };
+  const handleMacroPressOut = () => {};
 
   // Virtual gamepad press start
   const handleButtonPressIn = name => {
@@ -3487,7 +3748,7 @@ export function NativeStreamScreenBase({
     if (id === 'right') {
       const vx = Number(leveledX);
       const vy = Number(leveledY);
-      physicalRightStick.current = { x: vx, y: vy };
+      physicalRightStick.current = {x: vx, y: vy};
       if (Math.abs(vx) > 0.05 || Math.abs(vy) > 0.05) {
         isRightstickMoving.current = true;
       } else {
@@ -3566,7 +3827,7 @@ export function NativeStreamScreenBase({
       settings.custom_virtual_gamepad = profileName;
     }
     saveSettings(settings);
-    setSettings({ ...settings });
+    setSettings({...settings});
     setGamepadLayoutVersion(prev => prev + 1);
     setShowVirtualGamepad(true);
     setShowGamepadEditor(false);
@@ -3620,590 +3881,643 @@ export function NativeStreamScreenBase({
     [],
   );
 
-  const openOptionsModal = React.useCallback(async (initialFocus?: string) => {
-    if (optionsDialogOpenRef.current || isRequestExit.current) {
-      return;
-    }
-    if (portraitMode || isInPictureInPicture) {
-      handleCloseModal();
-      return;
-    }
-
-    optionsDialogOpenRef.current = true;
-    GamepadManager.setCurrentScreen('');
-    resumeGamepadNavigation();
-
-    const activeRecording = await gameRecorder.isRecording().catch(() => false);
-    setIsRecording(activeRecording);
-
-    const items: Array<{
-      id: string;
-      title: string;
-      active?: boolean;
-      category?: string;
-    }> = [];
-    const frameItems: typeof items = [];
-    const advancedItems: typeof items = [];
-    if (connectState === CONNECTED) {
-      ensureSessionStartTime();
-      if (
-        !isAdPlayingRef.current &&
-        sessionLimitSecondsRef.current <= 0 &&
-        route.params?.streamType === 'cloud'
-      ) {
-        const serverLimit =
-          streamApi?.getSessionLimitInSeconds?.() ||
-          xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
-          0;
-        const currentElapsed =
-          sessionStartTimeRef.current > 0
-            ? Math.max(
-              0,
-              Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
-            )
-            : 0;
-        const limit = getCloudSessionTimeLimitSeconds({
-          streamType: route.params?.streamType,
-          accountTier: route.params?.accountTier,
-          titleItem: route.params?.titleItem,
-          serverLimitSeconds: serverLimit,
-          elapsedSeconds: currentElapsed,
-        });
-        if (limit > 0) {
-          sessionLimitSecondsRef.current = limit;
-          saveActiveStreamStartTime(
-            route.params?.streamType,
-            route.params?.sessionId,
-            sessionStartTimeRef.current,
-            limit,
-          );
-        }
+  const openOptionsModal = React.useCallback(
+    async (initialFocus?: string) => {
+      if (optionsDialogOpenRef.current || isRequestExit.current) {
+        return;
       }
-      if (isAdPlayingRef.current) {
-        items.push({
-          id: 'playtimeInfo',
-          title: `⏱️ ${t('Session Playtime')}: ${t('Ad in progress')}`,
-        });
-      } else if (sessionStartTimeRef.current > 0) {
-        const elapsed = Math.floor(
-          (Date.now() - sessionStartTimeRef.current) / 1000,
-        );
-        const durationStr = formatDuration(elapsed);
-        let title = `${t('Session Playtime')}: ${durationStr}`;
-        if (sessionLimitSecondsRef.current > 0) {
-          const remaining = Math.max(
-            0,
-            sessionLimitSecondsRef.current - elapsed,
-          );
-          const remMin = Math.max(0, Math.ceil(remaining / 60));
-          if (remMin >= 60) {
-            title += ` (${t('{{hours}}h {{min}}m left', {
-              hours: Math.floor(remMin / 60),
-              min: remMin % 60,
-            })})`;
-          } else {
-            title += ` (${t('{{min}} min left', {
-              min: Math.max(1, remMin),
-            })})`;
+      if (portraitMode || isInPictureInPicture) {
+        handleCloseModal();
+        return;
+      }
+
+      optionsDialogOpenRef.current = true;
+      GamepadManager.setCurrentScreen('');
+      resumeGamepadNavigation();
+
+      const activeRecording = await gameRecorder
+        .isRecording()
+        .catch(() => false);
+      setIsRecording(activeRecording);
+
+      const items: Array<{
+        id: string;
+        title: string;
+        active?: boolean;
+        category?: string;
+      }> = [];
+      const frameItems: typeof items = [];
+      const advancedItems: typeof items = [];
+      if (connectState === CONNECTED) {
+        ensureSessionStartTime();
+        if (
+          !isAdPlayingRef.current &&
+          sessionLimitSecondsRef.current <= 0 &&
+          route.params?.streamType === 'cloud'
+        ) {
+          const serverLimit =
+            streamApi?.getSessionLimitInSeconds?.() ||
+            xCloudApiRef.current?.getSessionLimitInSeconds?.() ||
+            0;
+          const currentElapsed =
+            sessionStartTimeRef.current > 0
+              ? Math.max(
+                  0,
+                  Math.floor((Date.now() - sessionStartTimeRef.current) / 1000),
+                )
+              : 0;
+          const limit = getCloudSessionTimeLimitSeconds({
+            streamType: route.params?.streamType,
+            accountTier: route.params?.accountTier,
+            titleItem: route.params?.titleItem,
+            serverLimitSeconds: serverLimit,
+            elapsedSeconds: currentElapsed,
+          });
+          if (limit > 0) {
+            sessionLimitSecondsRef.current = limit;
+            saveActiveStreamStartTime(
+              route.params?.streamType,
+              route.params?.sessionId,
+              sessionStartTimeRef.current,
+              limit,
+            );
           }
         }
+        if (isAdPlayingRef.current) {
+          items.push({
+            id: 'playtimeInfo',
+            title: `⏱️ ${t('Session Playtime')}: ${t('Ad in progress')}`,
+          });
+        } else if (sessionStartTimeRef.current > 0) {
+          const elapsed = Math.floor(
+            (Date.now() - sessionStartTimeRef.current) / 1000,
+          );
+          const durationStr = formatDuration(elapsed);
+          let title = `${t('Session Playtime')}: ${durationStr}`;
+          if (sessionLimitSecondsRef.current > 0) {
+            const remaining = Math.max(
+              0,
+              sessionLimitSecondsRef.current - elapsed,
+            );
+            const remMin = Math.max(0, Math.ceil(remaining / 60));
+            if (remMin >= 60) {
+              title += ` (${t('{{hours}}h {{min}}m left', {
+                hours: Math.floor(remMin / 60),
+                min: remMin % 60,
+              })})`;
+            } else {
+              title += ` (${t('{{min}} min left', {
+                min: Math.max(1, remMin),
+              })})`;
+            }
+          }
+          items.push({
+            id: 'playtimeInfo',
+            title: `⏱️ ${title}`,
+          });
+        }
         items.push({
-          id: 'playtimeInfo',
-          title: `⏱️ ${title}`,
+          id: 'togglePerformance',
+          title: t('Toggle Performance'),
+          active: showPerformance,
         });
-      }
-      items.push({
-        id: 'togglePerformance',
-        title: t('Toggle Performance'),
-        active: showPerformance,
-      });
-      // Input cadence and frame multiplier are independent settings.
-      // Reuses the settings-page values so both stay in sync.
-      const frameGenMode = getFrameGenQuickMode(settings);
-      const wfg = isWfgBackend(frameGenBackend);
-      const inputItems = wfg ? items : frameItems;
-      inputItems.push({
-        id: 'toggleStreamInputFps',
-        title: `${t('StreamInputFpsTitle')}: ${
-          frameGenMode === 'auto'
-            ? t('Auto')
-            : frameGenMode === 'off'
+        // Input cadence and frame multiplier are independent settings.
+        // Reuses the settings-page values so both stay in sync.
+        const frameGenMode = getFrameGenQuickMode(settings);
+        const wfg = isWfgBackend(frameGenBackend);
+        const inputItems = wfg ? items : frameItems;
+        inputItems.push({
+          id: 'toggleStreamInputFps',
+          title: `${t('StreamInputFpsTitle')}: ${
+            frameGenMode === 'auto'
+              ? t('Auto')
+              : frameGenMode === 'off'
               ? t('Disable')
               : `${frameGenMode} FPS`
-        }`,
-        active: frameGenMode !== 'off',
-      });
-      if (frameGenMode !== 'off' && wfg) {
+          }`,
+          active: frameGenMode !== 'off',
+        });
+        if (frameGenMode !== 'off' && wfg) {
+          items.push({
+            id: 'wfgProfileInfo',
+            title: `${
+              frameGenBackend === 'wfg_fast'
+                ? t('FrameGenBackendWfgFast')
+                : t('FrameGenBackendWfgBalance')
+            } · ${t('FrameGenMultiplier')}: 2×`,
+          });
+        } else if (!wfg) {
+          const factor = settings.framegen_multiplier;
+          const model = settings.framegen_model === 1 ? '3.1' : '4.0';
+          const multiplier = factor ? `${factor}×` : t('Auto');
+          const summary =
+            frameGenMode === 'off'
+              ? t('LsfgOff')
+              : `LSFG ${model} · ${multiplier}`;
+          items.push({
+            id: 'framegenOptions',
+            title: `${t('SmartFrameGenerationTitle')} · ${summary}`,
+            category: 'controller',
+          });
+          frameItems.push({
+            id: 'toggleFrameMultiplier',
+            category: 'tool',
+            title: `${t('FrameGenMultiplier')}: ${multiplier}`,
+            active: !!factor,
+          });
+          frameItems.unshift({
+            id: 'lsfgPreset',
+            category: 'tool',
+            title:
+              t('LsfgPreset') +
+              ' · ' +
+              t(currentPreset(settings)?.label ?? 'LsfgCustom'),
+          });
+          frameItems.push({
+            id: 'lsfgAdvanced',
+            category: 'tool',
+            title: t('LsfgAdvanced'),
+          });
+          advancedItems.push({
+            id: 'toggleLsfgModel',
+            category: 'tool',
+            title: t('LsfgModel') + ' · ' + model,
+          });
+          advancedItems.push({
+            id: 'toggleLsfgGuard',
+            title:
+              t('LsfgEdge') +
+              ' · ' +
+              t(
+                !settings.framegen_guard
+                  ? 'LsfgOff'
+                  : settings.framegen_model !== 1
+                  ? 'LsfgOn'
+                  : settings.framegen_guard === 2
+                  ? 'LsfgLite'
+                  : 'LsfgFull',
+              ),
+            active: !!settings.framegen_guard,
+          });
+          advancedItems.push({
+            id: 'togglePrecision',
+            title:
+              'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
+            active: settings.framegen_precision === 1,
+          });
+          advancedItems.push({
+            id: 'togglePyramid',
+            title: `${t('PyramidMode')}: ${t(
+              ['Auto', 'PyramidOriginal', 'PyramidTiled'][
+                settings.framegen_pyramid ?? 0
+              ],
+            )}`,
+            active: !!settings.framegen_pyramid,
+          });
+          advancedItems.push({
+            id: 'toggleFrameQuality',
+            category: 'tool',
+            title: `${t('FrameGenQualityTitle')}: ${t(
+              frameGenQualityKey(settings.framegen_quality),
+            )}`,
+            active: settings.framegen_quality > 0,
+          });
+        }
         items.push({
-          id: 'wfgProfileInfo',
-          title: `${
-            frameGenBackend === 'wfg_fast'
-              ? t('FrameGenBackendWfgFast')
-              : t('FrameGenBackendWfgBalance')
-          } · ${t('FrameGenMultiplier')}: 2×`,
+          id: 'toggleVirtualGamepad',
+          title: t('Toggle Virtual Gamepad'),
+          active: showVirtualGamepad,
         });
-      } else if (!wfg) {
-        const factor = settings.framegen_multiplier;
-        const model = settings.framegen_model === 1 ? '3.1' : '4.0';
-        const multiplier = factor ? `${factor}×` : t('Auto');
-        const summary = frameGenMode === 'off' ? t('LsfgOff') : `LSFG ${model} · ${multiplier}`;
         items.push({
-          id: 'framegenOptions',
-          title: `${t('SmartFrameGenerationTitle')} · ${summary}`,
-          category: 'controller',
+          id: 'toggleRecording',
+          title: activeRecording ? t('Stop Recording') : t('Start Recording'),
+          active: activeRecording,
         });
-        frameItems.push({
-          id: 'toggleFrameMultiplier',
-          category: 'tool',
-          title: `${t('FrameGenMultiplier')}: ${multiplier}`,
-          active: !!factor,
+        items.push({
+          id: 'takeScreenshot',
+          title: t('Take Screenshot'),
         });
-        frameItems.unshift({
-          id: 'lsfgPreset',
-          category: 'tool',
-          title: t('LsfgPreset') + ' · ' + t(currentPreset(settings)?.label ?? 'LsfgCustom'),
+        if (showVirtualGamepad) {
+          items.push({
+            id: 'editVirtualGamepad',
+            title: t('Edit Virtual Gamepad'),
+          });
+        }
+        if (settings.enable_microphone) {
+          items.push({
+            id: 'toggleMicrophone',
+            title: openMicro ? t('Close Microphone') : t('Open Microphone'),
+            active: openMicro,
+          });
+        }
+        items.push({
+          id: 'pressNexus',
+          title: t('Press Nexus'),
         });
-        frameItems.push({
-          id: 'lsfgAdvanced',
-          category: 'tool',
-          title: t('LsfgAdvanced'),
-        });
-        advancedItems.push({
-          id: 'toggleLsfgModel',
-          category: 'tool',
-          title: t('LsfgModel') + ' · ' + model,
-        });
-        advancedItems.push({
-          id: 'toggleLsfgGuard',
-          title: t('LsfgEdge') + ' · ' + t(
-            !settings.framegen_guard ? 'LsfgOff'
-              : settings.framegen_model !== 1 ? 'LsfgOn'
-              : settings.framegen_guard === 2 ? 'LsfgLite' : 'LsfgFull',
-          ),
-          active: !!settings.framegen_guard,
-        });
-        advancedItems.push({
-          id: 'togglePrecision',
-          title: 'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
-          active: settings.framegen_precision === 1,
-        });
-        advancedItems.push({
-          id: 'togglePyramid',
-          title: `${t('PyramidMode')}: ${t(
-            ['Auto', 'PyramidOriginal', 'PyramidTiled'][settings.framegen_pyramid ?? 0],
-          )}`,
-          active: !!settings.framegen_pyramid,
-        });
-        advancedItems.push({
-          id: 'toggleFrameQuality',
-          category: 'tool',
-          title: `${t('FrameGenQualityTitle')}: ${t(
-            frameGenQualityKey(settings.framegen_quality),
-          )}`,
-          active: settings.framegen_quality > 0,
-        });
+        if (route.params?.streamType !== 'cloud') {
+          items.push({
+            id: 'longPressNexus',
+            title: t('Long press Nexus'),
+          });
+          items.push({
+            id: 'sendText',
+            title: t('Send text'),
+          });
+        }
+        if (settings.power_on && route.params?.streamType !== 'cloud') {
+          items.push({
+            id: 'disconnectPowerOff',
+            title: t('Disconnect and power off'),
+          });
+        }
+        if (route.params?.streamType === 'cloud') {
+          items.push({
+            id: 'saveSessionAndDisconnect',
+            title: t('Save session & disconnect'),
+          });
+        }
       }
-      items.push({
-        id: 'toggleVirtualGamepad',
-        title: t('Toggle Virtual Gamepad'),
-        active: showVirtualGamepad,
-      });
-      items.push({
-        id: 'toggleRecording',
-        title: activeRecording ? t('Stop Recording') : t('Start Recording'),
-        active: activeRecording,
-      });
-      items.push({
-        id: 'takeScreenshot',
-        title: t('Take Screenshot'),
-      });
-      if (showVirtualGamepad) {
-        items.push({
-          id: 'editVirtualGamepad',
-          title: t('Edit Virtual Gamepad'),
-        });
+      const disconnect = {id: 'disconnect', title: t('Disconnect')};
+      items.push(disconnect);
+      const dialogOptions = {
+        audioGain,
+        sessionStartTime: sessionStartTimeRef.current,
+        sessionLimitSeconds: sessionLimitSecondsRef.current,
+        sessionPlaytimeLabel: t('Session Playtime'),
+        minLeftLabel: t('{{min}} min left', {min: 999}).replace('999', '%d'),
+        hoursMinLeftLabel: t('{{hours}}h {{min}}m left', {
+          hours: 888,
+          min: 999,
+        })
+          .replace('888', '%d')
+          .replace('999', '%d'),
+      };
+      // Keep controller input captured across the options and LSFG pages.
+      let focusId = initialFocus;
+      let inFramePage = !!focusId && frameItems.length > 0;
+      let inAdvanced = advancedItems.some(item => item.id === focusId);
+      let result;
+      for (;;) {
+        result = await showNativeOptionsDialog(
+          inFramePage
+            ? [...(inAdvanced ? advancedItems : frameItems), disconnect]
+            : items,
+          {
+            ...dialogOptions,
+            showAudioGainControl: !inFramePage && connectState === CONNECTED,
+            backLabel: inFramePage ? t('Back') : '',
+            focusId,
+          },
+        );
+        if (result?.action === 'select' && result.id === 'framegenOptions') {
+          inFramePage = true;
+          focusId = 'lsfgPreset';
+        } else if (
+          result?.action === 'select' &&
+          result.id === 'lsfgAdvanced'
+        ) {
+          inAdvanced = true;
+          focusId = 'toggleLsfgModel';
+        } else if (inAdvanced && result?.action === 'back') {
+          inAdvanced = false;
+          focusId = 'lsfgAdvanced';
+        } else if (inFramePage && result?.action === 'back') {
+          inFramePage = false;
+          focusId = 'framegenOptions';
+        } else {
+          break;
+        }
       }
-      if (settings.enable_microphone) {
-        items.push({
-          id: 'toggleMicrophone',
-          title: openMicro ? t('Close Microphone') : t('Open Microphone'),
-          active: openMicro,
-        });
-      }
-      items.push({
-        id: 'pressNexus',
-        title: t('Press Nexus'),
-      });
-      if (route.params?.streamType !== 'cloud') {
-        items.push({
-          id: 'longPressNexus',
-          title: t('Long press Nexus'),
-        });
-        items.push({
-          id: 'sendText',
-          title: t('Send text'),
-        });
-      }
-      if (settings.power_on && route.params?.streamType !== 'cloud') {
-        items.push({
-          id: 'disconnectPowerOff',
-          title: t('Disconnect and power off'),
-        });
-      }
-      if (route.params?.streamType === 'cloud') {
-        items.push({
-          id: 'saveSessionAndDisconnect',
-          title: t('Save session & disconnect'),
-        });
-      }
-    }
-    const disconnect = {id: 'disconnect', title: t('Disconnect')};
-    items.push(disconnect);
-    const dialogOptions = {
-      audioGain,
-      sessionStartTime: sessionStartTimeRef.current,
-      sessionLimitSeconds: sessionLimitSecondsRef.current,
-      sessionPlaytimeLabel: t('Session Playtime'),
-      minLeftLabel: t('{{min}} min left', { min: 999 }).replace('999', '%d'),
-      hoursMinLeftLabel: t('{{hours}}h {{min}}m left', {
-        hours: 888,
-        min: 999,
-      })
-        .replace('888', '%d')
-        .replace('999', '%d'),
-    };
-    // Keep controller input captured across the options and LSFG pages.
-    let focusId = initialFocus;
-    let inFramePage = !!focusId && frameItems.length > 0;
-    let inAdvanced = advancedItems.some(item => item.id === focusId);
-    let result;
-    for (;;) {
-      result = await showNativeOptionsDialog(
-        inFramePage ? [...(inAdvanced ? advancedItems : frameItems), disconnect] : items,
-        {
-          ...dialogOptions,
-          showAudioGainControl: !inFramePage && connectState === CONNECTED,
-          backLabel: inFramePage ? t('Back') : '',
-          focusId,
-        },
-      );
-      if (result?.action === 'select' && result.id === 'framegenOptions') {
-        inFramePage = true;
-        focusId = 'lsfgPreset';
-      } else if (result?.action === 'select' && result.id === 'lsfgAdvanced') {
-        inAdvanced = true;
-        focusId = 'toggleLsfgModel';
-      } else if (inAdvanced && result?.action === 'back') {
-        inAdvanced = false;
-        focusId = 'lsfgAdvanced';
-      } else if (inFramePage && result?.action === 'back') {
-        inFramePage = false;
-        focusId = 'framegenOptions';
-      } else {
-        break;
-      }
-    }
-    optionsDialogOpenRef.current = false;
+      optionsDialogOpenRef.current = false;
 
-    if (result?.action !== 'select') {
+      if (result?.action !== 'select') {
+        handleCloseModal();
+        return;
+      }
+
       handleCloseModal();
-      return;
-    }
 
-    handleCloseModal();
-
-    switch (result.id) {
-      case 'togglePerformance':
-        setShowPerformance(!showPerformance);
-        break;
-      case 'lsfgPreset': {
-        const hints = await readLsfgHints();
-        const selected = currentPreset(settings)?.id;
-        const choice = await NativeInputDialog?.showPickerPopup?.({
-          title: t('LsfgPreset') + ' · ' + t('Auto') + ' · 2×',
-          items: presetOptions(t, hints).map(({value, text}) => ({
-            id: value,
-            title: text,
-            active: selected === value,
-          })),
-        }).catch(() => null);
-        const preset = lsfgPresets.find(p => p.id === choice?.id);
-        if (choice?.action === 'select' && preset) {
-          const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
-          if (!hints.imported?.split(' · ').includes(file)) {
-            ToastAndroid.show(t('LosslessDllNotImported') + ' ' + file, ToastAndroid.LONG);
+      switch (result.id) {
+        case 'togglePerformance':
+          setShowPerformance(!showPerformance);
+          break;
+        case 'lsfgPreset': {
+          const hints = await readLsfgHints();
+          const selected = currentPreset(settings)?.id;
+          const choice = await NativeInputDialog?.showPickerPopup?.({
+            title: t('LsfgPreset') + ' · ' + t('Auto') + ' · 2×',
+            items: presetOptions(t, hints).map(({value, text}) => ({
+              id: value,
+              title: text,
+              active: selected === value,
+            })),
+          }).catch(() => null);
+          const preset = lsfgPresets.find(p => p.id === choice?.id);
+          if (choice?.action === 'select' && preset) {
+            const file = preset.values.framegen_model
+              ? 'lsfg-vk.dll'
+              : 'Lossless.dll';
+            if (!hints.imported?.split(' · ').includes(file)) {
+              ToastAndroid.show(
+                t('LosslessDllNotImported') + ' ' + file,
+                ToastAndroid.LONG,
+              );
+            } else {
+              const next = {...getSettings(), ...preset.values};
+              saveSettings(next);
+              setSettings(next);
+            }
+          }
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
+        }
+        case 'toggleLsfgModel':
+        case 'toggleLsfgGuard': {
+          const current = getSettings();
+          const key =
+            result.id === 'toggleLsfgModel'
+              ? 'framegen_model'
+              : 'framegen_guard';
+          // Keep value 1 for existing full-guard users. Cycle Off → Lite → Full on 3.1.
+          const value =
+            key === 'framegen_guard' && current.framegen_model === 1
+              ? current[key] === 2
+                ? 1
+                : current[key] === 1
+                ? 0
+                : 2
+              : current[key]
+              ? 0
+              : 1;
+          const next = {...current, [key]: value};
+          if (
+            key === 'framegen_model' &&
+            !(await FrameGenAssetModule?.isLosslessDllImported?.(
+              next.framegen_model === 1,
+            ).catch(() => false))
+          ) {
+            ToastAndroid.show(
+              t('LosslessDllNotImported') +
+                ' ' +
+                (next.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll'),
+              ToastAndroid.LONG,
+            );
           } else {
-            const next = {...getSettings(), ...preset.values};
             saveSettings(next);
             setSettings(next);
           }
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
         }
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'toggleLsfgModel':
-      case 'toggleLsfgGuard': {
-        const current = getSettings();
-        const key = result.id === 'toggleLsfgModel' ? 'framegen_model' : 'framegen_guard';
-        // Keep value 1 for existing full-guard users. Cycle Off → Lite → Full on 3.1.
-        const value = key === 'framegen_guard' && current.framegen_model === 1
-          ? current[key] === 2 ? 1 : current[key] === 1 ? 0 : 2
-          : current[key] ? 0 : 1;
-        const next = {...current, [key]: value};
-        if (key === 'framegen_model' &&
-            !(await FrameGenAssetModule?.isLosslessDllImported?.(next.framegen_model === 1).catch(() => false))) {
-          ToastAndroid.show(t('LosslessDllNotImported') + ' ' +
-            (next.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll'), ToastAndroid.LONG);
-        } else {
+        case 'togglePrecision': {
+          const current = getSettings();
+          const next = {
+            ...current,
+            framegen_precision: current.framegen_precision === 1 ? 0 : 1,
+          };
           saveSettings(next);
           setSettings(next);
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
         }
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'togglePrecision': {
-        const current = getSettings();
-        const next = {
-          ...current,
-          framegen_precision: current.framegen_precision === 1 ? 0 : 1,
-        };
-        saveSettings(next);
-        setSettings(next);
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'togglePyramid': {
-        const current = getSettings();
-        const next = {
-          ...current,
-          framegen_pyramid: ((current.framegen_pyramid ?? 0) + 1) % 3,
-        };
-        saveSettings(next);
-        setSettings(next);
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'toggleFrameQuality': {
-        const current = getSettings();
-        const nextSettings = {
-          ...current,
-          framegen_quality:
-            (frameGenQualityKeys.indexOf(
-              frameGenQualityKey(current.framegen_quality),
-            ) + 1) %
-            frameGenQualityKeys.length,
-        };
-        saveSettings(nextSettings);
-        setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'toggleFrameMultiplier': {
-        const current = getSettings();
-        const factors = [0, 2, 3, 4];
-        const index = factors.indexOf(current.framegen_multiplier);
-        const nextSettings = {
-          ...current,
-          framegen_multiplier: factors[(index + 1) % factors.length],
-        };
-        saveSettings(nextSettings);
-        setSettings(nextSettings);
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'toggleStreamInputFps': {
-        const currentMode = getFrameGenQuickMode(settings);
-        const pickerResult = NativeInputDialog?.showPickerPopup
-          ? await NativeInputDialog.showPickerPopup({
-              title: t('StreamInputFpsTitle'),
-              items: [
-                {
-                  id: 'off',
-                  title: t('Disable'),
-                  active: currentMode === 'off',
-                },
-                {
-                  id: 'auto',
-                  title: t('Auto'),
-                  active: currentMode === 'auto',
-                },
-                {
-                  id: '30',
-                  title: '30 FPS',
-                  active: currentMode === '30',
-                },
-                {
-                  id: '60',
-                  title: '60 FPS',
-                  active: currentMode === '60',
-                },
-              ],
-            }).catch(() => null)
-          : null;
-
-        if (pickerResult?.action === 'select') {
-          const nextMode = (pickerResult.id as FrameGenQuickMode) || 'off';
-          // Match the settings page: do not enable frame generation without the
-          // imported DLL.
-          if (nextMode !== 'off' && !isWfgBackend(frameGenBackend)) {
-            const dllImported =
-              typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
-                ? await FrameGenAssetModule.isLosslessDllImported(settings.framegen_model === 1).catch(
-                    () => false,
-                  )
-                : undefined;
-            if (dllImported === false) {
-              ToastAndroid.show(t('LosslessDllNotImported'), ToastAndroid.LONG);
-              setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-              break;
-            }
-          }
+        case 'togglePyramid': {
+          const current = getSettings();
+          const next = {
+            ...current,
+            framegen_pyramid: ((current.framegen_pyramid ?? 0) + 1) % 3,
+          };
+          saveSettings(next);
+          setSettings(next);
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
+        }
+        case 'toggleFrameQuality': {
+          const current = getSettings();
           const nextSettings = {
-            ...getSettings(),
-            smart_frame_generation: nextMode !== 'off',
-            stream_fps: nextMode === '30' ? 30 : nextMode === '60' ? 60 : 0,
+            ...current,
+            framegen_quality:
+              (frameGenQualityKeys.indexOf(
+                frameGenQualityKey(current.framegen_quality),
+              ) +
+                1) %
+              frameGenQualityKeys.length,
           };
           saveSettings(nextSettings);
           setSettings(nextSettings);
-          ToastAndroid.show(
-            `${t('StreamInputFpsTitle')}: ${
-              nextMode === 'auto'
-                ? t('Auto')
-                : nextMode === 'off'
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
+        }
+        case 'toggleFrameMultiplier': {
+          const current = getSettings();
+          const factors = [0, 2, 3, 4];
+          const index = factors.indexOf(current.framegen_multiplier);
+          const nextSettings = {
+            ...current,
+            framegen_multiplier: factors[(index + 1) % factors.length],
+          };
+          saveSettings(nextSettings);
+          setSettings(nextSettings);
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
+        }
+        case 'toggleStreamInputFps': {
+          const currentMode = getFrameGenQuickMode(settings);
+          const pickerResult = NativeInputDialog?.showPickerPopup
+            ? await NativeInputDialog.showPickerPopup({
+                title: t('StreamInputFpsTitle'),
+                items: [
+                  {
+                    id: 'off',
+                    title: t('Disable'),
+                    active: currentMode === 'off',
+                  },
+                  {
+                    id: 'auto',
+                    title: t('Auto'),
+                    active: currentMode === 'auto',
+                  },
+                  {
+                    id: '30',
+                    title: '30 FPS',
+                    active: currentMode === '30',
+                  },
+                  {
+                    id: '60',
+                    title: '60 FPS',
+                    active: currentMode === '60',
+                  },
+                ],
+              }).catch(() => null)
+            : null;
+
+          if (pickerResult?.action === 'select') {
+            const nextMode = (pickerResult.id as FrameGenQuickMode) || 'off';
+            // Match the settings page: do not enable frame generation without the
+            // imported DLL.
+            if (nextMode !== 'off' && !isWfgBackend(frameGenBackend)) {
+              const dllImported =
+                typeof FrameGenAssetModule?.isLosslessDllImported === 'function'
+                  ? await FrameGenAssetModule.isLosslessDllImported(
+                      settings.framegen_model === 1,
+                    ).catch(() => false)
+                  : undefined;
+              if (dllImported === false) {
+                ToastAndroid.show(
+                  t('LosslessDllNotImported'),
+                  ToastAndroid.LONG,
+                );
+                setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+                break;
+              }
+            }
+            const nextSettings = {
+              ...getSettings(),
+              smart_frame_generation: nextMode !== 'off',
+              stream_fps: nextMode === '30' ? 30 : nextMode === '60' ? 60 : 0,
+            };
+            saveSettings(nextSettings);
+            setSettings(nextSettings);
+            ToastAndroid.show(
+              `${t('StreamInputFpsTitle')}: ${
+                nextMode === 'auto'
+                  ? t('Auto')
+                  : nextMode === 'off'
                   ? t('Disable')
                   : `${nextMode} FPS`
-            }`,
-            ToastAndroid.SHORT,
-          );
+              }`,
+              ToastAndroid.SHORT,
+            );
+          }
+          // Return to the in-stream controls sheet after picking or cancelling.
+          setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
+          break;
         }
-        // Return to the in-stream controls sheet after picking or cancelling.
-        setTimeout(() => openOptionsModalRef.current?.(result.id), 80);
-        break;
-      }
-      case 'toggleVirtualGamepad':
-        if (showVirtualGamepad) {
-          clearMacroTimers();
+        case 'toggleVirtualGamepad':
+          if (showVirtualGamepad) {
+            clearMacroTimers();
+          }
+          setShowVirtualGamepad(!showVirtualGamepad);
+          break;
+        case 'toggleRecording': {
+          const currentlyRecording = await gameRecorder
+            .isRecording()
+            .catch(() => false);
+          if (currentlyRecording) {
+            try {
+              await gameRecorder.stopRecording();
+              setIsRecording(false);
+              setRecordingWithFg(false);
+              ToastAndroid.show(
+                t('Recording saved to Movies/XStreaming'),
+                ToastAndroid.LONG,
+              );
+            } catch (err: any) {
+              setIsRecording(false);
+              setRecordingWithFg(false);
+              ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
+            }
+          } else {
+            try {
+              const startedWithFg = !!settings.smart_frame_generation;
+              await gameRecorder.startRecording(1920, 1080);
+              setIsRecording(true);
+              setRecordingWithFg(startedWithFg);
+              if (activeWebrtcClientRef.current) {
+                activeWebrtcClientRef.current.requestVideoKeyframe(true);
+                setTimeout(() => {
+                  activeWebrtcClientRef.current?.requestVideoKeyframe(true);
+                }, 200);
+                setTimeout(() => {
+                  activeWebrtcClientRef.current?.requestVideoKeyframe(true);
+                }, 500);
+              }
+              ToastAndroid.show(t('Recording started'), ToastAndroid.SHORT);
+            } catch (err: any) {
+              setIsRecording(false);
+              setRecordingWithFg(false);
+              ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
+            }
+          }
+          break;
         }
-        setShowVirtualGamepad(!showVirtualGamepad);
-        break;
-      case 'toggleRecording': {
-        const currentlyRecording = await gameRecorder
-          .isRecording()
-          .catch(() => false);
-        if (currentlyRecording) {
+        case 'takeScreenshot': {
           try {
-            await gameRecorder.stopRecording();
-            setIsRecording(false);
-            setRecordingWithFg(false);
+            await screenshot.captureScreen();
             ToastAndroid.show(
-              t('Recording saved to Movies/XStreaming'),
-              ToastAndroid.LONG,
+              t('Screenshot saved to Pictures/XStreaming'),
+              ToastAndroid.SHORT,
             );
           } catch (err: any) {
-            setIsRecording(false);
-            setRecordingWithFg(false);
             ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
           }
-        } else {
-          try {
-            const startedWithFg = !!settings.smart_frame_generation;
-            await gameRecorder.startRecording(1920, 1080);
-            setIsRecording(true);
-            setRecordingWithFg(startedWithFg);
-            if (activeWebrtcClientRef.current) {
-              activeWebrtcClientRef.current.requestVideoKeyframe(true);
-              setTimeout(() => {
-                activeWebrtcClientRef.current?.requestVideoKeyframe(true);
-              }, 200);
-              setTimeout(() => {
-                activeWebrtcClientRef.current?.requestVideoKeyframe(true);
-              }, 500);
-            }
-            ToastAndroid.show(t('Recording started'), ToastAndroid.SHORT);
-          } catch (err: any) {
-            setIsRecording(false);
-            setRecordingWithFg(false);
-            ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
-          }
+          break;
         }
-        break;
+        case 'editVirtualGamepad':
+          handleOpenGamepadEditor();
+          break;
+        case 'toggleMicrophone':
+          await handleToggleMic();
+          break;
+        case 'pressNexus':
+          gpState.Nexus = 1;
+          setTimeout(() => {
+            gpState.Nexus = 0;
+          }, 120);
+          break;
+        case 'longPressNexus':
+          gpState.Nexus = 1;
+          setTimeout(() => {
+            gpState.Nexus = 0;
+          }, 1000);
+          break;
+        case 'sendText':
+          openSendTextDialog();
+          break;
+        case 'disconnectPowerOff':
+          requestExit(true);
+          break;
+        case 'saveSessionAndDisconnect':
+          pureStreamExit();
+          break;
+        case 'disconnect':
+          requestExit(false);
+          break;
+        default:
+          break;
       }
-      case 'takeScreenshot': {
-        try {
-          await screenshot.captureScreen();
-          ToastAndroid.show(
-            t('Screenshot saved to Pictures/XStreaming'),
-            ToastAndroid.SHORT,
-          );
-        } catch (err: any) {
-          ToastAndroid.show(err?.message || 'Error', ToastAndroid.SHORT);
-        }
-        break;
-      }
-      case 'editVirtualGamepad':
-        handleOpenGamepadEditor();
-        break;
-      case 'toggleMicrophone':
-        await handleToggleMic();
-        break;
-      case 'pressNexus':
-        gpState.Nexus = 1;
-        setTimeout(() => {
-          gpState.Nexus = 0;
-        }, 120);
-        break;
-      case 'longPressNexus':
-        gpState.Nexus = 1;
-        setTimeout(() => {
-          gpState.Nexus = 0;
-        }, 1000);
-        break;
-      case 'sendText':
-        openSendTextDialog();
-        break;
-      case 'disconnectPowerOff':
-        requestExit(true);
-        break;
-      case 'saveSessionAndDisconnect':
-        pureStreamExit();
-        break;
-      case 'disconnect':
-        requestExit(false);
-        break;
-      default:
-        break;
-    }
-  }, [
-    clearMacroTimers,
-    audioGain,
-    connectState,
-    handleCloseModal,
-    handleOpenGamepadEditor,
-    handleToggleMic,
-    isInPictureInPicture,
-    openMicro,
-    openSendTextDialog,
-    portraitMode,
-    requestExit,
-    pureStreamExit,
-    route.params?.streamType,
-    settings.enable_microphone,
-    settings.power_on,
-    settings.smart_frame_generation,
-    settings.stream_fps,
-    settings.framegen_multiplier,
-    settings.framegen_quality,
-    settings.framegen_pyramid,
-    settings.framegen_model,
-    settings.framegen_guard,
-    settings.framegen_precision,
-    frameGenBackend,
-    showNativeOptionsDialog,
-    showPerformance,
-    showVirtualGamepad,
-    isRecording,
-    t,
-  ]);
+    },
+    [
+      clearMacroTimers,
+      audioGain,
+      connectState,
+      handleCloseModal,
+      handleOpenGamepadEditor,
+      handleToggleMic,
+      isInPictureInPicture,
+      openMicro,
+      openSendTextDialog,
+      portraitMode,
+      requestExit,
+      pureStreamExit,
+      route.params?.streamType,
+      settings.enable_microphone,
+      settings.power_on,
+      settings.smart_frame_generation,
+      settings.stream_fps,
+      settings.framegen_multiplier,
+      settings.framegen_quality,
+      settings.framegen_pyramid,
+      settings.framegen_model,
+      settings.framegen_guard,
+      settings.framegen_precision,
+      frameGenBackend,
+      showNativeOptionsDialog,
+      showPerformance,
+      showVirtualGamepad,
+      isRecording,
+      t,
+    ],
+  );
   openOptionsModalRef.current = openOptionsModal;
 
   React.useEffect(() => {
@@ -4446,13 +4760,13 @@ export function NativeStreamScreenBase({
         {showLoadingPoster && (
           <View style={styles.loadingPosterContainer} pointerEvents="none">
             <Image
-              source={{ uri: loadingPosterUrl }}
+              source={{uri: loadingPosterUrl}}
               style={styles.loadingPosterBackdrop}
               resizeMode="cover"
               blurRadius={8}
             />
             <Image
-              source={{ uri: loadingPosterUrl }}
+              source={{uri: loadingPosterUrl}}
               style={styles.loadingPoster}
               resizeMode="contain"
             />
@@ -4504,7 +4818,7 @@ export function NativeStreamScreenBase({
                 <Text style={styles.playtimeReminderMessage}>
                   {t(
                     '{{min}} minutes remaining in this session. Save your progress soon!',
-                    { min: playtimeReminder.minutes },
+                    {min: playtimeReminder.minutes},
                   )}
                 </Text>
               </View>
@@ -4513,7 +4827,7 @@ export function NativeStreamScreenBase({
                 size={18}
                 iconColor="#fff"
                 onPress={() =>
-                  setPlaytimeReminder(prev => ({ ...prev, visible: false }))
+                  setPlaytimeReminder(prev => ({...prev, visible: false}))
                 }
               />
             </View>
@@ -4528,13 +4842,13 @@ export function NativeStreamScreenBase({
       {showLoadingPoster && !isInPictureInPicture && (
         <View style={styles.loadingPosterContainer} pointerEvents="none">
           <Image
-            source={{ uri: loadingPosterUrl }}
+            source={{uri: loadingPosterUrl}}
             style={styles.loadingPosterBackdrop}
             resizeMode="cover"
             blurRadius={8}
           />
           <Image
-            source={{ uri: loadingPosterUrl }}
+            source={{uri: loadingPosterUrl}}
             style={styles.loadingPoster}
             resizeMode="contain"
           />
@@ -4581,7 +4895,7 @@ export function NativeStreamScreenBase({
               <Text style={styles.playtimeReminderMessage}>
                 {t(
                   '{{min}} minutes remaining in this session. Save your progress soon!',
-                  { min: playtimeReminder.minutes },
+                  {min: playtimeReminder.minutes},
                 )}
               </Text>
             </View>
@@ -4590,7 +4904,7 @@ export function NativeStreamScreenBase({
               size={18}
               iconColor="#fff"
               onPress={() =>
-                setPlaytimeReminder(prev => ({ ...prev, visible: false }))
+                setPlaytimeReminder(prev => ({...prev, visible: false}))
               }
             />
           </View>
@@ -4625,7 +4939,7 @@ const styles = StyleSheet.create({
   loadingSpinnerText: {
     fontWeight: '600',
     textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowOffset: { width: 0, height: 2 },
+    textShadowOffset: {width: 0, height: 2},
     textShadowRadius: 6,
   },
   playerContainer: {
@@ -4685,7 +4999,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     maxWidth: '90%',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: {width: 0, height: 4},
     shadowOpacity: 0.5,
     shadowRadius: 8,
     elevation: 8,

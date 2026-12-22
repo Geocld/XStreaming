@@ -419,6 +419,12 @@ export default {
     'NAT failed':
       'NAT失败，如果你正在尝试远程串流，请保证已经正确配置路由器，并设置已经设置端口转发，如果无法解决远程串流，请使用官方Xbox应用。',
     'Reconnected failed': '网络发生了变化，重连失败，请重新连接',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '未收到 1440p 视频，已自动切换至 1080p',
+    'No video after switching resolution. Reconnecting...':
+      '切换分辨率后仍无画面，正在重新连接...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      '自动恢复画面失败，请手动重新连接',
     Nano: 'Nano(实验性)',
     renderEngineTitle: '渲染引擎',
     renderEngineDesc: '选择Native/Nano/Webview渲染引擎，播放视频流',

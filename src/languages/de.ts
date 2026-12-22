@@ -404,6 +404,12 @@ export default {
       'NAT failed. If you are trying remote streaming, make sure the router is configured correctly and port forwarding is set. If remote streaming still cannot be resolved, use the official Xbox app.',
     'Reconnected failed':
       'Network changed and reconnection failed. Please reconnect.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Kein 1440p-Video empfangen. Automatisch auf 1080p gewechselt.',
+    'No video after switching resolution. Reconnecting...':
+      'Nach dem Wechsel der Auflösung kein Video. Verbindung wird wiederhergestellt...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'Die automatische Videowiederherstellung ist fehlgeschlagen. Bitte manuell erneut verbinden.',
     Nano: 'Nano (experimentell)',
     renderEngineTitle: 'Rendering engine',
     renderEngineDesc:

@@ -381,6 +381,12 @@ export default {
     'Streaming is closed': 'स्ट्रीमिंग बंद है',
     'NAT failed': 'NAT विफल। राउटर सेटिंग्स की जाँच करें।',
     'Reconnected failed': 'पुन: कनेक्शन विफल रहा।',
+    'No 1440p video received. Switched to 1080p automatically.':
+      '1440p वीडियो नहीं मिला। अपने आप 1080p पर स्विच किया गया।',
+    'No video after switching resolution. Reconnecting...':
+      'रिज़ॉल्यूशन बदलने के बाद भी वीडियो नहीं मिला। फिर से कनेक्ट किया जा रहा है...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'वीडियो अपने आप बहाल नहीं हुआ। कृपया मैन्युअल रूप से फिर कनेक्ट करें।',
     Nano: 'Nano (प्रयोगात्मक)',
     renderEngineTitle: 'रेंडरिंग इंजन',
     renderEngineDesc:

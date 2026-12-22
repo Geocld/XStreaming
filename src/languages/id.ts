@@ -440,6 +440,12 @@ export default {
       'Negosiasi koneksi NAT gagal. Jika menggunakan streaming jarak jauh, pastikan router Anda mendukung UPnP atau telah dikonfigurasi port forwarding. Jika tetap bermasalah, gunakan aplikasi resmi Xbox.',
     'Reconnected failed':
       'Jaringan terputus atau beralih dan gagal menyambung kembali. Silakan hubungkan ulang sesi streaming.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Video 1440p tidak diterima. Otomatis beralih ke 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'Tidak ada video setelah mengganti resolusi. Menyambungkan ulang...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'Pemulihan video otomatis gagal. Silakan sambungkan ulang secara manual.',
     Nano: 'Nano (Eksperimental)',
     renderEngineTitle: 'Mesin render video',
     renderEngineDesc:

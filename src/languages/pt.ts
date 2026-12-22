@@ -418,6 +418,12 @@ export default {
       'Falha na conexão NAT. Não foi possível estabelecer a conexão remota. Verifique sua conexão com a internet e as configurações do roteador. Se o problema persistir, tente usar o aplicativo oficial do Xbox.',
     'Reconnected failed':
       'A rede mudou e não foi possível reconectar. Conecte-se novamente e tente outra vez.',
+    'No 1440p video received. Switched to 1080p automatically.':
+      'Nenhum vídeo em 1440p foi recebido. Alterado automaticamente para 1080p.',
+    'No video after switching resolution. Reconnecting...':
+      'Sem vídeo após alterar a resolução. Reconectando...',
+    'Automatic video recovery failed. Please reconnect manually.':
+      'A recuperação automática do vídeo falhou. Reconecte manualmente.',
     Nano: 'Nano (experimental)',
     renderEngineTitle: 'Motor de processamento de vídeo',
     renderEngineDesc:
