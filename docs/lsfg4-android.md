@@ -2,13 +2,33 @@
 
 ## Import and upgrade
 
-Use native streaming on Android 10 or later. In Display, open **LSFG model files**, select 4.0 or 3.1 and import the matching original file. Each model has its own private slot, so switching models does not replace the other import. The importer does not pin a Steam build, exact file size or SHA-256. It does require the resources consumed by the selected runtime: LSFG 4.0 currently needs model resources 401–432 in `Lossless.dll`, while LSFG 3.1 uses `lsfg-vk.dll`. A same-named `Lossless.dll` containing only LSFG 3.x resources is not a 4.0 model. The bounded native parser validates PE resources and shader metadata without loading or executing Windows code.
+Use native streaming on Android 10 or later. LSFG requires your own copy of [Lossless Scaling on Steam](https://store.steampowered.com/app/993090/). WFG works without either file.
 
-Select the model under **Advanced LSFG settings** in Display or the stream menu. The default model is 4.0. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
+### Find the DLL on your PC
+
+1. In the Steam Library, right-click **Lossless Scaling**. Open **Properties → Game Versions & Betas** if you need to [switch branches](https://partner.steamgames.com/doc/store/application/branches?l=english).
+   - **LSFG 4.0** uses the default public release. If you previously selected `lsfg-vk`, switch back to the default.
+   - **LSFG 3.1** uses `lsfg-vk.dll` from the `lsfg-vk` branch. The similarly named `legacy_3.1` branch refers to an older app version.
+2. Wait for Steam to finish updating. Right-click **Lossless Scaling → Manage → Browse local files**. A typical Windows path is `C:\Program Files (x86)\Steam\steamapps\common\Lossless Scaling`. Steam opens the correct folder even if you installed it on another drive.
+3. Copy **`Lossless.dll` for 4.0** or **`lsfg-vk.dll` for 3.1** to **Downloads** on Android. Keep the original filename. If you want both, copy the first file before switching branches because Steam replaces the installed files.
+
+### Import on Android
+
+Open **Settings → Display → LSFG model files**, select the model and tap **Import Lossless.dll** or **Import lsfg-vk.dll**. Select the file in Downloads. Reimporting one model keeps the other intact.
+
+### If import fails
+
+- **Wrong filename** — check the selected model. `LosslessScaling.dll` is a different file. Renaming it will not work.
+- **Incompatible 4.0 file** — an older `Lossless.dll` may contain only LSFG 3.x resources. Update the default branch, copy the file again and choose the new copy on Android. The Windows file version can differ from the model version. You do not need to match a Steam build ID.
+- **Imported successfully but no generated frames** — check the active preset and performance panel during gameplay. Import checks the file. GPU compatibility is checked when streaming starts.
+
+The current importer checks for model resources 401–432 in the 4.0 file without pinning a build, exact file size or SHA-256. The native parser validates PE resources and shader metadata without loading or executing Windows code.
 
 ## Quick setup
 
-Import the matching DLL under **Display**, choose **LSFG preset**, save and enable **Smart frame generation**. The presets select LSFG, automatic input detection, fixed 2×, automatic preprocessing and FP16 where supported. They preserve the enable switch, resolution and FSR settings.
+Select the model under **Advanced LSFG settings** in Display or the stream menu. The default model is 4.0. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
+
+After import, choose **Display → LSFG preset**, save and enable **Smart frame generation**. The presets select LSFG, automatic input detection, fixed 2×, automatic preprocessing and FP16 where supported. They preserve the enable switch, resolution and FSR settings.
 
 | Preset | Model | Optical flow | Edge protection |
 | --- | --- | --- | --- |

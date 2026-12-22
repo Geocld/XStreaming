@@ -2,13 +2,13 @@
 
 ## Testing the two backends
 
-1. Select the native player and turn on frame generation. Set input FPS to Auto. Use a scene with steady motion. A game can render its menu at 60 FPS and its gameplay at 30 FPS while the stream stays at 60 FPS.
-2. For FrameFlow, import your own supported `lsfg-vk.dll` in Display settings, select LSFG 3.1 and use 2×. See the [supported build and GPU requirements](../README.md). If the same file is already imported, keep it. The performance panel should report **LSFG 3.1**.
+1. Select the native player. For FrameFlow, [copy and import `lsfg-vk.dll` from Steam](lsfg4-android.md#find-the-dll-on-your-pc) if you have not already imported it.
+2. Choose LSFG 3.1, set input FPS to Auto and the multiplier to 2×, then enable **Smart frame generation**. Check that the performance panel shows **LSFG 3.1**. Use a scene with steady motion. A game can render its menu at 60 FPS and its gameplay at 30 FPS while the stream stays at 60 FPS.
 3. During the stream, open **Smart frame generation** and select Lite or Full under edge protection. The panel should report **+ Lite** or **+ Guard**. This option starts off. Changing it restarts the interpolation context and briefly resets the input history. The Full option adds a local reverse prediction.
 4. Repeat with WFG Balanced. WFG needs no DLL and generates one intermediate frame per input pair. Try Auto, manual 30 and manual 60. Allow time to re-detect the cadence after switching. Keep the same scene, screen refresh policy and scaling settings across runs.
 5. If initialization fails, share a screenshot of the error and the device and Android version. Redact personal information. Keep the DLL, game captures and full logs private.
 
-Frame generation itself defaults to off. The first LSFG selection defaults to 2× with automatic input detection. For 4.0, import the [supported Lossless.dll build](lsfg4-android.md) and select LSFG 4.0. Earlier 3.1 builds of Lossless.dll are not supported. WebView streaming does not use this pipeline.
+Frame generation itself defaults to off. The first LSFG selection defaults to 2× with automatic input detection. For 4.0, [import `Lossless.dll` from the default Steam release](lsfg4-android.md#find-the-dll-on-your-pc) and select LSFG 4.0. WebView streaming does not use this pipeline.
 
 ## Implementation
 
