@@ -30,6 +30,10 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
         WritableMap hints = Arguments.createMap();
         hints.putBoolean("vulkan12", getReactApplicationContext().getPackageManager()
                 .hasSystemFeature("android.hardware.vulkan.version", (1 << 22) | (2 << 12)));
+        Lsfg31Backend backend = LsfgRuntime.active31;
+        if ("".equals(outputStatus) && backend != null) {
+            hints.putBoolean("activeClassic", backend == Lsfg31Backend.CLASSIC);
+        }
         Boolean slow = lastV4Overload;
         if (slow != null) hints.putBoolean("overloaded", slow);
         promise.resolve(hints);

@@ -45,7 +45,8 @@ import GamepadFooterHints from '../components/GamepadFooterHints';
 
 import bases from '../common/settings/bases';
 import display from '../common/settings/display';
-import framegen from '../common/settings/framegen';
+import {frameGenSettings} from '../common/settings/framegen';
+import {displayedGuard, frameGenProfile} from '../common/frameGenControls';
 import gamepad from '../common/settings/gamepad';
 import vgamepad from '../common/settings/vgamepad';
 import audio from '../common/settings/audio';
@@ -143,10 +144,12 @@ function SettingOptions({navigation, route}) {
     if (route.params?.id) {
       const name = route.params.id;
       let currentVal = _settings[name];
+      const profile = route.params.frameGenProfile ??
+        frameGenProfile(_settings.framegen_backend, _settings.framegen_model);
       const settingsMeta = [
         ...bases,
         ...display,
-        ...framegen,
+        ...frameGenSettings(profile, _settings.framegen_backend, t),
         ...gamepad,
         ...vgamepad,
         ...audio,
@@ -167,17 +170,11 @@ function SettingOptions({navigation, route}) {
         currentVal = currentPreset(_settings)?.id ?? DEFAULT_LSFG_PRESET_ID;
         metas = {...metas, data: presetOptions(t, {})};
       }
+      if (name === 'framegen_backend') {
+        metas = {...metas, description: t('FrameGenBackendDesc')};
+      }
       if (name === 'framegen_guard') {
-        const legacy = _settings.framegen_model === 1;
-        metas = {
-          ...metas,
-          data: metas.data
-            .filter((opt: any) => legacy || opt.value !== 2)
-            .map((opt: any) =>
-              legacy && opt.value === 1 ? {...opt, text: t('LsfgFull')} : opt,
-            ),
-        };
-        if (!legacy && currentVal === 2) currentVal = 1;
+        currentVal = displayedGuard(profile, currentVal);
       }
       if (name === 'xhome_bitrate_mode') {
         setValue2(_settings.xhome_bitrate);
@@ -224,7 +221,7 @@ function SettingOptions({navigation, route}) {
         title: metas.title || '',
       });
     }
-  }, [navigation, route.params?.id, route.params?.model]);
+  }, [navigation, route.params?.id, route.params?.frameGenProfile]);
 
   const handleSaveSettings = () => {
     let settingValue: any = value;
@@ -290,6 +287,7 @@ function SettingOptions({navigation, route}) {
 
     if (
       currentMetas?.name === 'framegen_backend' &&
+      settings.smart_frame_generation &&
       !isWfgBackend(value) &&
       modelFile
     ) {

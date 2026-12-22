@@ -1013,6 +1013,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 } else {
                     String name = NativeBridge.usesTiledPyramid() ? "Tiled" : "Original";
                     String precision = NativeBridge.usesMixedPrecision() ? "FP16 " : (mixed ? "FP16→FP32 " : "FP32 ");
+                    LsfgRuntime.active31 = legacy ? started : null;
                     LsfgRuntime.activeKernel = started == Lsfg31Backend.CLASSIC
                             ? "LSFG 3.1 Classic FP32" + (guard == 0 ? "" : " + Guard")
                             : model + (legacy ? " Vulkan " : " ") + precision

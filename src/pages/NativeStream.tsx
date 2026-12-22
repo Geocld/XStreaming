@@ -1,4 +1,5 @@
 import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
+import {frameGenProfile, nextGuard, supportsControl} from '../common/frameGenControls';
 import {missingFile} from '../common/lsfgFiles';
 import {readLsfgHints, readModelFiles} from '../common/lsfgHints';
 import React from 'react';
@@ -3914,6 +3915,7 @@ export function NativeStreamScreenBase({
       }> = [];
       const frameItems: typeof items = [];
       const advancedItems: typeof items = [];
+      let profile = frameGenProfile(frameGenBackend, settings.framegen_model);
       if (connectState === CONNECTED) {
         ensureSessionStartTime();
         if (
@@ -4001,7 +4003,11 @@ export function NativeStreamScreenBase({
         // Input cadence and frame multiplier are independent settings.
         // Reuses the settings-page values so both stay in sync.
         const frameGenMode = getFrameGenQuickMode(settings);
-        const wfg = isWfgBackend(frameGenBackend);
+        if (profile === 'vulkan31') {
+          const hints = await readLsfgHints();
+          profile = frameGenProfile(frameGenBackend, settings.framegen_model, hints.files, hints.activeClassic);
+        }
+        const wfg = profile === 'wfg';
         const inputItems = wfg ? items : frameItems;
         inputItems.push({
           id: 'toggleStreamInputFps',
@@ -4058,7 +4064,7 @@ export function NativeStreamScreenBase({
           advancedItems.push({
             id: 'toggleLsfgModel',
             category: 'tool',
-            title: t('LsfgModel') + ' · ' + model,
+            title: t('LsfgModel') + ' · ' + model + (profile === 'classic' ? ' Classic' : ''),
           });
           advancedItems.push({
             id: 'toggleLsfgGuard',
@@ -4068,7 +4074,7 @@ export function NativeStreamScreenBase({
               t(
                 !settings.framegen_guard
                   ? 'LsfgOff'
-                  : settings.framegen_model !== 1
+                  : profile !== 'vulkan31'
                   ? 'LsfgOn'
                   : settings.framegen_guard === 2
                   ? 'LsfgLite'
@@ -4076,21 +4082,25 @@ export function NativeStreamScreenBase({
               ),
             active: !!settings.framegen_guard,
           });
-          advancedItems.push({
-            id: 'togglePrecision',
-            title:
-              'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
-            active: settings.framegen_precision === 1,
-          });
-          advancedItems.push({
-            id: 'togglePyramid',
-            title: `${t('PyramidMode')}: ${t(
-              ['Auto', 'PyramidOriginal', 'PyramidTiled'][
-                settings.framegen_pyramid ?? 0
-              ],
-            )}`,
-            active: !!settings.framegen_pyramid,
-          });
+          if (supportsControl(profile, 'framegen_precision')) {
+            advancedItems.push({
+              id: 'togglePrecision',
+              title:
+                'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
+              active: settings.framegen_precision === 1,
+            });
+          }
+          if (supportsControl(profile, 'framegen_pyramid')) {
+            advancedItems.push({
+              id: 'togglePyramid',
+              title: `${t('PyramidMode')}: ${t(
+                ['Auto', 'PyramidOriginal', 'PyramidTiled'][
+                  settings.framegen_pyramid ?? 0
+                ],
+              )}`,
+              active: !!settings.framegen_pyramid,
+            });
+          }
           advancedItems.push({
             id: 'toggleFrameQuality',
             category: 'tool',
@@ -4294,17 +4304,9 @@ export function NativeStreamScreenBase({
             result.id === 'toggleLsfgModel'
               ? 'framegen_model'
               : 'framegen_guard';
-          // Keep value 1 for existing full-guard users. Cycle Off → Lite → Full on 3.1.
-          const value =
-            key === 'framegen_guard' && current.framegen_model === 1
-              ? current[key] === 2
-                ? 1
-                : current[key] === 1
-                ? 0
-                : 2
-              : current[key]
-              ? 0
-              : 1;
+          const value = key === 'framegen_guard'
+            ? nextGuard(profile, current.framegen_guard)
+            : current.framegen_model === 1 ? 0 : 1;
           const next = {...current, [key]: value};
           const required = key === 'framegen_model'
             ? missingFile(await readModelFiles(), next.framegen_model === 1)

@@ -12,7 +12,7 @@ export const normalizeFrameGenBackend = (value: unknown): FrameGenBackend =>
     : DEFAULT_FRAME_GEN_BACKEND;
 
 export const isWfgBackend = (value: unknown): boolean =>
-  normalizeFrameGenBackend(value) !== DEFAULT_FRAME_GEN_BACKEND;
+  value === 'wfg_fast' || value === 'wfg_balance';
 
 export const frameGenBackendKey = (backend: FrameGenBackend) => {
   if (backend === 'wfg_balance') return 'FrameGenBackendWfgBalance';

@@ -36,6 +36,19 @@ Manual choices stay fixed. The performance overlay shows which backend started. 
 
 The importer looks for resources 401–432 for 4.0, then 255–279 for Classic in the same file. A 3.1-only legacy Steam DLL is unsupported. Dedicated 3.1 files have a separate SPIR-V resource layout. The native parser validates PE resources and shader metadata without loading or executing Windows code.
 
+## Which controls appear?
+
+Switch engines in **Settings → Smart frame generation → Frame generation engine**. Hidden settings retain their values. The model selector describes the trade-off. 4.0 typically produces fewer artifacts during motion and uses more GPU time. 3.1 is often lighter and can show more ghosting. Actual performance depends on the device and backend.
+
+| Engine | Input FPS | Multiplier | Edge protection | Precision and preprocessing |
+| --- | --- | --- | --- | --- |
+| WFG Balanced / Fast | Auto or manual | Fixed 2× | Hidden | Hidden |
+| LSFG 3.1 Vulkan | Auto or manual | Auto or 2×–4× | Off / Lite / Full | Selectable |
+| LSFG 3.1 Classic | Auto or manual | Auto or 2×–4× | Off / On | Fixed FP32 and Original |
+| LSFG 4.0 | Auto or manual | Auto or 2×–4× | Off / On | Selectable, subject to GPU support |
+
+WFG does not need a model file. Switch back to LSFG to manage files, presets and optical flow quality. If automatic startup falls back to Classic, the in-stream controls follow the running backend.
+
 ## Quick setup
 
 Select **LSFG model** in Smart frame generation or open **Advanced LSFG settings** in the stream menu. The default model is 3.1. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. Dedicated 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
@@ -54,7 +67,7 @@ For a known 30 FPS game, you can set input to 30 FPS after choosing the preset. 
 
 ## Device selection
 
-Classic 3.1 uses FP32 and Original preprocessing even when FP16 or Tiled is selected. Both guard choices use the same static edge protection on Classic. Check the overlay for **LSFG 3.1 Classic FP32**.
+Classic 3.1 uses FP32 and Original preprocessing even when FP16 or Tiled is selected. A saved Lite or Full preference appears as On for Classic and 4.0. Check the overlay for **LSFG 3.1 Classic FP32**.
 
 Classic 3.1 and 4.0 need a compute queue, robustBufferAccess, shaderStorageImageExtendedFormats, shaderStorageImageWriteWithoutFormat, vulkanMemoryModel, compatible RGBA8 Android hardware buffers and foreign queue support. Vulkan 1.2 and newer use SPIR-V 1.5. Vulkan 1.1 needs VK_KHR_spirv_1_4, VK_KHR_shader_float_controls and VK_KHR_vulkan_memory_model and uses SPIR-V 1.4. Missing capabilities trigger an on-screen error and ordinary playback. WFG has its own requirements.
 

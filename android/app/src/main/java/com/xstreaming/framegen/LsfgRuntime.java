@@ -9,6 +9,7 @@ import java.io.File;
 
 public final class LsfgRuntime {
     private static final String TAG = "LsfgRuntime";
+    public static volatile Lsfg31Backend active31;
     public static volatile String activeKernel = "LSFG 4.0";
 
     public static File asset(Context context, LsfgAsset model) {

@@ -42,7 +42,7 @@ export const SETTINGS_GROUPS: SettingsGroupDefinition[] = [
     id: 'framegen',
     icon: 'motion-play-outline',
     titleKey: 'SmartFrameGenerationTitle',
-    summaryKeys: ['FrameGenBackendTitle', 'LsfgPreset'],
+    summaryKeys: ['FrameGenBackendTitle', 'StreamInputFpsTitle'],
   },
   {
     id: 'gamepad',
