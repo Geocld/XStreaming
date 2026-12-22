@@ -1,3 +1,4 @@
+import {missingFile, type ModelFiles} from './lsfgFiles';
 import type {Settings} from '../store/settingStore';
 
 const base = {
@@ -50,13 +51,13 @@ export function currentPreset(settings: Settings) {
   );
 }
 
-type Hints = {vulkan12?: boolean; overloaded?: boolean; imported?: string};
+type Hints = {vulkan12?: boolean; overloaded?: boolean; files?: ModelFiles};
 
 // An actual 4.0 timing sample takes precedence over the advertised API.
 export function recommendPreset(hints: Hints) {
-  const files = hints.imported ? hints.imported.split(' · ') : [];
-  if (files.length === 1) {
-    return files[0] === 'lsfg-vk.dll' ? 'compat' : 'balanced';
+  if (hints.files) {
+    const legacy = !missingFile(hints.files, true);
+    if (legacy !== hints.files.steam) return legacy ? 'compat' : 'balanced';
   }
   const preferCompatibility = hints.overloaded ?? !hints.vulkan12;
   return preferCompatibility ? 'compat' : 'balanced';

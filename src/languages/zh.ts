@@ -522,7 +522,8 @@ export default {
       '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS',
     LosslessDllImportDesc: '从 Steam 默认版本导入 Lossless.dll。文件包含两套模型时，可同时使用 4.0 和 3.1 Classic。',
     ImportLosslessDll: 'LSFG 模型文件',
-    ImportLsfgFile: '导入 {{file}}',
+    ImportLsfgFile: '导入模型文件',
+    LsfgReimport: '重新导入',
     LosslessDllImporting: '正在导入…',
     LosslessDllImported:
       '已导入 {{file}}。开启 LSFG 后，开始串流时会检查 GPU 兼容性。',
@@ -534,8 +535,11 @@ export default {
     LosslessDllIncompatible: '文件内容不完整或不兼容。请重新从 Steam 复制 DLL。',
     LsfgFileImported: '已导入',
     LsfgFileNotImported: '未导入',
-    Lsfg31Backend: '3.1 · {{file}} · 切换',
-    LsfgImportTargetHelp: '按文件内容识别模型。两份文件可共存，切换 3.1 后端后请重新连接。',
+    Lsfg31Backend: '3.1 计算后端',
+    LsfgQualityModel: '推荐 · 优先提升运动画质',
+    LsfgCompatModel: '兼容优先 · 适合性能有限的设备',
+    LsfgAutoHelp: '优先使用 Vulkan。初始化失败时，会尝试已导入的 Classic。',
+    LsfgImportTargetHelp: '自动识别文件内容。两份文件可以同时保留，重新导入只会替换同类文件。',
     LsfgDllGuideTitle: '如何获取 LSFG DLL',
     LsfgDllGuideEntry: '如何获取 DLL 文件？',
     LsfgDllGuideIntroTitle: '准备工作',
@@ -549,8 +553,7 @@ export default {
     LsfgDllGuideCopyTitle: '复制对应的 DLL',
     LsfgDllGuideCopyBody: '复制 Lossless.dll 到安卓设备。lsfg-vk.dll 是可选的 3.1 专用文件。',
     LsfgDllGuideImportTitle: '回到应用导入',
-    LsfgDllGuideImportBody:
-      '打开“设置 → 智能插帧 → LSFG 模型文件”，选择对应模型，再点击导入按钮并从 Downloads 中选择文件。重新导入其中一个模型不会删除另一个模型的文件。',
+    LsfgDllGuideImportBody: '打开“设置 → 智能插帧 → LSFG 模型文件”，点击“导入模型文件”，从下载目录选择 DLL。完成后，在“LSFG 模型”中选择版本。',
     LsfgDllGuideCheckTitle: '找不到文件或导入失败？',
     LsfgDllGuideCheckBody:
       'LosslessScaling.dll 是另一个文件，重命名也不能使用。若 Lossless.dll 不兼容 LSFG 4.0，请确认已切回 Steam 默认分支，等待更新完成后重新复制。',

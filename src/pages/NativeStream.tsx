@@ -1,5 +1,6 @@
 import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
-import {readLsfgHints} from '../common/lsfgHints';
+import {missingFile} from '../common/lsfgFiles';
+import {readLsfgHints, readModelFiles} from '../common/lsfgHints';
 import React from 'react';
 import {
   View,
@@ -3929,8 +3930,8 @@ export function NativeStreamScreenBase({
         }).catch(() => null);
         const preset = lsfgPresets.find(p => p.id === choice?.id);
         if (choice?.action === 'select' && preset) {
-          const file = preset.values.framegen_model ? 'lsfg-vk.dll' : 'Lossless.dll';
-          if (!(await FrameGenAssetModule?.isLosslessDllImported?.(preset.values.framegen_model === 1).catch(() => false))) {
+          const file = missingFile(hints.files, preset.values.framegen_model === 1);
+          if (file) {
             ToastAndroid.show(t('LosslessDllNotImported') + ' ' + file, ToastAndroid.LONG);
           } else {
             const next = {...getSettings(), ...preset.values};
@@ -3950,10 +3951,11 @@ export function NativeStreamScreenBase({
           ? current[key] === 2 ? 1 : current[key] === 1 ? 0 : 2
           : current[key] ? 0 : 1;
         const next = {...current, [key]: value};
-        if (key === 'framegen_model' &&
-            !(await FrameGenAssetModule?.isLosslessDllImported?.(next.framegen_model === 1).catch(() => false))) {
-          ToastAndroid.show(t('LosslessDllNotImported') + ' ' +
-            (next.framegen_model === 1 ? 'lsfg-vk.dll' : 'Lossless.dll'), ToastAndroid.LONG);
+        const required = key === 'framegen_model'
+          ? missingFile(await readModelFiles(), next.framegen_model === 1)
+          : null;
+        if (required) {
+          ToastAndroid.show(t('LosslessDllNotImported') + ' ' + required, ToastAndroid.LONG);
         } else {
           saveSettings(next);
           setSettings(next);

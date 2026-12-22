@@ -22,19 +22,25 @@ public final class LsfgRuntime {
                 && model.acceptsContents(dll);
     }
 
-    public static boolean hasClassic(Context context) {
-        File dll = asset(context, LsfgAsset.V4);
-        return imported(context, LsfgAsset.V4) && LsfgAsset.hasClassic(dll);
+    public static Lsfg31Backend preference(Context context) {
+        String name = context.getSharedPreferences("lsfg", Context.MODE_PRIVATE)
+                .getString("backend31", "AUTO");
+        try {
+            return Lsfg31Backend.valueOf(name);
+        } catch (IllegalArgumentException ignored) {
+            return Lsfg31Backend.AUTO;
+        }
     }
 
-    public static boolean useClassic(Context context) {
-        return hasClassic(context) && (!imported(context, LsfgAsset.V31)
-                || context.getSharedPreferences("lsfg", Context.MODE_PRIVATE)
-                        .getBoolean("preferClassic", false));
+    public static Lsfg31Backend[] candidates(Context context) {
+        boolean dedicated = imported(context, LsfgAsset.V31);
+        boolean classic = imported(context, LsfgAsset.V4)
+                && LsfgAsset.hasClassic(asset(context, LsfgAsset.V4));
+        return preference(context).candidates(dedicated, classic);
     }
 
     public static boolean available(Context context, boolean legacy) {
-        return imported(context, LsfgAsset.forModel(legacy)) || (legacy && hasClassic(context));
+        return legacy ? candidates(context).length > 0 : imported(context, LsfgAsset.V4);
     }
 
     private static final int STREAM_TARGET_FPS_CAP = 0;
@@ -47,18 +53,20 @@ public final class LsfgRuntime {
     }
 
     public static final class PrepareResult {
+        public final Lsfg31Backend[] order;
         public final boolean ready;
         public final String message;
 
-        PrepareResult(boolean ready, String message) {
-            this.ready = ready;
+        PrepareResult(String message, Lsfg31Backend... order) {
+            this.order = order;
+            this.ready = order.length > 0;
             this.message = message;
         }
     }
 
     public static synchronized PrepareResult ensureReady(Context context, boolean legacy) {
         if (context == null) {
-            return new PrepareResult(false, "Context unavailable");
+            return new PrepareResult("Context unavailable");
         }
 
         Context appContext = context.getApplicationContext();
@@ -75,15 +83,17 @@ public final class LsfgRuntime {
         );
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return new PrepareResult(false, "Android 10+ required");
+            return new PrepareResult("Android 10+ required");
         }
 
-        LsfgAsset model = LsfgAsset.forModel(legacy);
-        if (!available(appContext, legacy)) {
-            return new PrepareResult(false, model.required);
-        }
-        // The native reader verifies the exact bytes it will use before parsing.
-        return new PrepareResult(true, "");
+        if (!legacy) return imported(appContext, LsfgAsset.V4)
+                ? new PrepareResult("", Lsfg31Backend.VULKAN)
+                : new PrepareResult(LsfgAsset.V4.required);
+
+        Lsfg31Backend[] order = candidates(appContext);
+        if (order.length > 0) return new PrepareResult("", order);
+        LsfgAsset model = LsfgAsset.forModel(preference(appContext) == Lsfg31Backend.VULKAN);
+        return new PrepareResult(model.required);
     }
 
     public static int initContext(Context context, int width, int height, int multiplier, FrameGenQuality quality, int pyramidMode, boolean mixed, boolean legacy, boolean classic, int guard) {

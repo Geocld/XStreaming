@@ -14,9 +14,19 @@ Use native streaming on Android 10 or later. LSFG requires your own copy of [Los
 
 ### Import on Android
 
-Open **Settings → Smart frame generation → LSFG model files**. Tap **Import Lossless.dll** and select the file in Downloads. The app checks the contents and displays the available models. If you see **4.0 + 3.1 Classic**, choose either under **Advanced LSFG settings**.
+Open **Settings → Smart frame generation → LSFG model files**. Tap **Import model file** and select the DLL in Downloads. The app identifies the file by its contents. Each card shows the models available for that file. A check mark means the file has been imported. Reimporting a file replaces only the matching type.
 
-You can also import **lsfg-vk.dll**. If both files provide 3.1, the dedicated Vulkan file has priority until you choose Classic. The switch button shows the current 3.1 file. Tap it to change files, then reconnect. This preference only affects 3.1. The radio buttons select the import target.
+Open **Smart frame generation → LSFG model** to choose 4.0 or 3.1 and save. If the Steam file shows **4.0 · 3.1 Classic**, that file alone is enough for both models.
+
+With **3.1** selected, expand **Advanced LSFG settings** to choose the backend.
+
+| Choice | What happens on startup |
+| --- | --- |
+| Auto (recommended) | Uses the available path. With both files, tries Vulkan first. If Vulkan initialization fails and the session can safely retry, tries Classic once. |
+| Vulkan | Requires the dedicated `lsfg-vk.dll`. |
+| Classic | Requires a compatible `Lossless.dll` with both models. Uses FP32. |
+
+Manual choices stay fixed. The performance overlay shows which backend started. An automatic fallback keeps your saved preference intact. Selecting 4.0 hides this setting and always uses `Lossless.dll`.
 
 ### If import fails
 
@@ -28,7 +38,7 @@ The importer looks for resources 401–432 for 4.0, then 255–279 for Classic i
 
 ## Quick setup
 
-Select the model under **Advanced LSFG settings** in Smart frame generation or the stream menu. The default model is 3.1. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. Dedicated 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
+Select **LSFG model** in Smart frame generation or open **Advanced LSFG settings** in the stream menu. The default model is 3.1. FP16 is requested by default. The overlay shows the precision and preprocessing path in use. Dedicated 3.1 supports FP16 via the Vulkan 1.1 half precision extension. 4.0 uses mixed FP16 on supported Vulkan 1.2+ devices and FP32 on Vulkan 1.1.
 
 After import, choose **Smart frame generation → LSFG preset**, save and enable **Smart frame generation**. The presets select LSFG, automatic input detection, fixed 2×, automatic preprocessing and FP16 where supported. They preserve the enable switch, resolution and FSR settings.
 
@@ -38,7 +48,7 @@ After import, choose **Smart frame generation → LSFG preset**, save and enable
 | Balanced | 4.0 | 85% | Off |
 | Quality | 4.0 | 100% | On |
 
-With one DLL installed the recommendation follows that file. Otherwise it uses the last measured 4.0 2× processing and queue times in this app process, or the reported Vulkan version before a sample is available. It favors Compatibility for overload or Vulkan below 1.2 and Balanced otherwise. This is a starting point, not a compatibility test. No preset is applied automatically.
+When only one model is available with the selected backend, the recommendation follows that model. Otherwise it uses the last measured 4.0 2× processing and queue times in this app process, or the reported Vulkan version before a sample is available. It favors Compatibility for overload or Vulkan below 1.2 and Balanced otherwise. This is a starting point, not a compatibility test. No preset is applied automatically.
 
 For a known 30 FPS game, you can set input to 30 FPS after choosing the preset. A manual override shows as Custom. If the performance panel reports slow processing or queue delays, the app temporarily reduced the multiplier and will retry. At 60 FPS the input budget is 16.7 ms, versus 33.3 ms at 30 FPS. A refresh-rate message means Auto selected 1× because the screen cannot show twice the input rate. Initialization failures are reported separately.
 
