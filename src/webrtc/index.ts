@@ -700,6 +700,8 @@ class webRTCClient {
       statsAvailable: false,
       framesReceived: 0,
       framesDecoded: 0,
+      frameWidth: 0,
+      frameHeight: 0,
     };
 
     if (!this._webrtcClient) {
@@ -722,6 +724,18 @@ class webRTCClient {
           }
           if (typeof stat.framesDecoded === 'number') {
             result.framesDecoded += stat.framesDecoded;
+          }
+          if (
+            typeof stat.frameWidth === 'number' &&
+            stat.frameWidth > result.frameWidth
+          ) {
+            result.frameWidth = stat.frameWidth;
+          }
+          if (
+            typeof stat.frameHeight === 'number' &&
+            stat.frameHeight > result.frameHeight
+          ) {
+            result.frameHeight = stat.frameHeight;
           }
         });
         result.statsAvailable = true;

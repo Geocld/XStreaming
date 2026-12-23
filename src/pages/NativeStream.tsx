@@ -1,5 +1,9 @@
 import {currentPreset, lsfgPresets, presetOptions} from '../common/lsfgPresets';
-import {frameGenProfile, nextGuard, supportsControl} from '../common/frameGenControls';
+import {
+  frameGenProfile,
+  nextGuard,
+  supportsControl,
+} from '../common/frameGenControls';
 import {missingFile} from '../common/lsfgFiles';
 import {readLsfgHints, readModelFiles} from '../common/lsfgHints';
 import React from 'react';
@@ -180,6 +184,8 @@ const RESOLUTION_GUARD_SAMPLE_INTERVAL_MS = 1000;
 const RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS = 12 * 1000;
 const RESOLUTION_GUARD_RECONNECT_TIMEOUT_MS = 20 * 1000;
 const RESOLUTION_GUARD_RECOVERY_TIMEOUT_MS = 12 * 1000;
+const HQ_RESOLUTION_CHECK_INTERVAL_MS = 1000;
+const HQ_RESOLUTION_REQUEST_RETRY_MS = 3000;
 const AUDIO_HAPTICS_PROFILE = 'DFO_R2_15_C1';
 
 type ResolutionGuardStage =
@@ -418,6 +424,9 @@ export function NativeStreamScreenBase({
   const resolutionGuardSamplingRef = React.useRef(false);
   const resolutionGuardAlertShownRef = React.useRef(false);
   const hostRecoveryResolutionRef = React.useRef<number | null>(null);
+  const hqResolutionIntervalRef = React.useRef<any>(null);
+  const hqResolutionSamplingRef = React.useRef(false);
+  const hqResolutionLastRequestAtRef = React.useRef(0);
   const appStateRef = React.useRef(AppState.currentState || 'active');
 
   const stopAudioHaptics = React.useCallback(() => {
@@ -3178,6 +3187,89 @@ export function NativeStreamScreenBase({
     webrtcClient,
   ]);
 
+  React.useEffect(() => {
+    const clearHqResolutionMonitor = () => {
+      if (hqResolutionIntervalRef.current) {
+        clearInterval(hqResolutionIntervalRef.current);
+        hqResolutionIntervalRef.current = null;
+      }
+      hqResolutionSamplingRef.current = false;
+      hqResolutionLastRequestAtRef.current = 0;
+    };
+
+    const isEligible =
+      route.params?.streamType !== 'cloud' &&
+      Number(settings?.resolution) === 1081 &&
+      connectState === CONNECTED &&
+      !isRequestExit.current &&
+      !!webrtcClient &&
+      typeof webrtcClient.getVideoFrameStats === 'function';
+
+    if (!isEligible) {
+      clearHqResolutionMonitor();
+      return;
+    }
+
+    const enforceHqResolution = async () => {
+      if (
+        hqResolutionSamplingRef.current ||
+        isRequestExit.current ||
+        activeWebrtcClientRef.current !== webrtcClient ||
+        connectStateRef.current !== CONNECTED ||
+        (appStateRef.current !== 'active' && !isInPictureInPictureRef.current)
+      ) {
+        return;
+      }
+
+      hqResolutionSamplingRef.current = true;
+      try {
+        const stats = await webrtcClient.getVideoFrameStats();
+        if (!stats?.statsAvailable) {
+          return;
+        }
+
+        const receivedHeight = Number(stats.frameHeight) || 0;
+        if (receivedHeight > 0 && receivedHeight <= 1080) {
+          return;
+        }
+
+        const now = getFrameFeedbackNowMs();
+        if (
+          hqResolutionLastRequestAtRef.current > 0 &&
+          now - hqResolutionLastRequestAtRef.current <
+            HQ_RESOLUTION_REQUEST_RETRY_MS
+        ) {
+          return;
+        }
+
+        const control = webrtcClient.getChannelProcessor?.('control');
+        if (control?.sendResolutionUpdate?.(1080) === true) {
+          // The HQ session profile may initially negotiate 1440p. Reassert the
+          // requested display height only after the control channel is ready.
+          hqResolutionLastRequestAtRef.current = now;
+          webrtcClient.requestVideoKeyframe?.(true);
+        }
+      } catch (error) {
+        log.warn('Failed to enforce 1080p HQ stream resolution:', error);
+      } finally {
+        hqResolutionSamplingRef.current = false;
+      }
+    };
+
+    enforceHqResolution();
+    hqResolutionIntervalRef.current = setInterval(
+      enforceHqResolution,
+      HQ_RESOLUTION_CHECK_INTERVAL_MS,
+    );
+
+    return clearHqResolutionMonitor;
+  }, [
+    connectState,
+    route.params?.streamType,
+    settings?.resolution,
+    webrtcClient,
+  ]);
+
   const isSessionTrackerStartedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -4005,7 +4097,12 @@ export function NativeStreamScreenBase({
         const frameGenMode = getFrameGenQuickMode(settings);
         if (profile === 'vulkan31') {
           const hints = await readLsfgHints();
-          profile = frameGenProfile(frameGenBackend, settings.framegen_model, hints.files, hints.activeClassic);
+          profile = frameGenProfile(
+            frameGenBackend,
+            settings.framegen_model,
+            hints.files,
+            hints.activeClassic,
+          );
         }
         const wfg = profile === 'wfg';
         const inputItems = wfg ? items : frameItems;
@@ -4064,7 +4161,11 @@ export function NativeStreamScreenBase({
           advancedItems.push({
             id: 'toggleLsfgModel',
             category: 'tool',
-            title: t('LsfgModel') + ' · ' + model + (profile === 'classic' ? ' Classic' : ''),
+            title:
+              t('LsfgModel') +
+              ' · ' +
+              model +
+              (profile === 'classic' ? ' Classic' : ''),
           });
           advancedItems.push({
             id: 'toggleLsfgGuard',
@@ -4086,7 +4187,8 @@ export function NativeStreamScreenBase({
             advancedItems.push({
               id: 'togglePrecision',
               title:
-                'LSFG · ' + (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
+                'LSFG · ' +
+                (settings.framegen_precision === 1 ? 'FP16' : 'FP32'),
               active: settings.framegen_precision === 1,
             });
           }
@@ -4285,7 +4387,10 @@ export function NativeStreamScreenBase({
           }).catch(() => null);
           const preset = lsfgPresets.find(p => p.id === choice?.id);
           if (choice?.action === 'select' && preset) {
-            const file = missingFile(hints.files, preset.values.framegen_model === 1);
+            const file = missingFile(
+              hints.files,
+              preset.values.framegen_model === 1,
+            );
             if (file) {
               ToastAndroid.show(
                 t('LosslessDllNotImported') + ' ' + file,
@@ -4307,15 +4412,22 @@ export function NativeStreamScreenBase({
             result.id === 'toggleLsfgModel'
               ? 'framegen_model'
               : 'framegen_guard';
-          const value = key === 'framegen_guard'
-            ? nextGuard(profile, current.framegen_guard)
-            : current.framegen_model === 1 ? 0 : 1;
+          const value =
+            key === 'framegen_guard'
+              ? nextGuard(profile, current.framegen_guard)
+              : current.framegen_model === 1
+              ? 0
+              : 1;
           const next = {...current, [key]: value};
-          const required = key === 'framegen_model'
-            ? missingFile(await readModelFiles(), next.framegen_model === 1)
-            : null;
+          const required =
+            key === 'framegen_model'
+              ? missingFile(await readModelFiles(), next.framegen_model === 1)
+              : null;
           if (required) {
-            ToastAndroid.show(t('LosslessDllNotImported') + ' ' + required, ToastAndroid.LONG);
+            ToastAndroid.show(
+              t('LosslessDllNotImported') + ' ' + required,
+              ToastAndroid.LONG,
+            );
           } else {
             saveSettings(next);
             setSettings(next);
