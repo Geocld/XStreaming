@@ -132,9 +132,7 @@ function SearchScreen({navigation, route}: SearchScreenProps) {
   const activeFocusBorderColor = isLight ? primaryColor : '#FFFFFF';
 
   return (
-    <View
-      style={styles.root}
-      onTouchStart={handleTouchDeactivate}>
+    <View style={styles.root} onTouchStart={handleTouchDeactivate}>
       <View
         style={[styles.container, isLandscape && styles.containerLandscape]}>
         <Searchbar
