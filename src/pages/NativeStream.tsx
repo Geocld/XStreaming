@@ -4181,8 +4181,11 @@ export function NativeStreamScreenBase({
       };
       // Keep controller input captured across the options and LSFG pages.
       let focusId = initialFocus;
-      let inFramePage = !!focusId && frameItems.length > 0;
       let inAdvanced = advancedItems.some(item => item.id === focusId);
+      // A focus target from the main menu must reopen the main menu. Only
+      // LSFG child items are allowed to restore the frame-generation pages.
+      let inFramePage =
+        inAdvanced || frameItems.some(item => item.id === focusId);
       let result;
       for (;;) {
         result = await showNativeOptionsDialog(
