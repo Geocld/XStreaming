@@ -9,7 +9,7 @@
 #include <vector>
 namespace fg4 {
 using Ids = std::vector<int>;
-enum class Format { rgba8, rg16, r16, r8 };
+enum class Format { rgba8, rgba16, rg16, r16, r8 };
 struct Extent {
     int w, h;
     Extent divided(int x, int y) const { return {(w + x - 1) / x, (h + y - 1) / y}; }

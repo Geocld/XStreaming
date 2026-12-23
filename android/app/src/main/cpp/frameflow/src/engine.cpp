@@ -68,6 +68,11 @@ struct Engine::Impl {
     std::array<VkDescriptorSet, 3> sets{};
     VkPipelineLayout pipelineLayout{};
     VkBuffer params{};
+    // Direct outputs have immutable, per-phase descriptor sets. A nonzero
+    // stride gives each phase its own uniform range so only pass 0 needs to
+    // record the dynamic input and interpolation times.
+    VkDeviceSize phaseStride = 0;
+    std::array<bool, 3> recorded{};
     VkDeviceMemory constants{};
     std::array<VkPipeline, 27> shaders{}; // Last slot reserved for our optional post-pass.
     std::array<VkCommandBuffer, 3> commands{};
@@ -209,6 +214,13 @@ struct Engine::Impl {
     void makeSet() {
         VkBufferCreateInfo buf{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         buf.size = sizeof(Parameters);
+        if (config.directOutput && config.reuseCommands && !config.staticGuard && outputs.size() > 1) {
+            VkPhysicalDeviceProperties props{};
+            vkGetPhysicalDeviceProperties(vk.physical, &props);
+            const auto alignment = props.limits.minUniformBufferOffsetAlignment;
+            phaseStride = (sizeof(Parameters) + alignment - 1) / alignment * alignment;
+            buf.size = phaseStride * outputs.size();
+        }
         buf.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 #ifdef FRAMEFLOW_LOCAL_REVERSE
         if (config.staticGuard) {
@@ -260,6 +272,7 @@ struct Engine::Impl {
         check("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &ai, sets.data()));
         VkDescriptorBufferInfo bi{params, 0, sizeof(Parameters)};
         for (unsigned i = 0; i < n; ++i) {
+            bi.offset = i * phaseStride;
             if (config.directOutput) bindings[55][0].imageView = views[i];
             for (const auto &slot : slots) {
                 VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -281,14 +294,20 @@ struct Engine::Impl {
         check("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &li, nullptr, &pipelineLayout));
     }
 
-    void load(const std::array<std::vector<uint32_t>, 26>& resources) {
+    double originalUs = 0, tiledUs = 0;
+
+    VkPipeline tiledPipeline() {
         static constexpr uint32_t compact[] =
 #include "mip16.inc"
         ;
+        return createPipeline(0, compact, std::size(compact));
+    }
+
+    void load(const std::array<std::vector<uint32_t>, 26>& resources) {
         for (unsigned i = 0; i < resources.size(); ++i) {
             if (i == 0 && config.tiled)
-                createPipeline(i, compact, sizeof(compact) / sizeof(uint32_t));
-            else createPipeline(i, resources[i].data(), resources[i].size());
+                shaders[i] = tiledPipeline();
+            else shaders[i] = createPipeline(i, resources[i].data(), resources[i].size());
         }
 #ifdef FRAMEFLOW_STATIC_GUARD
         if (config.staticGuard) {
@@ -299,14 +318,14 @@ struct Engine::Impl {
 #include "light_guard.inc"
             ;
             if (config.lightGuard)
-                createPipeline(26, light, sizeof(light) / sizeof(uint32_t));
+                shaders[26] = createPipeline(26, light, sizeof(light) / sizeof(uint32_t));
             else
-                createPipeline(26, guard, sizeof(guard) / sizeof(uint32_t));
+                shaders[26] = createPipeline(26, guard, sizeof(guard) / sizeof(uint32_t));
         }
 #endif
     }
 
-    void createPipeline(unsigned i, const uint32_t* code, size_t words) {
+    VkPipeline createPipeline(unsigned i, const uint32_t* code, size_t words) {
         VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         sm.pCode = code;
         sm.codeSize = words * sizeof(uint32_t);
@@ -318,13 +337,15 @@ struct Engine::Impl {
         pi.stage.module = module;
         pi.stage.pName = "main";
         pi.layout = pipelineLayout;
-        auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pi, nullptr, &shaders[i]);
+        VkPipeline pipeline{};
+        auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pi, nullptr, &pipeline);
         vkDestroyShaderModule(device, module, nullptr);
         if (result != VK_SUCCESS) {
 
             throw std::runtime_error("Pipeline stage " + std::to_string(i)
                 + (config.fp16 ? " FP16" : " FP32") + " (VkResult " + std::to_string(result) + ")");
         }
+        return pipeline;
     }
 
     void barrier(VkCommandBuffer cb) {
@@ -518,7 +539,82 @@ struct Engine::Impl {
         }
     }
 
-    void prepareCommands() {
+    // Benchmark the same first pass as extract(), before recording any reusable
+    // commands. Only private history and mip levels are touched. No camera,
+    // decoder or presentation image is acquired, and sequence stays at zero.
+    void probePyramid(unsigned bits, double period) {
+        if (!bits || bits > 64 || !(period > 0)) return;
+        struct Trial {
+            VkDevice device;
+            VkQueryPool queries{};
+            VkPipeline tiled{};
+            ~Trial() {
+                if (queries) vkDestroyQueryPool(device, queries, nullptr);
+                if (tiled) vkDestroyPipeline(device, tiled, nullptr);
+            }
+        } trial{device};
+
+        // Discard the first pair and alternate the order to reduce clock bias.
+        constexpr bool order[] = {false, true, true, false, false, true, true, false};
+        constexpr unsigned count = 2 * std::size(order);
+        VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        qi.queryCount = count;
+        if (vkCreateQueryPool(device, &qi, nullptr, &trial.queries) != VK_SUCCESS) return;
+        try {
+            trial.tiled = tiledPipeline();
+        } catch (const std::runtime_error&) {
+            // An optional pipeline must not prevent using the original.
+            return;
+        }
+
+        const auto cb = commands[0];
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check("begin pyramid probe", vkBeginCommandBuffer(cb, &begin));
+        vkCmdResetQueryPool(cb, trial.queries, 0, count);
+        prepareImages(cb);
+        const Parameters data{0.5f, 0, 0, 0, config.inverseScale, 0.5f};
+        vkCmdUpdateBuffer(cb, params, 0, sizeof(data), &data);
+        vkCmdBindDescriptorSets(cb, compute, pipelineLayout, 0, 1, sets.data(), 0, nullptr);
+        const Level pc{};
+        vkCmdPushConstants(cb, pipelineLayout, cs, 0, sizeof(pc), &pc);
+        const auto grid = ceilDiv(flow, 64);
+        unsigned query = 0;
+        for (bool useTile : order) {
+            barrier(cb);
+            vkCmdBindPipeline(cb, compute, useTile ? trial.tiled : shaders[Mipmaps]);
+            vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, trial.queries, query++);
+            vkCmdDispatch(cb, std::min(grid.width, 12u), std::min(grid.height, 8u), 1);
+            vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, trial.queries, query++);
+        }
+        check("end pyramid probe", vkEndCommandBuffer(cb));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cb;
+        check("submit pyramid probe", vkQueueSubmit(vk.queue, 1, &submit, fences[0]));
+        check("wait pyramid probe", vkWaitForFences(device, 1, fences.data(), VK_TRUE, UINT64_MAX));
+
+        uint64_t stamps[count]{};
+        if (vkGetQueryPoolResults(device, trial.queries, 0, count, sizeof(stamps), stamps,
+                                  sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+        const auto mask = UINT64_MAX >> (64 - bits);
+        std::array<uint64_t, 3> times[2]{};
+        for (unsigned i = 2; i < std::size(order); ++i) {
+            const auto ticks = (stamps[2*i+1] - stamps[2*i]) & mask;
+            if (!ticks) return;
+            times[order[i]][i/2 - 1] = ticks;
+        }
+        for (auto& values : times) std::sort(values.begin(), values.end());
+        originalUs = times[0][1] * period / 1000.;
+        tiledUs = times[1][1] * period / 1000.;
+        if (tiledUs < originalUs * 0.85) {
+            std::swap(shaders[Mipmaps], trial.tiled);
+            config.tiled = true;
+        }
+    }
+
+    void allocateCommands() {
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         poolInfo.queueFamilyIndex = vk.family;
         poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -532,10 +628,13 @@ struct Engine::Impl {
         VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         for (size_t i = 0; i < outputs.size(); ++i)
             check("vkCreateFence", vkCreateFence(device, &fi, nullptr, &fences[i]));
-
         if (!config.reuseCommands) return;
         alloc.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
         check("secondary buffers", vkAllocateCommandBuffers(device, &alloc, recordings.data()));
+    }
+
+    void prepareCommands() {
+        if (!config.reuseCommands) return;
         VkCommandBufferInheritanceInfo inheritance{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.pInheritanceInfo = &inheritance;
@@ -562,67 +661,83 @@ struct Engine::Impl {
     void run(VkImage current, unsigned factor) {
         const bool historyOnly = factor == 1;
         const unsigned passes = historyOnly ? 1 : factor - 1;
+        // The previous final fence retires the entire pair. Keep separate
+        // completion signals so the presenter can consume the first phase early.
+        check("vkResetFences", vkResetFences(device, passes, fences.data()));
         for (unsigned i = 0; i < passes; ++i) {
             const auto cb = commands[i];
-            check("vkResetCommandBuffer", vkResetCommandBuffer(cb, 0));
-            VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-            begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-            check("vkBeginCommandBuffer", vkBeginCommandBuffer(cb, &begin));
-            if (!initialized) {
-                prepareImages(cb);
-#ifdef FRAMEFLOW_LOCAL_REVERSE
-                if (reverse) {
-                    reverse->prepareImages(cb);
-                    region.prepare(cb, reverse->grids);
-                    barrier(cb);
-                }
-#endif
-            }
-            if (i == 0) {
-                boundary(cb);
-                external(cb, current, true, true);
-                copy(cb, current, textures.front().image, sequence % 2);
-                external(cb, current, false, true);
-            } else {
-                barrier(cb);
-            }
-            const Parameters data{historyOnly ? 0.5f : float(i + 1) / float(factor),
-                                  sequence, 0, 0, config.inverseScale, 0.5f};
-            vkCmdUpdateBuffer(cb, params, 0, sizeof(data), &data);
-#ifdef FRAMEFLOW_LOCAL_REVERSE
-            if (reverse && !historyOnly) {
-                const Parameters rev{float(factor - 1 - i) / float(factor), 1, 0, 0,
-                                     config.inverseScale, .5f};
-                vkCmdUpdateBuffer(cb, params, sizeof(data), sizeof(rev), &rev);
-            }
-#endif
-            barrier(cb);
-            if (!historyOnly) external(cb, outputs[i], true, false);
-            if (config.reuseCommands && !historyOnly)
-                vkCmdExecuteCommands(cb, 1, &recordings[i]);
-            else
-                recordCompute(cb, i, historyOnly);
-            if (!historyOnly && !config.directOutput)
-                copy(cb, textures.back().image, outputs[i], 0);
-            if (!historyOnly) external(cb, outputs[i], false, false);
-            boundary(cb);
-            check("vkEndCommandBuffer", vkEndCommandBuffer(cb));
+            if (!recorded[i]) recordPass(cb, current, factor, i, historyOnly);
             VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
             submitInfo.commandBufferCount = 1;
             submitInfo.pCommandBuffers = &cb;
-            check("vkResetFences", vkResetFences(device, 1, &fences[i]));
             check("vkQueueSubmit", vkQueueSubmit(vk.queue, 1, &submitInfo, fences[i]));
             ++pending;
             initialized = true;
         }
         ++sequence;
     }
+
+    void recordPass(VkCommandBuffer cb, VkImage current, unsigned factor, unsigned i, bool historyOnly) {
+        const bool cache = phaseStride && i > 0;
+        // RESET_COMMAND_BUFFER_BIT makes begin reset an executable buffer.
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = cache ? 0 : VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check("vkBeginCommandBuffer", vkBeginCommandBuffer(cb, &begin));
+        if (!initialized) {
+            prepareImages(cb);
+#ifdef FRAMEFLOW_LOCAL_REVERSE
+            if (reverse) {
+                reverse->prepareImages(cb);
+                region.prepare(cb, reverse->grids);
+                barrier(cb);
+            }
+#endif
+        }
+        if (i == 0) {
+            boundary(cb);
+            external(cb, current, true, true);
+            copy(cb, current, textures.front().image, sequence % 2);
+            external(cb, current, false, true);
+        }
+        const Parameters data{historyOnly ? 0.5f : float(i + 1) / float(factor),
+                              sequence, 0, 0, config.inverseScale, 0.5f};
+        if (!cache) {
+            vkCmdUpdateBuffer(cb, params, 0, sizeof(data), &data);
+            if (phaseStride) {
+                for (unsigned j = 1; j + 1 < factor; ++j) {
+                    Parameters phase = data;
+                    phase.fraction = float(j + 1) / float(factor);
+                    vkCmdUpdateBuffer(cb, params, j * phaseStride, sizeof(phase), &phase);
+                }
+            }
+        }
+#ifdef FRAMEFLOW_LOCAL_REVERSE
+        if (reverse && !historyOnly) {
+            const Parameters rev{float(factor - 1 - i) / float(factor), 1, 0, 0,
+                                 config.inverseScale, .5f};
+            vkCmdUpdateBuffer(cb, params, sizeof(data), sizeof(rev), &rev);
+        }
+#endif
+        barrier(cb);
+        if (!historyOnly) external(cb, outputs[i], true, false);
+        if (config.reuseCommands && !historyOnly)
+            vkCmdExecuteCommands(cb, 1, &recordings[i]);
+        else
+            recordCompute(cb, i, historyOnly);
+        if (!historyOnly && !config.directOutput)
+            copy(cb, textures.back().image, outputs[i], 0);
+        if (!historyOnly) external(cb, outputs[i], false, false);
+        // A cached phase may be the final pass at 3x but intermediate at 4x.
+        boundary(cb);
+        check("vkEndCommandBuffer", vkEndCommandBuffer(cb));
+        recorded[i] = cache;
+    }
 };
 
 Engine::Engine() = default;
 Engine::~Engine() = default;
 
-void Engine::init(Device device, Config config, const std::vector<uint8_t>& dll,
+PyramidResult Engine::init(Device device, Config config, const std::vector<uint8_t>& dll,
                   const std::vector<VkImage>& outputs) {
     if (impl_) throw std::logic_error("Create a new engine to reconfigure it");
     if (!device.physical || !device.device || !device.queue || outputs.empty() || outputs.size() > 3)
@@ -687,11 +802,15 @@ void Engine::init(Device device, Config config, const std::vector<uint8_t>& dll,
     s->makeFeatures(config.performance);
     s->makeSet();
     s->load(shaders);
+    s->allocateCommands();
+    if (config.autoPyramid && !config.tiled)
+        s->probePyramid(families[device.family].timestampValidBits, limits.timestampPeriod);
 #ifdef FRAMEFLOW_LOCAL_REVERSE
     if (config.staticGuard && !config.lightGuard) s->makeReverse(shaders);
 #endif
     s->prepareCommands();
     impl_ = std::move(s);
+    return {impl_->config.tiled, impl_->originalUs, impl_->tiledUs};
 }
 
 void Engine::submit(VkImage current, unsigned factor) {

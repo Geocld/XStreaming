@@ -15,6 +15,7 @@ export interface GamepadHintItem {
 
 export interface GamepadFooterHintsProps {
   visible?: boolean;
+  inline?: boolean;
   hints: GamepadHintItem[];
 }
 
@@ -39,6 +40,7 @@ const BUTTON_CONFIG: Record<
 
 const GamepadFooterHints: React.FC<GamepadFooterHintsProps> = ({
   visible = true,
+  inline = false,
   hints,
 }) => {
   const theme = useTheme();
@@ -53,7 +55,7 @@ const GamepadFooterHints: React.FC<GamepadFooterHintsProps> = ({
   return (
     <View
       pointerEvents="none"
-      style={[
+      style={inline ? undefined : [
         styles.overlayWrapper,
         Platform.isTV
           ? styles.overlayTV

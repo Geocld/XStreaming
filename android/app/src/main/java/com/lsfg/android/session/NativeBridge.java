@@ -28,7 +28,7 @@ public final class NativeBridge {
             int height,
             int multiplier,
             float flowScale,
-            int pyramidMode, boolean mixed, boolean legacy, int guard,
+            int pyramidMode, boolean mixed, boolean legacy, boolean classic, int guard,
             boolean hdr,
             boolean npuPostProcessing,
             int npuPreset,

@@ -19,7 +19,7 @@ public:
     bool init(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
               const char* path, VkExtent2D extent, const VkImage* outputs,
               AHardwareBuffer* const* buffers, unsigned count,
-              float inverseScale, bool half, bool performance, int guard, bool tiled,
+              float inverseScale, bool half, bool performance, int guard, int pyramidMode, bool* selectedTiled,
               char* error, std::size_t errorCapacity) noexcept;
     bool submit(VkImage current, unsigned factor) noexcept;
     bool wait(unsigned pass) noexcept;

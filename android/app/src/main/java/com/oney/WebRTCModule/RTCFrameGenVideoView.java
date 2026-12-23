@@ -43,6 +43,7 @@ import com.xstreaming.framegen.FrameGenStatsModule;
 import com.xstreaming.framegen.FrameGenExportProcessor;
 import com.xstreaming.framegen.FrameGenLog;
 import com.xstreaming.framegen.LsfgRuntime;
+import com.xstreaming.framegen.Lsfg31Backend;
 import com.xstreaming.fsr.FsrVideoProcessor;
 import com.xstreaming.gl.VideoProcessingGLSurfaceView;
 
@@ -991,17 +992,33 @@ public class RTCFrameGenVideoView extends ViewGroup {
             LsfgRuntime.PrepareResult prepareResult = LsfgRuntime.ensureReady(appContext, legacy);
             String failure = prepareResult.ready ? null : prepareResult.message;
             if (prepareResult.ready) {
-                int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight, capacity, quality, pyramid, mixed, legacy, guard);
-                if (rc == 0) {
+                // The worker owns initialization. Read the diagnostic before a retry resets it.
+                StringBuilder errors = new StringBuilder();
+                Lsfg31Backend started = Lsfg31Backend.start(prepareResult.order, backend -> {
+                    int rc = LsfgRuntime.initContext(appContext, renderWidth, renderHeight, capacity,
+                            quality, pyramid, mixed, legacy, backend == Lsfg31Backend.CLASSIC, guard);
+                    if (rc != 0) {
+                        String detail = NativeBridge.getInitError();
+                        if (errors.length() > 0) errors.append(" / ");
+                        errors.append(model);
+                        if (legacy) errors.append(" ").append(backend.name());
+                        errors.append(" · ").append(detail.isEmpty() ? "initContext" : detail)
+                                .append(" (rc=").append(rc).append(")");
+                        FrameGenLog.w(TAG, errors.toString());
+                    }
+                    return rc;
+                });
+                if (started == null) {
+                    failure = errors.length() > 0 ? errors.toString() : model + " · missing DLL";
+                } else {
                     String name = NativeBridge.usesTiledPyramid() ? "Tiled" : "Original";
                     String precision = NativeBridge.usesMixedPrecision() ? "FP16 " : (mixed ? "FP16→FP32 " : "FP32 ");
-                    LsfgRuntime.activeKernel = model + " " + precision + (pyramid == 0 && !legacy ? "Auto→" : "") + name + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
-                }
-                if (rc != 0) {
-                    String detail = NativeBridge.getInitError();
-                    String backend = model;
-                    failure = backend + " · " + (detail.isEmpty() ? "initContext" : detail) + " (rc=" + rc + ")";
-                    FrameGenLog.w(TAG, "LSFG initContext failed rc=" + rc);
+                    LsfgRuntime.active31 = legacy ? started : null;
+                    LsfgRuntime.activeKernel = started == Lsfg31Backend.CLASSIC
+                            ? "LSFG 3.1 Classic FP32" + (guard == 0 ? "" : " + Guard")
+                            : model + (legacy ? " Vulkan " : " ") + precision
+                            + (pyramid == 0 ? "Auto→" : "") + name
+                            + (guard == 0 ? "" : legacy && guard == 2 ? " + Lite" : " + Guard");
                 }
             } else {
                 FrameGenLog.w(TAG, "LSFG runtime unavailable: " + prepareResult.message);

@@ -20,7 +20,7 @@ public:
               const char* path, const char* cacheDir, VkExtent2D extent, VkImage first, VkImage second, const VkImage* outputs,
               AHardwareBuffer* const* buffers, unsigned count,
               float inverseScale, int pyramidMode, bool mixed, bool* selectedTiled,
-              bool legacy, bool performance, int edgeGuard,
+              bool legacy, bool classic, bool performance, int edgeGuard,
               char* error, std::size_t errorCapacity) noexcept;
     // The blitter may still own the other bank; this offsets output images only.
     unsigned nextOutput() const noexcept;

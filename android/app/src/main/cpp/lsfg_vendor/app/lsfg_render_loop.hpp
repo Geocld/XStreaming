@@ -44,6 +44,7 @@ struct RenderLoopConfig {
     int pyramidMode;
     bool mixed;
     bool legacy;
+    bool classic;
     int edgeGuard;
     bool hdr;
     bool npuPostProcessing;

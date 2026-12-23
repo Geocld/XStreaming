@@ -493,8 +493,7 @@ export default {
     PyramidOriginal: '原始 Original',
     PyramidTiled: '分块优化 Tiled',
     LsfgPreset: 'LSFG 预设',
-    LsfgPresetHelp:
-      '切换至 LSFG，自动识别输入帧率，固定 2×。请先导入对应 DLL，保存后再开启智能插帧。兼容优先使用轻量边缘保护，均衡关闭保护，质量开启保护。',
+    LsfgPresetHelp: '预设会同时设置模型、画质和边缘保护，并采用自动输入帧率和 2× 插帧。',
     LsfgCompat: '兼容优先',
     LsfgRecommended: '推荐',
     LsfgCustom: '自定义',
@@ -513,12 +512,8 @@ export default {
     LsfgOn: '开启',
     LsfgLite: '轻量',
     LsfgFull: '完整',
-    LsfgEdgeHelp:
-      '3.1 轻量档复用已有光流修复背景，完整档增加前景修正与局部反向预测。4.0 仅保护稳定边缘。',
-    LsfgHalfHelp:
-      '3.1 可使用 Vulkan 1.1 FP16 扩展。4.0 使用混合精度，Vulkan 1.1 保留 FP32。实际精度见性能面板。',
-    PyramidHelp:
-      '3.1 自动使用原始预处理，旧 GPU 可手动试分块。4.0 自动对比两条路径的 GPU 耗时。',
+    LsfgEdgeHelp: '轻量档修复背景错位，完整档增加前景修正与局部反向预测，计算量更大。',
+    LsfgHalfHelp: 'GPU 支持半精度扩展时可使用 FP16，实际精度见性能面板。',
     FrameGenQualityTitle: '插帧质量',
     FrameGenPerformance: '性能',
     FrameGenBalanced: '均衡',
@@ -531,10 +526,10 @@ export default {
     StreamInputFpsTitle: '插帧输入帧率',
     StreamInputFpsDesc:
       '开启智能插帧后，自动模式会识别 60 帧串流中重复的 30 帧画面。识别不准时，可手动选择 30 或 60 FPS',
-    LosslessDllImportDesc:
-      '选择 LSFG 4.0 或 3.1，并导入对应文件。LSFG 4.0 需要包含 401–432 模型资源的 Lossless.dll；仅包含 LSFG 3.x 的同名文件不能用于 4.0。LSFG 3.1 使用 lsfg-vk.dll。',
+    LosslessDllImportDesc: '从 Steam 默认版本导入 Lossless.dll。文件包含两套模型时，可同时使用 4.0 和 3.1 Classic。',
     ImportLosslessDll: 'LSFG 模型文件',
-    ImportLsfgFile: '导入 {{file}}',
+    ImportLsfgFile: '导入模型文件',
+    LsfgReimport: '重新导入',
     LosslessDllImporting: '正在导入…',
     LosslessDllImported:
       '已导入 {{file}}。开启 LSFG 后，开始串流时会检查 GPU 兼容性。',
@@ -543,29 +538,33 @@ export default {
     LosslessDllImportSuccess: '{{file}} 导入成功',
     LosslessDllImportFailed: 'LSFG DLL 导入失败',
     LosslessDllWrongFile: '当前需要 {{file}}，请确认选择的模型和文件一致。',
-    LosslessDllIncompatible:
-      '{{file}} 不包含所选 LSFG 模型需要的资源。最新版 Lossless.dll 目前可能只包含 LSFG 3.x；使用 LSFG 3.1 时请导入 lsfg-vk.dll。',
+    LosslessDllIncompatible: '文件内容不完整或不兼容。请重新从 Steam 复制 DLL。',
     LsfgFileImported: '已导入',
     LsfgFileNotImported: '未导入',
-    LsfgImportTargetHelp:
-      '先选择模型，再点击下方按钮导入对应文件。重新导入会替换该模型的旧文件，不影响另一模型。',
+    Lsfg31Backend: '3.1 计算后端',
+    LsfgQualityModel: '快速运动时轮廓更稳定，伪影更少。GPU 负载较高，建议高性能设备使用。',
+    LsfgCompatModel: '通常计算负载更低，适合性能有限的设备。快速运动时可能出现更多拖影。',
+    WfgModeHelp: '固定 2×，无需导入模型文件。可自动识别或手动指定输入帧率。',
+    LsfgStaticEdgeHelp: '保护两帧中位置稳定的边缘，开启会增加 GPU 负载。',
+    Lsfg4HalfHelp: '支持混合精度的设备可选 FP16，Vulkan 1.1 使用 FP32。',
+    PyramidHelp: '自动模式会比较两种预处理方式的耗时，选择较快的一种。',
+    LsfgFlowHelp: '光流分辨率为 75%、85% 或 100%。比例越高，计算量通常越大。',
+    LsfgAutoHelp: '优先使用 Vulkan。初始化失败时，会尝试已导入的 Classic。',
+    LsfgImportTargetHelp: '自动识别文件内容。两份文件可以同时保留，重新导入只会替换同类文件。',
     LsfgDllGuideTitle: '如何获取 LSFG DLL',
     LsfgDllGuideEntry: '如何获取 DLL 文件？',
     LsfgDllGuideIntroTitle: '准备工作',
     LsfgDllGuideIntroBody:
       '你需要在 Steam 中拥有 Lossless Scaling，并通过 Windows 电脑取得所需文件。DLL 仅用于 LSFG；WFG 无需导入文件。',
     LsfgDllGuideVersionTitle: '在 Steam 中选择版本',
-    LsfgDllGuideVersionBody:
-      '在 Steam 库中右键 Lossless Scaling，打开“属性 → 游戏版本与测试版”。LSFG 4.0 使用默认公开版本；LSFG 3.1 使用 lsfg-vk 分支，请不要选择名称相近但更旧的 legacy_3.1 分支。',
+    LsfgDllGuideVersionBody: '推荐使用 Steam 默认版本。若需要 3.1 专用 Vulkan 后端，可在“属性 → 游戏版本与测试版”中选择 lsfg-vk。',
     LsfgDllGuideFolderTitle: '打开本地文件夹',
     LsfgDllGuideFolderBody:
       '等待 Steam 完成更新，然后右键 Lossless Scaling，选择“管理 → 浏览本地文件”。常见路径为 C:\\Program Files (x86)\\Steam\\steamapps\\common\\Lossless Scaling；即使安装在其他磁盘，Steam 也会打开正确目录。',
     LsfgDllGuideCopyTitle: '复制对应的 DLL',
-    LsfgDllGuideCopyBody:
-      'LSFG 4.0 复制 Lossless.dll，LSFG 3.1 复制 lsfg-vk.dll。保持原始文件名，并将文件传到安卓设备的 Downloads 文件夹。如果需要两个版本，请在切换 Steam 分支前先复制第一个文件，因为切换分支会替换安装目录中的文件。',
+    LsfgDllGuideCopyBody: '复制 Lossless.dll 到安卓设备。lsfg-vk.dll 是可选的 3.1 专用文件。',
     LsfgDllGuideImportTitle: '回到应用导入',
-    LsfgDllGuideImportBody:
-      '打开“设置 → 智能插帧 → LSFG 模型文件”，选择对应模型，再点击导入按钮并从 Downloads 中选择文件。重新导入其中一个模型不会删除另一个模型的文件。',
+    LsfgDllGuideImportBody: '打开“设置 → 智能插帧 → LSFG 模型文件”，点击“导入模型文件”，从下载目录选择 DLL。完成后，在“LSFG 模型”中选择版本。',
     LsfgDllGuideCheckTitle: '找不到文件或导入失败？',
     LsfgDllGuideCheckBody:
       'LosslessScaling.dll 是另一个文件，重命名也不能使用。若 Lossless.dll 不兼容 LSFG 4.0，请确认已切回 Steam 默认分支，等待更新完成后重新复制。',

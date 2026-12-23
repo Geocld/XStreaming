@@ -9,6 +9,7 @@ import java.io.File;
 
 public final class LsfgRuntime {
     private static final String TAG = "LsfgRuntime";
+    public static volatile Lsfg31Backend active31;
     public static volatile String activeKernel = "LSFG 4.0";
 
     public static File asset(Context context, LsfgAsset model) {
@@ -22,6 +23,27 @@ public final class LsfgRuntime {
                 && model.acceptsContents(dll);
     }
 
+    public static Lsfg31Backend preference(Context context) {
+        String name = context.getSharedPreferences("lsfg", Context.MODE_PRIVATE)
+                .getString("backend31", "AUTO");
+        try {
+            return Lsfg31Backend.valueOf(name);
+        } catch (IllegalArgumentException ignored) {
+            return Lsfg31Backend.AUTO;
+        }
+    }
+
+    public static Lsfg31Backend[] candidates(Context context) {
+        boolean dedicated = imported(context, LsfgAsset.V31);
+        boolean classic = imported(context, LsfgAsset.V4)
+                && LsfgAsset.hasClassic(asset(context, LsfgAsset.V4));
+        return preference(context).candidates(dedicated, classic);
+    }
+
+    public static boolean available(Context context, boolean legacy) {
+        return legacy ? candidates(context).length > 0 : imported(context, LsfgAsset.V4);
+    }
+
     private static final int STREAM_TARGET_FPS_CAP = 0;
     private static final float STREAM_EMA_ALPHA = 0.2f;
     private static final float STREAM_OUTLIER_RATIO = 3.0f;
@@ -32,18 +54,20 @@ public final class LsfgRuntime {
     }
 
     public static final class PrepareResult {
+        public final Lsfg31Backend[] order;
         public final boolean ready;
         public final String message;
 
-        PrepareResult(boolean ready, String message) {
-            this.ready = ready;
+        PrepareResult(String message, Lsfg31Backend... order) {
+            this.order = order;
+            this.ready = order.length > 0;
             this.message = message;
         }
     }
 
     public static synchronized PrepareResult ensureReady(Context context, boolean legacy) {
         if (context == null) {
-            return new PrepareResult(false, "Context unavailable");
+            return new PrepareResult("Context unavailable");
         }
 
         Context appContext = context.getApplicationContext();
@@ -60,24 +84,26 @@ public final class LsfgRuntime {
         );
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return new PrepareResult(false, "Android 10+ required");
+            return new PrepareResult("Android 10+ required");
         }
 
-        LsfgAsset model = LsfgAsset.forModel(legacy);
-        if (!imported(appContext, model)) {
-            return new PrepareResult(false, model.required);
-        }
-        // The native reader verifies the exact bytes it will use before parsing.
-        return new PrepareResult(true, "");
+        if (!legacy) return imported(appContext, LsfgAsset.V4)
+                ? new PrepareResult("", Lsfg31Backend.VULKAN)
+                : new PrepareResult(LsfgAsset.V4.required);
+
+        Lsfg31Backend[] order = candidates(appContext);
+        if (order.length > 0) return new PrepareResult("", order);
+        LsfgAsset model = LsfgAsset.forModel(preference(appContext) == Lsfg31Backend.VULKAN);
+        return new PrepareResult(model.required);
     }
 
-    public static int initContext(Context context, int width, int height, int multiplier, FrameGenQuality quality, int pyramidMode, boolean mixed, boolean legacy, int guard) {
+    public static int initContext(Context context, int width, int height, int multiplier, FrameGenQuality quality, int pyramidMode, boolean mixed, boolean legacy, boolean classic, int guard) {
         return NativeBridge.initContext(
                 width,
                 height,
                 multiplier,
                 quality.flowScale,
-                pyramidMode, mixed, legacy, guard,
+                pyramidMode, mixed, legacy, classic, guard,
                 false,
                 false,
                 0,
@@ -103,7 +129,7 @@ public final class LsfgRuntime {
                 STREAM_OUTLIER_RATIO,
                 STREAM_VSYNC_SLACK_MS,
                 STREAM_QUEUE_DEPTH,
-                asset(context, LsfgAsset.forModel(legacy)).getAbsolutePath(),
+                asset(context, LsfgAsset.forModel(legacy && !classic)).getAbsolutePath(),
                 legacy ? null : context.getCodeCacheDir().getAbsolutePath());
     }
 

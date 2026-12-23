@@ -54,7 +54,7 @@ unsigned long long log_handle_value(T handle) {
 }
 
 struct State {
-    bool model4 = false;
+    bool bankedOutputs = false;
     using Clock = std::chrono::steady_clock;
 
     std::mutex mu;
@@ -1287,7 +1287,7 @@ bool createFramegenContext(const RenderLoopConfig &cfg) {
                        cfg.vulkanDll, cfg.cacheDir, g.inSlot[0].extent, g.inSlot[0].image, g.inSlot[1].image,
                        targets.data(), outAhbs.data(), g.outputs.size(),
                        g.flowScale, cfg.pyramidMode, selectedMixed, &selectedTiled,
-                       cfg.legacy, cfg.flowScale < 1.0f, cfg.edgeGuard,
+                       cfg.legacy, cfg.classic, cfg.flowScale < 1.0f, cfg.edgeGuard,
                        initError, sizeof(initError))) return false;
     g.adapter = std::move(adapter);
     return true;
@@ -1915,7 +1915,7 @@ void workerThread() {
             destroyAhbImage(g.vk, src);
             pendingFrame.ahb.reset();
         };
-        const bool defer = runFramegen && g.model4 && !needHistory && !gpuWantsPreLsfg();
+        const bool defer = runFramegen && g.bankedOutputs && !needHistory && !gpuWantsPreLsfg();
         const bool copied = defer ? copyAhbImage(src, g.inSlot[newSlot], &transfer)
             : runFramegen && needHistory
                 ? processRealFrameIntoSlot(src, g.inSlot[0]) && processRealFrameIntoSlot(src, g.inSlot[1])
@@ -1954,7 +1954,7 @@ void workerThread() {
                             State::Clock::now() - pendingFrame.queuedAt).count();
                     renderFactor = budget.select(factor, interval, age,
                             g.expiredFrames.load(std::memory_order_relaxed));
-                    if (g.model4 && renderFactor == 2 && factor == 2 &&
+                    if (g.bankedOutputs && renderFactor == 2 && factor == 2 &&
                         cost.tooLate(std::chrono::duration_cast<std::chrono::nanoseconds>(
                             frameWorkStartedAt - pendingFrame.queuedAt).count(), interval))
                         renderFactor = 1;
@@ -1972,7 +1972,7 @@ void workerThread() {
                 continue;
             }
             const auto tPresentDone = State::Clock::now();
-            // 3.1 has per-output fences. 4.0 completes a whole bank at once.
+            // Dedicated 3.1 fences each output. Classic and 4.0 fence a whole bank.
             auto waitOutput = [](size_t index) {
                 if (g.adapter->wait(index)) return true;
                 g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
@@ -1982,7 +1982,7 @@ void workerThread() {
             if (!waitOutput(publishPasses ? 0 : count - 1)) continue;
             const auto firstReady = State::Clock::now();
             auto fenceTime = firstReady - tPresentDone;
-            if (g.model4 && factor == 2 && renderFactor == 2)
+            if (g.bankedOutputs && factor == 2 && renderFactor == 2)
                 cost.observe(std::chrono::duration_cast<std::chrono::nanoseconds>(
                     firstReady - frameWorkStartedAt).count(), interval);
 
@@ -2299,9 +2299,9 @@ int initRenderLoop(const RenderLoopConfig &cfg) {
     // bad submit, even on a healthy new device.
     g.framegenAutoDisabled.store(false, std::memory_order_relaxed);
 
-    g.model4 = !cfg.legacy;
-    selectedMixed = cfg.mixed;
-    int rc = create_session(g.vk, selectedMixed, cfg.legacy);
+    g.bankedOutputs = !cfg.legacy || cfg.classic;
+    selectedMixed = cfg.mixed && !cfg.classic;
+    int rc = create_session(g.vk, selectedMixed, !g.bankedOutputs);
     if (rc != kOk) {
         LOGE("create_session failed rc=%d", rc);
         if (g.copyFence != VK_NULL_HANDLE && g.vk.device != VK_NULL_HANDLE) {
@@ -2337,7 +2337,7 @@ int initRenderLoop(const RenderLoopConfig &cfg) {
     // LSFG 4 shares features across outputs and completes the entire pair
     // together. Keep a second AHB bank so CPU presentation can overlap the
     // next inference without overwriting the previous pair.
-    const int outputBuffers = g.multiplier * (cfg.legacy ? 1 : 2);
+    const int outputBuffers = g.multiplier * (g.bankedOutputs ? 2 : 1);
     g.outputs.resize(outputBuffers);
     for (int i = 0; i < outputBuffers; ++i) {
         rc = createAhbImage(g.vk, renderW, renderH, fmt, g.outputs[i]);

@@ -1,7 +1,7 @@
 #include "lsfg4_adapter.hpp"
 #include "frameflow_adapter.hpp"
 #include <vulkan/vulkan_android.h>
-#include "vk4.hpp"
+#include "classic31.hpp"
 #include <android/log.h>
 #include <dlfcn.h>
 
@@ -59,9 +59,9 @@ bool supportsDirect(VkPhysicalDevice physical, VkDevice device, VkExtent2D exten
 }
 
 void transferOwnership(VkCommandBuffer cb, VkImage image, bool acquire,
-                       bool input, uint32_t family) {
-    constexpr auto stage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-    const VkAccessFlags access = input ? VK_ACCESS_SHADER_READ_BIT :
+                       bool input, uint32_t family, bool copyInput = false) {
+    const auto stage = copyInput ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    const VkAccessFlags access = copyInput ? VK_ACCESS_TRANSFER_READ_BIT : input ? VK_ACCESS_SHADER_READ_BIT :
                                        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.image = image;
@@ -150,14 +150,15 @@ struct PipelineCache {
     }
 };
 
-// One in-flight frame pair. The two feature banks own history, independently
-// of which external input slot was acquired. The render thread waits for the
+// Two output banks alternate independently of the input slot. Classic also
+// rotates three feature sets, repeating after six pairs. Wait for the
 // last generated frame before allowing another submit.
-class Model4 final {
+class BankedModel final {
     fg4::Executor executor;
+    std::unique_ptr<fg4::Classic31> classic;
     VkCommandPool commands{};
     VkFence fence{};
-    VkCommandBuffer cache[2][2][5]{};
+    VkCommandBuffer cache[6][2][5]{};
     VkImage inputs[2];
     std::vector<VkImage> outputs;
     VkQueue queue;
@@ -178,30 +179,36 @@ class Model4 final {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         fg4::check(vkBeginCommandBuffer(cb, &begin), "begin frame");
         auto handoff = [&](bool acquire) {
-            transferOwnership(cb, inputs[slot], acquire, true, family);
+            transferOwnership(cb, inputs[slot], acquire, true, family, bool(classic));
             for (unsigned i = 1; i < factor; ++i)
                 transferOwnership(cb, outputs[firstOutput() + i - 1], acquire, false, family);
         };
         handoff(true);
-        executor.run(cb, bank, bootstrap, factor, slot != 0);
+        if (classic) classic->run(cb, bank, bootstrap, factor, inputs[slot]);
+        else executor.run(cb, bank, bootstrap, factor, slot != 0);
         handoff(false);
         fg4::check(vkEndCommandBuffer(cb), "record frame");
         return entry = cb;
     }
 
   public:
-    Model4(ff4::Device gpu, VkQueue q, uint32_t family, VkExtent2D size, float scale, VkImage first, VkImage second,
+    BankedModel(ff4::Device gpu, VkQueue q, uint32_t family, VkExtent2D size, float scale, VkImage first, VkImage second,
            const std::vector<VkImage>& targets)
         : executor(gpu, {int(size.width), int(size.height)}, scale, true), inputs{first, second},
           outputs(targets), queue(q), family(family) {}
 
     bool usesTiled() const { return executor.tiled; }
-    unsigned firstOutput() const { return unsigned(bank) * (executor.maxFactor - 1); }
-    void init(const std::vector<uint8_t>& dll, const char* cacheDir) {
+    unsigned firstOutput() const { return unsigned(bank % 2) * (executor.maxFactor - 1); }
+    void init(const std::vector<uint8_t>& dll, const char* cacheDir, bool useClassic) {
         auto start = Clock::now();
-        PipelineCache cache(executor, cacheDir);
+        PipelineCache cache(executor, useClassic ? nullptr : cacheDir);
         executor.pipelineCache = cache.handle;
-        executor.init(dll, inputs[0], outputs, 0, inputs[1], true);
+        if (useClassic) {
+            classic = std::make_unique<fg4::Classic31>(executor);
+            classic->init(dll, outputs);
+        } else {
+            executor.init(dll, inputs[0], outputs, 0, inputs[1], true);
+        }
         executor.pipelineCache = VK_NULL_HANDLE;
         auto compiled = Clock::now();
         try { cache.save(executor.props.driverVersion); } catch (const std::exception&) {}
@@ -215,12 +222,12 @@ class Model4 final {
         fg4::check(vkCreateFence(executor.dev, &fi, nullptr, &fence), "frame fence");
         __android_log_print(
             ANDROID_LOG_INFO, tag,
-            "LSFG 4.0 ready extent=%dx%d scale=%.2f levels=%d passes=%zu memory=%.2fMiB direct=1 pyramid=%s probe_us=%.1f/%.1f",
-            executor.graph.screen.w, executor.graph.screen.h, executor.graph.scale, executor.graph.levels,
+            "LSFG %s ready extent=%dx%d scale=%.2f levels=%d passes=%zu memory=%.2fMiB direct=1 pyramid=%s probe_us=%.1f/%.1f",
+            useClassic ? "3.1 Classic" : "4.0", executor.graph.screen.w, executor.graph.screen.h, executor.graph.scale, executor.graph.levels,
             executor.graph.steps.size(), double(executor.allocated) / (1024 * 1024),
             executor.tiled ? "tiled" : "original", executor.originalUs, executor.tiledUs);
     }
-    ~Model4() {
+    ~BankedModel() {
         if (pending)
             vkWaitForFences(executor.dev, 1, &fence, VK_TRUE, UINT64_MAX);
         if (fence)
@@ -231,7 +238,7 @@ class Model4 final {
     void submit(VkImage current, unsigned factor) {
         if ((current != inputs[0] && current != inputs[1]) || factor < 1 || factor > executor.maxFactor ||
             (bootstrap && factor != 1))
-            throw std::invalid_argument("Invalid LSFG 4 input or missing history");
+            throw std::invalid_argument("Invalid LSFG input or missing history");
         wait();
         const auto cb = recorded(current == inputs[1], factor);
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -241,7 +248,7 @@ class Model4 final {
         fg4::check(vkQueueSubmit(queue, 1, &si, fence), "submit frame");
         pending = true;
         bootstrap = false;
-        bank ^= 1;
+        bank = (bank + 1) % (classic ? 6 : 2);
     }
     void wait() {
         if (!pending)
@@ -258,7 +265,7 @@ struct Lsfg4Adapter::Impl {
     Clock::time_point start;
     std::array<double, 120> samples{};
     unsigned collected{};
-    std::unique_ptr<Model4> model4;
+    std::unique_ptr<BankedModel> banked;
     std::unique_ptr<FrameFlowAdapter> model31;
 
     void record() {
@@ -279,36 +286,35 @@ bool Lsfg4Adapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue queu
                             const char* path, const char* cacheDir, VkExtent2D extent, VkImage first, VkImage second, const VkImage* outputs,
                             AHardwareBuffer* const* buffers, unsigned count,
                             float inverseScale, int pyramidMode, bool mixed, bool* selectedTiled,
-              bool legacy, bool performance, int edgeGuard,
+              bool legacy, bool classic, bool performance, int edgeGuard,
                             char* error, std::size_t errorCapacity) noexcept {
     try {
         auto s = std::make_unique<Impl>();
-        if (legacy) {
+        if (legacy && !classic) {
             s->model31=std::make_unique<FrameFlowAdapter>();
-            *selectedTiled=pyramidMode==2;
             if (!s->model31->init(physical, device, queue, family, path, extent, outputs,
                                   buffers, count, inverseScale, mixed, performance, edgeGuard,
-                                  *selectedTiled, error, errorCapacity)) return false;
+                                  pyramidMode, selectedTiled, error, errorCapacity)) return false;
             state=s.release();
             return true;
         }
         if (!supportsDirect(physical, device, extent, buffers, count))
-            throw std::runtime_error("LSFG 4.0 requires Android RGBA8 storage buffers");
-        s->model4 = std::make_unique<Model4>(ff4::Device{physical, device, queue, family, pyramidMode, mixed, edgeGuard != 0}, queue, family,
+            throw std::runtime_error("LSFG requires Android RGBA8 storage buffers");
+        s->banked = std::make_unique<BankedModel>(ff4::Device{physical, device, queue, family, pyramidMode, mixed, edgeGuard != 0}, queue, family,
                 extent, 1.f / inverseScale, first, second, std::vector<VkImage>(outputs, outputs + count));
-        s->model4->init(readDll(path), cacheDir);
-        *selectedTiled = s->model4->usesTiled();
+        s->banked->init(readDll(path), cacheDir, classic);
+        *selectedTiled = s->banked->usesTiled();
         state = s.release();
         return true;
     } catch (const std::exception& e) {
-        std::snprintf(error, errorCapacity, "LSFG 4.0: %s", e.what());
+        std::snprintf(error, errorCapacity, "%s: %s", classic ? "LSFG 3.1 Classic" : "LSFG 4.0", e.what());
         __android_log_print(ANDROID_LOG_ERROR, tag, "%s", error);
         return false;
     }
 }
 
 unsigned Lsfg4Adapter::nextOutput() const noexcept {
-    return state->model31 ? 0 : state->model4->firstOutput();
+    return state->model31 ? 0 : state->banked->firstOutput();
 }
 
 bool Lsfg4Adapter::submit(VkImage current, unsigned factor) noexcept {
@@ -321,7 +327,7 @@ bool Lsfg4Adapter::submit(VkImage current, unsigned factor) noexcept {
         }
         state->factor = factor;
         state->start = Clock::now();
-        state->model4->submit(current, factor);
+        state->banked->submit(current, factor);
         return true;
     } catch (const std::exception& e) {
         __android_log_print(ANDROID_LOG_ERROR, tag, "Submit failed: %s", e.what());
@@ -332,7 +338,7 @@ bool Lsfg4Adapter::submit(VkImage current, unsigned factor) noexcept {
 bool Lsfg4Adapter::wait(unsigned pass) noexcept {
     try {
         if (state->model31) return state->model31->wait(pass);
-        state->model4->wait();
+        state->banked->wait();
         if (state->factor > 1 && pass + 2 == state->factor) state->record();
         return true;
     } catch (const std::exception& e) {

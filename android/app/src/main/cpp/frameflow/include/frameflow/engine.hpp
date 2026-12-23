@@ -28,7 +28,13 @@ struct Config {
     void (*externalBarrier)(VkCommandBuffer, VkImage, bool acquire, bool isInput, void* user) = nullptr;
     void* user = nullptr;
     bool tiled = false;
+    bool autoPyramid = false; // Probe both kernels on the supplied queue during init.
     bool lightGuard = false; // When staticGuard is on, use only background reconstruction.
+};
+
+struct PyramidResult {
+    bool tiled;
+    double originalUs, tiledUs; // Zero for manual selection or unavailable timing.
 };
 
 // Single producer. Caller supplies ordinary RGBA8 images in GENERAL layout
@@ -42,7 +48,7 @@ public:
 
     // One to three output images set the maximum factor. The DLL is needed
     // only during init. Invalid arguments and Vulkan failures throw exceptions.
-    void init(Device device, Config config, const std::vector<uint8_t>& dll,
+    PyramidResult init(Device device, Config config, const std::vector<uint8_t>& dll,
               const std::vector<VkImage>& outputs);
 
     // Submit one real frame. Use factor 1 to seed the history after a gap.

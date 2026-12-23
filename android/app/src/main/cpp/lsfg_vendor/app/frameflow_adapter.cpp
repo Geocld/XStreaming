@@ -134,7 +134,7 @@ FrameFlowAdapter::~FrameFlowAdapter() { delete state; }
 bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
                             const char* path, VkExtent2D extent, const VkImage* outputs,
                             AHardwareBuffer* const* buffers, unsigned count,
-                            float inverseScale, bool half, bool performance, int guard, bool tiled,
+                            float inverseScale, bool half, bool performance, int guard, int pyramidMode, bool* selectedTiled,
                             char* error, std::size_t errorCapacity) noexcept {
     try {
         auto s = std::make_unique<Impl>();
@@ -144,7 +144,9 @@ bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue 
         config.reuseCommands = true;
         config.staticGuard = guard != 0;
         config.lightGuard = guard == 2;
-        config.tiled = tiled;
+        config.tiled = pyramidMode == 2;
+        config.autoPyramid = pyramidMode == 0;
+        frameflow::PyramidResult result{};
         config.externalBarrier = transferOwnership;
         config.user = &s->ownership;
         const auto dll = readDll(path);
@@ -153,10 +155,9 @@ bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue 
         if (supportsDirect(physical, device, extent, buffers, count)) {
             config.directOutput = s->ownership.direct = true;
             try {
-                s->engine.init({physical, device, queue, family}, config, dll, targets);
+                result = s->engine.init({physical, device, queue, family}, config, dll, targets);
             } catch (const std::exception& e) {
-                // Engine::init only records commands. No AHB ownership
-                // transfers or queue submissions have happened at this point.
+                // The startup probe only touches private textures. No AHB ownership transfers.
                 __android_log_print(ANDROID_LOG_WARN, tag, "Direct AHB init failed, using copy: %s", e.what());
                 config.directOutput = s->ownership.direct = false;
             }
@@ -167,11 +168,13 @@ bool FrameFlowAdapter::init(VkPhysicalDevice physical, VkDevice device, VkQueue 
         (void)buffers;
 #endif
         if (!s->ownership.direct)
-            s->engine.init({physical, device, queue, family}, config, dll, targets);
+            result = s->engine.init({physical, device, queue, family}, config, dll, targets);
+        *selectedTiled = result.tiled;
         state = s.release();
         __android_log_print(ANDROID_LOG_INFO, tag,
-            "FrameFlow-VK active guard=%d extent=%ux%u capacity=%u fp16=%d performance=%d direct=%d reuse=1",
-            int(guard), extent.width, extent.height, count + 1, int(half), int(performance), int(config.directOutput));
+            "FrameFlow-VK active guard=%d extent=%ux%u capacity=%u fp16=%d performance=%d direct=%d reuse=1 pyramid=%s probe_us=%.1f/%.1f",
+            int(guard), extent.width, extent.height, count + 1, int(half), int(performance), int(config.directOutput),
+            result.tiled ? "tiled" : "original", result.originalUs, result.tiledUs);
         return true;
     } catch (const std::exception& e) {
         std::snprintf(error, errorCapacity, "FrameFlow-VK: %s", e.what());
