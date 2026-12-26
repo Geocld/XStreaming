@@ -501,6 +501,8 @@ export default {
     LsfgAdvancedHelp: '模型、边缘保护、精度、预处理和画质',
     LsfgSlow: '处理超时，已临时降低插帧倍率。',
     LsfgQueue: '排队时间过长，已临时降低插帧倍率。',
+    LsfgSkipping: '部分中间帧未能及时生成。',
+    LsfgTryPerformance: '可在 LSFG 高级设置中将插帧质量改为性能（75%）。',
     LsfgRefresh: '当前刷新率不足输入帧率的两倍，自动模式使用 1×。',
     LsfgTry30: '30 帧游戏可将输入设为 30 FPS。',
     LsfgTryLower: '可降低分辨率或选择兼容优先。',

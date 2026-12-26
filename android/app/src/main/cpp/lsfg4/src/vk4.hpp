@@ -57,6 +57,7 @@ struct Draw {
     int id{};
     Extent groups{};
     VkDescriptorSet set{};
+    bool syncBefore = true;
 };
 class Executor {
   public:
@@ -73,6 +74,8 @@ class Executor {
     std::vector<VkImageView> external;
     std::array<Kernel, 33> shaders;
     std::array<std::vector<Draw>, 2> work;
+    size_t barrierCount = 0;
+    bool mixedFeatures = false;
     // The AHB slot may change independently of history parity on a cadence reset.
     std::array<Draw, 2> otherInput{};
     std::array<std::array<Draw, 6>, 2> generate;
@@ -202,7 +205,7 @@ class Executor {
         } else
 #endif
         {
-            shader = mod.get(id, props.apiVersion < VK_API_VERSION_1_2, gpu.mixedWeightDots);
+            shader = mod.get(id, props.apiVersion < VK_API_VERSION_1_2, gpu.mixedWeightDots, mixedFeatures);
         }
 #ifdef FF4_ANDROID_PYRAMID
         // Both implementations can use a common descriptor set layout.
@@ -296,6 +299,12 @@ class Executor {
             check(vkCreateSampler(dev, &si, nullptr, &linear[i]), "sampler");
         }
     }
+    int descriptorImage(const Pass& p, uint32_t b) const {
+        const bool out = b >= 16;
+        const auto slot = b - (out ? 16 : 3);
+        const auto& ids = out ? p.out : p.in;
+        return slot < ids.size() ? ids[slot] : (out ? discard[slot % 4] : zero);
+    }
     Draw bind(const Pass& p, int param = 0, int outIndex = 1, bool white = false, VkDeviceSize bytes = sizeof(Params)) {
         auto& k = shaders.at(p.id - 401);
         Draw draw{p.id, p.groups};
@@ -324,10 +333,7 @@ class Executor {
                 ii[b].sampler = linear[white && b == 1 ? 2 : b - 1];
                 continue;
             }
-            const bool out = b >= 16;
-            const auto slot = b - (out ? 16 : 3);
-            const auto& ids = out ? p.out : p.in;
-            const int index = slot < ids.size() ? ids[slot] : (out ? discard[slot % 4] : zero);
+            const int index = descriptorImage(p, b);
             ii[b].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
             ii[b].imageView = index == Plan::source   ? external[0]
                               : index == Plan::output ? external.at(outIndex)
@@ -335,6 +341,57 @@ class Executor {
         }
         vkUpdateDescriptorSets(dev, count, writes, 0, nullptr);
         return draw;
+    }
+    // Schedule once, using the descriptor images actually bound, including
+    // fallback UAVs. Each internal image has its own allocation. Reads wait
+    // for the previous writer; storage accesses wait for all earlier users.
+    // Keep a full compute barrier before each batch, including the first
+    // (history crosses frames), and keep synthesis / guard barriers intact.
+    void bindWork(int bank, bool coalesce) {
+        auto& draws = work[bank];
+        barrierCount = 0;
+        if (!coalesce) {
+            for (size_t i = 0; i < graph.synthBegin; ++i)
+                draws.push_back(bind(graph.steps[i]));
+            barrierCount = graph.synthBegin;
+            return;
+        }
+        struct Access { size_t readAfter{}, writeAfter{}; };
+        size_t begin = 0;
+        for (const auto end : graph.sectionEnds) {
+            std::vector<Access> deps(images.size());
+            std::vector<std::vector<size_t>> batches;
+            for (size_t i = begin; i < end; ++i) {
+                const auto& pass = graph.steps[i];
+                auto visit = [&](auto fn) {
+                    for (auto b : shaders.at(pass.id - 401).slots) {
+                        if (b < 3) continue;
+                        int index = descriptorImage(pass, b);
+                        if (index == Plan::source) continue; // read-only, first pass only
+                        fn(deps.at(index), b >= 16);
+                    }
+                };
+                size_t batch = 0;
+                visit([&](const Access& d, bool storage) {
+                    batch = std::max(batch, storage ? d.writeAfter : d.readAfter);
+                });
+                visit([&](Access& d, bool storage) {
+                    d.writeAfter = std::max(d.writeAfter, batch + 1);
+                    if (storage) d.readAfter = batch + 1;
+                });
+                if (batches.size() <= batch) batches.resize(batch + 1);
+                batches[batch].push_back(i);
+            }
+            for (const auto& batch : batches) {
+                for (auto i : batch) {
+                    auto d = bind(graph.steps[i]);
+                    d.syncBefore = i == batch.front();
+                    draws.push_back(d);
+                }
+            }
+            barrierCount += batches.size();
+            begin = end;
+        }
     }
     void makePool(uint32_t cap) {
         VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, cap},
@@ -395,8 +452,7 @@ class Executor {
 #endif
         for (int i = 0; i < 2; i++) {
             graph.build(i);
-            for (size_t z = 0; z < graph.synthBegin; z++)
-                work[i].push_back(bind(graph.steps[z]));
+            bindWork(i, graph.pairedFlow);
             if (alternate) {
                 std::swap(external[0], external.back());
                 otherInput[i] = bind(graph.steps.front());
@@ -447,7 +503,8 @@ class Executor {
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
                              &bar, 0, nullptr, 0, nullptr);
     }
-    void run(VkCommandBuffer cb, int bank, bool first, unsigned factor, bool alternate = false) const {
+    void run(VkCommandBuffer cb, int bank, bool first, unsigned factor, bool alternate = false,
+             VkQueryPool timestamps = VK_NULL_HANDLE) const {
         if (factor < 1 || factor > maxFactor || bank < 0 || bank > 1)
             throw std::invalid_argument("Invalid frame index or multiplier");
         auto draw = [&](const Draw& d) {
@@ -459,10 +516,19 @@ class Executor {
         if (first)
             reset(cb);
         for (size_t i = 0; i < ((first || factor == 1) ? graph.prepareEnd : graph.synthBegin); i++) {
-            sync(cb);
+            if (timestamps) {
+                if (i == graph.prepareEnd)
+                    vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 2);
+                for (uint32_t j = 0; j < graph.flowStarts.size(); ++j)
+                    if (i == graph.flowStarts[j])
+                        vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 3 + j);
+            }
+            if (work[bank][i].syncBefore) sync(cb);
             draw(i == 0 && alternate ? otherInput[bank] : work[bank][i]);
         }
         if (!first && factor > 1) {
+            if (timestamps)
+                vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 7);
             sync(cb);
             int start = (factor == 2 ? 0 : factor == 3 ? 1 : 3);
             for (unsigned i = 0; i < factor - 1; i++)

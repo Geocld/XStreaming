@@ -17,6 +17,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <sys/syscall.h>
+#include <sys/system_properties.h>
 
 #include <array>
 #include <atomic>
@@ -53,8 +54,12 @@ unsigned long long log_handle_value(T handle) {
     }
 }
 
+struct InputCopy;
+
 struct State {
     bool bankedOutputs = false;
+    bool overlapInputs = false;
+    InputCopy *copyAhead = nullptr;  // under mu, exclusively during a model-fence wait
     using Clock = std::chrono::steady_clock;
 
     std::mutex mu;
@@ -242,6 +247,12 @@ struct State {
     // samples]. Each value is the SUM over the window — divide by samples to
     // get the per-frame average. samples == 0 means no window has completed
     // since session start.
+    // Publish the load decision (timing, skips and cadence) as one window.
+    std::mutex profileMu;
+    int64_t profileSerial = 0;
+    int64_t profileLateHistory = 0;
+    int64_t profileFactor = 0;
+    int64_t profileInterval = 0;
     std::atomic<int64_t> profileSnapshotCopyNs{0};
     std::atomic<int64_t> profileSnapshotPresentNs{0};
     std::atomic<int64_t> profileSnapshotWaitIdleNs{0};
@@ -1121,6 +1132,48 @@ bool copyAhbImage(const AhbImage &src, const AhbImage &dst, VkCommandBuffer* def
     return true;
 }
 
+// A 4.0 dispatch samples just the current input. Its history is private to
+// the model, so the other input can be filled once the presenter is done
+// with it. Keep the decoder lease even if the FIFO evicts this entry.
+struct InputCopy {
+    AhbImage image{};
+    VkCommandBuffer command{};
+    std::shared_ptr<AHardwareBuffer> lease;
+    int slot = -1;
+
+    void retire() {
+        if (command) {
+            g.vk.fn.vkWaitForFences(g.vk.device, 1, &g.copyFence, VK_TRUE, UINT64_MAX);
+            g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &command);
+            command = VK_NULL_HANDLE;
+        }
+        destroyAhbImage(g.vk, image);
+        lease.reset();
+    }
+
+    ~InputCopy() { retire(); }
+
+    // Called under g.mu. No waiting for input, a busy presentation slot,
+    // or the transfer fence. The worker already retired the previous copy
+    // and won't touch the command pool/queue until it reclaims this object.
+    void prepareFront() {
+        if (command || g.pending.empty()) return;
+        const auto &next = g.pending.front();
+        if (next.timing.intervalNs < 16'000'000 || next.timing.intervalNs > 17'000'000 ||
+            g.outputMultiplier.load(std::memory_order_relaxed) != 2 ||
+            g.bypass.load(std::memory_order_relaxed)) return;
+        {
+            std::lock_guard<std::mutex> lock(g.blitMu);
+            if (g.blitSlotBusy[slot]) return;
+        }
+        if (importAhbImage(g.vk, next.ahb.get(), image) != kOk) return;
+        if (copyAhbImage(image, g.inSlot[slot], &command))
+            lease = next.ahb;
+        else
+            destroyAhbImage(g.vk, image);
+    }
+};
+
 bool blitAhbImageGpu(const AhbImage &src, const AhbImage &dst) {
     if (src.image == VK_NULL_HANDLE || dst.image == VK_NULL_HANDLE) return false;
     VkCommandBufferAllocateInfo cbai{
@@ -1776,6 +1829,7 @@ void workerThread() {
         uint32_t blitCount = 0;
         uint32_t lateMidpoints = 0;
         uint32_t lateHistory = 0;
+        uint32_t earlyCopies = 0;
         uint32_t samples  = 0;
     } prof{};
     constexpr uint32_t kProfileWindow = 60;
@@ -1783,6 +1837,7 @@ void workerThread() {
     int64_t profileInterval = 0;
     PresentationBudget budget{0};
     PairCost cost{};
+    InputCopy input;
 
     // The original LSFG capture app clears the overlay before MediaProjection
     // starts consuming it, to avoid a feedback loop from stale overlay pixels.
@@ -1840,22 +1895,21 @@ void workerThread() {
             g.pending.pop_front();
         }
         const auto frameWorkStartedAt = State::Clock::now();
-        prof.queueNs += std::chrono::duration_cast<std::chrono::nanoseconds>(
-            frameWorkStartedAt - pendingFrame.queuedAt).count();
         AHardwareBuffer *ahb = pendingFrame.ahb.get();
         if (ahb == nullptr) continue;
 
-        // Wrap the imported AHB (read-only from our perspective) and copy
-        // into the oldest input slot.
-        AhbImage src{};
-        const int rc = importAhbImage(g.vk, ahb, src);
+        const int newSlot = (g.presentsDone % 2 == 0) ? 0 : 1;
+        const bool prepared = input.command && input.slot == newSlot && !needHistory &&
+                              input.lease.get() == ahb;
+        // FIFO eviction, bypass and failed generation must not reuse a
+        // transfer for a different frame or overwrite an in-flight copy.
+        if (input.command && !prepared) input.retire();
+        auto &src = input.image;
+        const int rc = prepared ? kOk : importAhbImage(g.vk, ahb, src);
         if (rc != kOk) {
             LOGW("importAhbImage failed rc=%d", rc);
             continue;
         }
-
-        // Match the active input bank in Lsfg4Adapter.
-        const int newSlot = (g.presentsDone % 2 == 0) ? 0 : 1;
 
         // Wait until blitThread is no longer reading the destination inSlot(s)
         // from two frames ago before overwriting them via Vulkan transfer.
@@ -1905,18 +1959,14 @@ void workerThread() {
         // Model 4 submits to the same queue. Record and submit inference
         // immediately, then retire the transfer fence before returning the
         // decoder buffer. Preserve the synchronous path for all other modes.
-        VkCommandBuffer transfer{};
         auto retireInput = [&] {
-            if (transfer) {
-                g.vk.fn.vkWaitForFences(g.vk.device, 1, &g.copyFence, VK_TRUE, UINT64_MAX);
-                g.vk.fn.vkFreeCommandBuffers(g.vk.device, g.vk.commandPool, 1, &transfer);
-                transfer = VK_NULL_HANDLE;
-            }
-            destroyAhbImage(g.vk, src);
+            input.retire();
             pendingFrame.ahb.reset();
         };
         const bool defer = runFramegen && g.bankedOutputs && !needHistory && !gpuWantsPreLsfg();
-        const bool copied = defer ? copyAhbImage(src, g.inSlot[newSlot], &transfer)
+        if (prepared) ++prof.earlyCopies;
+        const bool copied = prepared ? true
+            : defer ? copyAhbImage(src, g.inSlot[newSlot], &input.command)
             : runFramegen && needHistory
                 ? processRealFrameIntoSlot(src, g.inSlot[0]) && processRealFrameIntoSlot(src, g.inSlot[1])
                 : processRealFrameIntoSlot(src, g.inSlot[newSlot]);
@@ -1979,8 +2029,21 @@ void workerThread() {
                 return false;
             };
             const bool publishPasses = !realOnly && !historyOnly;
-            if (!waitOutput(publishPasses ? 0 : count - 1)) continue;
+            const bool overlap = g.overlapInputs && factor == 2 &&
+                                 interval >= 16'000'000 && interval <= 17'000'000;
+            if (overlap) {
+                std::lock_guard<std::mutex> lock(g.mu);
+                input.slot = 1 - newSlot;
+                g.copyAhead = &input;
+                input.prepareFront();
+            }
+            const bool completed = waitOutput(publishPasses ? 0 : count - 1);
             const auto firstReady = State::Clock::now();
+            if (overlap) {
+                std::lock_guard<std::mutex> lock(g.mu);
+                g.copyAhead = nullptr;
+            }
+            if (!completed) continue;
             auto fenceTime = firstReady - tPresentDone;
             if (g.bankedOutputs && factor == 2 && renderFactor == 2)
                 cost.observe(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -2139,6 +2202,8 @@ void workerThread() {
             const int64_t actualWorkNs =
                 std::chrono::duration_cast<ns>(tPresentDone - frameWorkStartedAt + fenceTime).count();
             adpf.report(actualWorkNs);
+            prof.queueNs += std::chrono::duration_cast<ns>(
+                frameWorkStartedAt - pendingFrame.queuedAt).count();
             prof.samples++;
             if (prof.samples >= kProfileWindow) {
                 const double n = static_cast<double>(prof.samples);
@@ -2148,7 +2213,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld lateMid=%u lateHistory=%u)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld lateMid=%u lateHistory=%u earlyCopies=%u)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2163,9 +2228,14 @@ void workerThread() {
                      static_cast<unsigned long long>(gapCount),
                      static_cast<unsigned long long>(g.postedFrames.load(std::memory_order_relaxed)),
                      static_cast<long long>(g.vsyncPeriodNs.load(std::memory_order_relaxed)),
-                     prof.lateMidpoints, prof.lateHistory);
+                     prof.lateMidpoints, prof.lateHistory, prof.earlyCopies);
                 // Publish the closed window so the benchmark JNI getter can
                 // surface segment averages without scraping logcat.
+                std::lock_guard<std::mutex> profileLock(g.profileMu);
+                ++g.profileSerial;
+                g.profileLateHistory = prof.lateHistory;
+                g.profileFactor = factor;
+                g.profileInterval = interval;
                 g.profileSnapshotCopyNs.store(prof.copyNs, std::memory_order_relaxed);
                 g.profileSnapshotPresentNs.store(prof.presentNs, std::memory_order_relaxed);
                 g.profileSnapshotWaitIdleNs.store(prof.waitIdleNs, std::memory_order_relaxed);
@@ -2311,6 +2381,13 @@ int initRenderLoop(const RenderLoopConfig &cfg) {
         destroy_session(g.vk);
         return kRenderLoopSessionFailed;
     }
+
+    // A prefetch may only borrow the Vulkan queue during a worker fence
+    // wait if the presenter cannot issue its own Vulkan work.
+    char overlap[PROP_VALUE_MAX]{};
+    __system_property_get("debug.xs214.overlap", overlap);
+    g.overlapInputs = !cfg.legacy && !cfg.classic && !kEnableWsiSwapchain &&
+        !g.gpuPostProcessing && (overlap[0] ? std::strcmp(overlap, "1") == 0 : selectedMixed);
 
     const uint32_t renderW = gpuWantsPreLsfg()
         ? std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(cfg.width * g.gpuUpscaleFactor)))
@@ -2484,6 +2561,7 @@ void pushFrame(std::shared_ptr<AHardwareBuffer> ahb, int64_t timestampNs, int64_
             .queuedAt = State::Clock::now(),
             .timing = {timestampNs, intervalNs, sequence},
         });
+        if (g.copyAhead) g.copyAhead->prepareFront();
     }
     g.pendingCv.notify_one();
 }
@@ -2576,9 +2654,10 @@ double getAverageLatencyMs() {
 uint32_t getProfileWindowNs(int64_t *out, uint32_t cap) {
     // out layout: [copyNs, presentNs, waitIdleNs, blitNs, totalNs, samples].
     // Each value is the SUM over the last completed kProfileWindow window;
-    // divide by samples for per-frame averages. Returns 6 when populated, 0
+    // divide by samples for per-frame averages. Returns 6 or 11 when populated, 0
     // when no window has closed yet (samples==0) or when out is too small.
     if (out == nullptr || cap < 6) return 0;
+    std::lock_guard<std::mutex> profileLock(g.profileMu);
     const int64_t samples = g.profileSnapshotSamples.load(std::memory_order_relaxed);
     if (samples <= 0) return 0;
     out[0] = g.profileSnapshotCopyNs.load(std::memory_order_relaxed);
@@ -2587,6 +2666,14 @@ uint32_t getProfileWindowNs(int64_t *out, uint32_t cap) {
     out[3] = g.profileSnapshotBlitNs.load(std::memory_order_relaxed);
     out[4] = g.profileSnapshotTotalNs.load(std::memory_order_relaxed);
     out[5] = samples;
+    if (cap >= 11) {
+        out[6] = g.profileSerial;
+        out[7] = g.profileSnapshotQueueNs.load(std::memory_order_relaxed);
+        out[8] = g.profileLateHistory;
+        out[9] = g.profileFactor;
+        out[10] = g.profileInterval;
+        return 11;
+    }
     return 6;
 }
 
