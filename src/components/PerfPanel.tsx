@@ -45,6 +45,10 @@ const PerfPanel: React.FC<Props> = ({
   const isWfgFramegen = isWfgBackend(framegen?.backend);
   const requestedFactor = settings.framegen_multiplier;
   const effectiveFactor = framegen?.multiplier;
+  const canReduceFlow =
+    settings.framegen_model === 0 &&
+    settings.framegen_quality > 0 &&
+    (settings.stream_fps === 60 || framegen?.detectedFps === 60);
   const limitHint =
     !isWfgFramegen &&
     !framegen?.failureReason &&
@@ -52,6 +56,8 @@ const PerfPanel: React.FC<Props> = ({
       ? t('LsfgSlow')
       : framegen?.limitReason === 'queue'
       ? t('LsfgQueue')
+      : framegen?.limitReason === 'skipping'
+      ? t('LsfgSkipping')
       : framegen?.limitReason === 'refresh'
       ? t('LsfgRefresh')
       : '');
@@ -215,7 +221,7 @@ const PerfPanel: React.FC<Props> = ({
         <Text style={styles.failure}>
           {limitHint}
           {framegen.limitReason !== 'refresh' &&
-            (settings.stream_fps === 60 ? t('LsfgTry30') : t('LsfgTryLower'))}
+            (canReduceFlow ? t('LsfgTryPerformance') : t('LsfgTryLower'))}
         </Text>
       )}
       {!!framegen?.failureReason && (

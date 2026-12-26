@@ -3,6 +3,7 @@
 #include <vulkan/vulkan_android.h>
 #include "classic31.hpp"
 #include <android/log.h>
+#include <sys/system_properties.h>
 #include <dlfcn.h>
 
 #include <algorithm>
@@ -20,6 +21,12 @@ namespace lsfg_android {
 namespace {
 constexpr char tag[] = "LSFG4VK";
 using Clock = std::chrono::steady_clock;
+
+bool option(const char* property, bool fallback) {
+    char value[PROP_VALUE_MAX]{};
+    return __system_property_get(property, value) == 1 && (value[0] == '0' || value[0] == '1')
+        ? value[0] == '1' : fallback;
+}
 
 bool supportsDirect(VkPhysicalDevice physical, VkDevice device, VkExtent2D extent,
                     AHardwareBuffer* const* buffers, unsigned count) {
@@ -150,6 +157,51 @@ struct PipelineCache {
     }
 };
 
+// Opt-in only. Reading the pool after the existing fence avoids adding a wait.
+// Query boundaries can perturb scheduling, so compare throughput with profiling off.
+struct GpuProfile {
+    static constexpr uint32_t count = 10;
+    VkQueryPool pool{};
+    uint64_t mask{};
+    double ns{};
+    double sums[count - 1]{};
+    unsigned samples{};
+    bool active{};
+
+    void init(const fg4::Executor& e, uint32_t family) {
+        if (!option("debug.xs214.profile", false) || e.graph.levels <= 3 || !e.graph.mask) return;
+        uint32_t size = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(e.gpu.physical, &size, nullptr);
+        if (family >= size) return;
+        std::vector<VkQueueFamilyProperties> props(size);
+        vkGetPhysicalDeviceQueueFamilyProperties(e.gpu.physical, &size, props.data());
+        const uint32_t bits = props[family].timestampValidBits;
+        ns = e.props.limits.timestampPeriod;
+        if (!bits || bits > 64 || ns <= 0) return;
+        mask = UINT64_MAX >> (64 - bits);
+        VkQueryPoolCreateInfo ci{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+        ci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        ci.queryCount = count;
+        if (vkCreateQueryPool(e.dev, &ci, nullptr, &pool) != VK_SUCCESS) pool = VK_NULL_HANDLE;
+    }
+    void collect(VkDevice device) {
+        if (!active) return;
+        uint64_t ticks[count]{};
+        if (vkGetQueryPoolResults(device, pool, 0, count, sizeof(ticks), ticks,
+                                  sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+        for (unsigned i = 0; i + 1 < count; ++i)
+            sums[i] += ((ticks[i+1] - ticks[i]) & mask) * ns / 1e6;
+        if (++samples < 60) return;
+        for (auto& value : sums) value /= samples;
+        __android_log_print(ANDROID_LOG_INFO, tag,
+            "gpu_ms acquire=%.3f features=%.3f mask=%.3f coarse=%.3f level2=%.3f level1=%.3f level0=%.3f synth=%.3f release=%.3f total=%.3f",
+            sums[0], sums[1], sums[2], sums[3], sums[4], sums[5], sums[6], sums[7], sums[8],
+            std::accumulate(sums, sums+count-1, 0.0));
+        std::fill_n(sums, count-1, 0.);
+        samples = 0;
+    }
+};
+
 // Two output banks alternate independently of the input slot. Classic also
 // rotates three feature sets, repeating after six pairs. Wait for the
 // last generated frame before allowing another submit.
@@ -165,6 +217,7 @@ class BankedModel final {
     uint32_t family;
     bool pending = false, bootstrap = true;
     int bank = 0;
+    GpuProfile profile;
 
     VkCommandBuffer recorded(unsigned slot, unsigned factor) {
         VkCommandBuffer& entry = cache[bank][slot][bootstrap ? 0 : factor];
@@ -183,10 +236,18 @@ class BankedModel final {
             for (unsigned i = 1; i < factor; ++i)
                 transferOwnership(cb, outputs[firstOutput() + i - 1], acquire, false, family);
         };
+        const auto pool = factor == 2 ? profile.pool : VK_NULL_HANDLE;
+        if (pool) {
+            vkCmdResetQueryPool(cb, pool, 0, GpuProfile::count);
+            vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, 0);
+        }
         handoff(true);
+        if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 1);
         if (classic) classic->run(cb, bank, bootstrap, factor, inputs[slot]);
-        else executor.run(cb, bank, bootstrap, factor, slot != 0);
+        else executor.run(cb, bank, bootstrap, factor, slot != 0, pool);
+        if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 8);
         handoff(false);
+        if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 9);
         fg4::check(vkEndCommandBuffer(cb), "record frame");
         return entry = cb;
     }
@@ -207,7 +268,16 @@ class BankedModel final {
             classic = std::make_unique<fg4::Classic31>(executor);
             classic->init(dll, outputs);
         } else {
+            // Match the existing FP16 switch and device feature check. Only
+            // literal-weight DP4s use reduced precision; accumulation, texture
+            // coordinates, motion vectors and final synthesis stay unchanged.
+            const bool mixed = executor.gpu.mixedWeightDots;
+            executor.mixedFeatures = mixed && option("debug.xs214.half", true);
+            if (option("debug.xs214.barrier", mixed)) executor.graph.splitFlowScratch();
             executor.init(dll, inputs[0], outputs, 0, inputs[1], true);
+            profile.init(executor, family);
+            __android_log_print(ANDROID_LOG_INFO, tag, "barriers=%zu mixedFeatures=%d",
+                                executor.barrierCount, int(executor.mixedFeatures));
         }
         executor.pipelineCache = VK_NULL_HANDLE;
         auto compiled = Clock::now();
@@ -234,6 +304,7 @@ class BankedModel final {
             vkDestroyFence(executor.dev, fence, nullptr);
         if (commands)
             vkDestroyCommandPool(executor.dev, commands, nullptr);
+        if (profile.pool) vkDestroyQueryPool(executor.dev, profile.pool, nullptr);
     }
     void submit(VkImage current, unsigned factor) {
         if ((current != inputs[0] && current != inputs[1]) || factor < 1 || factor > executor.maxFactor ||
@@ -247,6 +318,7 @@ class BankedModel final {
         fg4::check(vkResetFences(executor.dev, 1, &fence), "reset frame fence");
         fg4::check(vkQueueSubmit(queue, 1, &si, fence), "submit frame");
         pending = true;
+        profile.active = profile.pool && factor == 2;
         bootstrap = false;
         bank = (bank + 1) % (classic ? 6 : 2);
     }
@@ -255,6 +327,7 @@ class BankedModel final {
             return;
         fg4::check(vkWaitForFences(executor.dev, 1, &fence, VK_TRUE, UINT64_MAX), "wait for frame");
         pending = false;
+        profile.collect(executor.dev);
     }
 };
 } // namespace

@@ -14,7 +14,12 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({t: (s: string) => s}),
 }));
 jest.mock('../src/store/settingStore', () => ({
-  getSettings: () => ({framegen_multiplier: 2, performance_style: true}),
+  getSettings: () => ({
+    framegen_multiplier: 2,
+    framegen_model: 0,
+    framegen_quality: 1,
+    performance_style: true,
+  }),
 }));
 jest.mock('../src/common/settings/xcloud', () => ({
   getXcloudRegionFlag: () => '',
@@ -73,6 +78,19 @@ test('explains load and refresh limits and removes the hint on recovery', async 
     expect(text()).toContain('LsfgTryLower');
     act(() => panel.update(render('queue')));
     expect(text()).toContain('LsfgQueue');
+    act(() =>
+      panel.update(
+        <PerfPanel
+          performance={{
+            framegen: {limitReason: 'skipping', detectedFps: 60, multiplier: 2},
+          }}
+        />,
+      ),
+    );
+    expect(text()).toContain('LsfgSkipping');
+    expect(text()).toContain('LsfgTryPerformance');
+    expect(text()).not.toContain('LsfgQueue');
+    expect(text()).not.toContain('2× → 1×');
     act(() => panel.update(render('refresh')));
     expect(text()).toContain('LsfgRefresh');
     expect(text()).not.toContain('LsfgTryLower');

@@ -144,8 +144,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private boolean requestedLegacy, activeLegacy;
     private int requestedGuard, activeGuard;
     private final FrameLoad frameLoad = new FrameLoad();
-    private final long[] loadWindow = new long[6];
-    private long lastWindow;
+    private final long[] loadWindow = new long[FrameLoad.WINDOW_SIZE];
     private int requestedMultiplier = FrameMultiplier.DEFAULT_MULTIPLIER;
     private int allocatedMultiplier;
     private int currentMultiplier;
@@ -1140,20 +1139,16 @@ public class RTCFrameGenVideoView extends ViewGroup {
         // Discard the old path's last timing window before selecting a new multiplier.
         if (activeLegacy != requestedLegacy || activeGuard != requestedGuard || activeMixed != requestedMixed || activePyramid != requestedPyramid || activeQuality != requestedQuality) {
             frameLoad.reset();
-            lastWindow = 0;
             restartFramegen();
             return;
         }
+        frameLoad.setFocused(hasWindowFocus());
         frameLoad.tick(tickMs);
-        if (!bypass && currentMultiplier > 1 && NativeBridge.getProfileWindowNs(loadWindow) == 6
-                && loadWindow[5] > 0 && loadWindow[4] != lastWindow) {
-            lastWindow = loadWindow[4];
-            double workMs = lastWindow / (1e6 * loadWindow[5]);
-            double queueMs = NativeBridge.getAverageQueueMs();
-            frameLoad.observe(currentMultiplier, workMs, queueMs, tickMs);
-            if (!activeLegacy && currentMultiplier == 2 && workMs > 0) {
-                FrameGenStatsModule.recordV4Timing(frameLoad.overBudget(workMs, queueMs));
-            }
+        if (!bypass && currentMultiplier > 1
+                && NativeBridge.getProfileWindowNs(loadWindow) == loadWindow.length
+                && frameLoad.observeWindow(currentMultiplier, loadWindow, tickMs)
+                && !activeLegacy && currentMultiplier == 2) {
+            FrameGenStatsModule.recordV4Timing(frameLoad.lastOverBudget());
         }
         int next = selectedMultiplier();
         // Raising the factor only needs a second tick if it would rebuild Vulkan.

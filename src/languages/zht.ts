@@ -466,6 +466,8 @@ export default {
     LsfgAdvancedHelp: '模型、邊緣保護、精度、預處理和畫質',
     LsfgSlow: '處理逾時，已暫時降低插幀倍率。',
     LsfgQueue: '佇列等候過久，已暫時降低插幀倍率。',
+    LsfgSkipping: '部分中間幀未能及時生成。',
+    LsfgTryPerformance: '可在 LSFG 進階設定中將插幀品質改為效能（75%）。',
     LsfgRefresh: '目前更新率不足輸入幀率的兩倍，自動模式採用 1×。',
     LsfgTry30: '30 幀遊戲可將輸入設為 30 FPS。',
     LsfgTryLower: '可降低解析度或選擇相容優先。',
