@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.hardware.HardwareBuffer;
@@ -48,7 +47,6 @@ import com.xstreaming.fsr.FsrVideoProcessor;
 import com.xstreaming.gl.VideoProcessingGLSurfaceView;
 
 import org.webrtc.EglBase;
-import org.webrtc.Logging;
 import org.webrtc.MediaStream;
 import org.webrtc.RendererCommon;
 import org.webrtc.RendererCommon.RendererEvents;
@@ -87,9 +85,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private static final int DEBUG_FRAME_LOG_LIMIT = 12;
     private static final long DISPLAY_MONITOR_INTERVAL_MS = 500L;
     private static final int DRAW_LOG_LIMIT = 12;
-    private static final int[] FRAMEGEN_EGL_CONFIG = EglBase.CONFIG_RECORDABLE;
 
-    private static int surfaceViewRendererInstances;
     private static final Object EGL_LAYOUT_ASPECT_REFLECTION_LOCK = new Object();
     private static Field surfaceViewRendererEglRendererField;
     private static Method eglRendererSetLayoutAspectRatioMethod;
@@ -657,36 +653,52 @@ public class RTCFrameGenVideoView extends ViewGroup {
             EglBase.Context sharedContext = EglUtils.getRootEglBaseContext();
             if (sharedContext == null) {
                 Log.e(TAG, "Failed to render a VideoTrack in framegen view!");
+                reportRendererFailure("LSFG EGL context");
                 return;
             }
 
+            final boolean hasDrawer;
             try {
-                boolean initOk = initRendererWithFrameGenDrawer(sharedContext, rendererEvents);
-                if (!initOk) {
-                    inputRenderer.init(sharedContext, rendererEvents);
-                    reportStartupFailure("LSFG EGL drawer");
-                    FrameGenLog.w(TAG, "FG drawer init failed; fallback to default renderer");
-                } else {
-                    FrameGenLog.milestone(TAG, "FG drawer initialized with recordable EGL config");
-                }
-                surfaceViewRendererInstances++;
-                DecodedTime.attach();
-            } catch (Exception e) {
+                hasDrawer = FrameGenRenderer.initialize(inputRenderer, sharedContext, rendererEvents,
+                        () -> initRendererWithFrameGenDrawer(sharedContext, rendererEvents),
+                        this::releaseDrawerResources);
+            } catch (RuntimeException | LinkageError e) {
                 FrameGenLog.w(TAG, "FG renderer initialization failed", e);
-                Logging.e(TAG, "Failed to initialize framegen SurfaceViewRenderer on instance "
-                        + surfaceViewRendererInstances, e);
+                reportRendererFailure("LSFG WebRTC EGL · " + e.getClass().getSimpleName());
                 return;
             }
-
+            DecodedTime.attach();
+            VideoTrack track = videoTrack;
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.addSink(timedSink);
+                    track.addSink(timedSink);
                 } catch (Throwable tr) {
                     Log.e(TAG, "Failed to add renderer", tr);
                 }
             });
             rendererAttached = true;
+            if (!hasDrawer) {
+                reportRendererFailure("LSFG EGL drawer");
+                FrameGenLog.w(TAG, "FG drawer unavailable; using WebRTC renderer");
+            } else {
+                if (framegenUnavailable && activeQuality == null) {
+                    framegenUnavailable = false;
+                    FrameGenStatsModule.reportOutput(null);
+                    updateWindowRefreshRate();
+                }
+                FrameGenLog.milestone(TAG, "FG drawer initialized with recordable EGL config");
+            }
         }
+    }
+
+    private void reportRendererFailure(String reason) {
+        if (framegenActive || bootstrapInProgress) {
+            teardownLsfg();
+            releaseInputReader();
+        }
+        // A preset change cannot repair a missing EGL drawer. Retry on reattachment.
+        activeQuality = null;
+        reportStartupFailure(reason);
     }
 
     private void removeRendererFromVideoTrack() {
@@ -694,9 +706,10 @@ public class RTCFrameGenVideoView extends ViewGroup {
             return;
         }
         if (videoTrack != null) {
+            VideoTrack track = videoTrack;
             ThreadUtils.runOnExecutor(() -> {
                 try {
-                    videoTrack.removeSink(timedSink);
+                    track.removeSink(timedSink);
                 } catch (Throwable ignored) {
                     // Ignore track lifecycle race.
                 }
@@ -705,7 +718,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         inputRenderer.release();
         releaseDrawerResources();
         DecodedTime.detach();
-        surfaceViewRendererInstances--;
         rendererAttached = false;
         synchronized (layoutSyncRoot) {
             frameHeight = 0;
@@ -733,7 +745,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
                     && params[1] == RendererEvents.class
                     && params[2] == int[].class
                     && params[3].isAssignableFrom(glDrawerClass)) {
-                method.invoke(inputRenderer, sharedContext, events, FRAMEGEN_EGL_CONFIG, drawer);
+                method.invoke(inputRenderer, sharedContext, events, FrameGenRenderer.exportConfig(), drawer);
                 return true;
             }
             if (params.length == 3
@@ -961,7 +973,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
             mainHandler.post(() -> maybeStartFramegen(width, height));
             return;
         }
-        if (!ViewCompat.isAttachedToWindow(this)) return;
+        if (!rendererAttached || !ViewCompat.isAttachedToWindow(this)) return;
         FrameGenStatsModule.reportOutput(null);
         bootstrapInProgress = true;
         final int generation = ++session;
@@ -1210,14 +1222,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         inputThread.start();
         inputHandler = new Handler(inputThread.getLooper());
 
-        long readerUsage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE
-                | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT;
-        ImageReader.Builder builder = new ImageReader.Builder(width, height);
-        builder.setImageFormat(PixelFormat.RGBA_8888);
-        builder.setDefaultHardwareBufferFormat(HardwareBuffer.RGBA_8888);
-        builder.setMaxImages(EXPORT_QUEUE_DEPTH);
-        builder.setUsage(readerUsage);
-        inputReader = builder.build();
+        inputReader = FrameGenImageReader.create(width, height, EXPORT_QUEUE_DEPTH);
         exportedFrameLogCount = 0;
         drawLogCount = 0;
 
@@ -1305,7 +1310,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         exportTimeline = timeline;
         FrameGenLog.milestone(TAG, "FG created ImageReader "
                 + width + "x" + height
-                + " usage=0x" + Long.toHexString(readerUsage));
+                + " usage=0x" + Long.toHexString(FrameGenImageReader.USAGE));
         return true;
     }
 
