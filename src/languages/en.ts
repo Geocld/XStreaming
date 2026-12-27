@@ -523,6 +523,7 @@ export default {
     LsfgQueue: 'LSFG slowed down because frames waited too long in the queue.',
     LsfgSkipping: 'Some intermediate frames missed their deadline.',
     LsfgTryPerformance: ' Try Performance (75%) under advanced LSFG settings.',
+    LsfgPosted: 'posted',
     LsfgRefresh: 'Auto uses 1× at this refresh rate and input FPS.',
     LsfgTry30: ' For 30 FPS games, set input to 30 FPS.',
     LsfgTryLower: ' Try a lower resolution or the Compatibility preset.',

@@ -94,6 +94,32 @@ public class FrameLoadTest {
         assertEquals(4, load.select(4, 30, load.refresh(60)));
     }
 
+    @Test public void manualTriplePacesOnlyAfterStablePanelChanges() {
+        assertEquals(3, load.select(3, 60, load.refresh(165)));
+        for (int i = 0; i < 5; ++i)
+            assertEquals(6_060_606L, FrameMultiplier.pacingPeriodNs(load.refresh(120)));
+        assertEquals(8_333_333L, FrameMultiplier.pacingPeriodNs(load.refresh(120)));
+        assertEquals(3, load.select(3, 60, 120));
+        assertEquals(2, load.select(0, 60, 120));
+    }
+
+    @Test public void tripleRecoversWithinCapacityAfterCooldownAndHealthyWindows() {
+        assertEquals(3, load.select(0, 60, 165));
+        int capacity = FrameMultiplier.capacity(0, 3, 165);
+        load.observe(3, 20, 0, 1000);
+        assertEquals(2, load.select(0, 60, 165));
+        assertTrue(FrameMultiplier.canReuse(capacity, 2));
+        assertEquals("processing", load.reason());
+        load.observe(2, 8, 0, 3000);
+        load.observe(2, 8, 0, 4000);
+        load.observe(2, 8, 0, 15999);
+        assertEquals(2, load.select(0, 60, 165));
+        load.observe(2, 8, 0, 16000);
+        assertEquals(3, load.select(0, 60, 165));
+        assertTrue(FrameMultiplier.canReuse(capacity, 3));
+        assertNull(load.reason());
+    }
+
     @Test public void tolerateSpikesAndWaitForSustainedHeadroom() {
         assertEquals(4, load.select(4, 30, 120));
         load.observe(4, 34, 4, 0);

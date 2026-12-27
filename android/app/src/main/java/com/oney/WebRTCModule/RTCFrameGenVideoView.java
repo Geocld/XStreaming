@@ -532,9 +532,6 @@ public class RTCFrameGenVideoView extends ViewGroup {
         if (requestedMultiplier == multiplier) return;
         frameLoad.reset();
         requestedMultiplier = multiplier;
-        // Auto and manual can have the same factor and the same window mode.
-        // Switch the native pacing policy even if neither value changed.
-        if (framegenActive) updatePacing();
     }
 
     private int selectedMultiplier() {
@@ -584,7 +581,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
             lastAutoFps = detected;
             Log.i(TAG, "FG auto FPS=" + detected + " elapsedMs=" + (timeNs - probeStartNs) / 1_000_000);
         }
-        FrameGenStatsModule.reportAutoFps(cadence != null ? detected : -1);
+        FrameGenStatsModule.reportInputMode(mode == 0 ? detected : -mode);
         int fps = mode == 30 || detected == 30 ? 30 : 60;
         boolean drop = mode == 30 || (cadence != null && cadence.dropAlternate());
         sampleAt30 = drop;
@@ -1064,6 +1061,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
                 allocatedMultiplier = capacity;
                 applyMultiplier(multiplier);
                 framegenActive = true;
+                FrameGenStatsModule.reportDisplayHz(activeRefreshRate);
+                updatePacing();
                 try {
                     NativeBridge.setBypass(bypass);
                 } catch (Throwable t) {
@@ -1099,8 +1098,8 @@ public class RTCFrameGenVideoView extends ViewGroup {
         postDelayed(framegenDisplayMonitorRunnable, DISPLAY_MONITOR_INTERVAL_MS);
     }
 
-    // Keep display pacing current, but do not reconfigure the model from
-    // transient display callbacks. Auto follows the filtered display rate.
+    // Report the instantaneous panel rate to the HUD. Only monitor ticks count
+    // towards the stability threshold, even when the system sends many callbacks.
     private final DisplayManager.DisplayListener refreshListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) {}
         @Override public void onDisplayRemoved(int id) {}
@@ -1113,14 +1112,14 @@ public class RTCFrameGenVideoView extends ViewGroup {
     };
 
     private void updatePacing() {
-        NativeBridge.setVsyncPeriodNs(FrameMultiplier.pacingPeriodNs(requestedMultiplier, activeRefreshRate));
+        NativeBridge.setVsyncPeriodNs(FrameMultiplier.pacingPeriodNs(stableRefreshRate));
     }
 
     private void updateTiming(float hz) {
         if (hz != activeRefreshRate) {
             activeRefreshRate = hz;
+            FrameGenStatsModule.reportDisplayHz(hz);
             FrameGenLog.milestone(TAG, "FG display=" + hz + " target=" + requestedWindowRate + " factor=" + currentMultiplier);
-            updatePacing();
         }
     }
 
@@ -1134,7 +1133,11 @@ public class RTCFrameGenVideoView extends ViewGroup {
         }
         float hz = currentRefreshRate();
         updateTiming(hz);
-        stableRefreshRate = frameLoad.refresh(hz);
+        float stable = frameLoad.refresh(hz);
+        if (stable != stableRefreshRate) {
+            stableRefreshRate = stable;
+            updatePacing();
+        }
         long tickMs = android.os.SystemClock.elapsedRealtime();
         // Discard the old path's last timing window before selecting a new multiplier.
         if (activeLegacy != requestedLegacy || activeGuard != requestedGuard || activeMixed != requestedMixed || activePyramid != requestedPyramid || activeQuality != requestedQuality) {
@@ -1382,8 +1385,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         float targetRefreshRate = refreshWindow == null ? currentRefreshRate() : requestedWindowRate;
         requestOutputRefreshRate(outputDisplayView.getHolder().getSurface(), targetRefreshRate);
         NativeBridge.setOutputSurface(outputSurface, outputSurfaceWidth, outputSurfaceHeight);
-        activeRefreshRate = currentRefreshRate();
-        updatePacing();
+        updateTiming(currentRefreshRate());
         lastBoundOutputSurface = outputSurface;
         lastBoundOutputWidth = outputSurfaceWidth;
         lastBoundOutputHeight = outputSurfaceHeight;
@@ -1401,7 +1403,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
     private float currentRefreshRate() {
         Display display = outputDisplayView.getDisplay();
         float hz = display == null ? 0f : display.getRefreshRate();
-        return hz > 1f ? hz : 60f;
+        return Float.isFinite(hz) && hz > 1f ? hz : 60f;
     }
 
     private int contentRate() {
@@ -1729,7 +1731,7 @@ public class RTCFrameGenVideoView extends ViewGroup {
         } catch (Throwable t) {
             Log.w(TAG, "Failed to release frame export processor", t);
         }
-        FrameGenStatsModule.reportAutoFps(-1);
+        FrameGenStatsModule.reportInputMode(-1);
         exportProcessorInitialized = false;
 
         if (fallbackDrawer != null) {

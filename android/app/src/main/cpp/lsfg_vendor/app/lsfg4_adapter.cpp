@@ -206,21 +206,22 @@ struct GpuProfile {
 // rotates three feature sets, repeating after six pairs. Wait for the
 // last generated frame before allowing another submit.
 class BankedModel final {
+    using Batch = fg4::Executor::OutputBatch;
     fg4::Executor executor;
     std::unique_ptr<fg4::Classic31> classic;
     VkCommandPool commands{};
-    VkFence fence{};
-    VkCommandBuffer cache[6][2][5]{};
+    VkFence fence{}, firstFence{};
+    VkCommandBuffer cache[6][2][5][3]{};
     VkImage inputs[2];
     std::vector<VkImage> outputs;
     VkQueue queue;
     uint32_t family;
-    bool pending = false, bootstrap = true;
+    bool pending = false, firstPending = false, bootstrap = true;
     int bank = 0;
     GpuProfile profile;
 
-    VkCommandBuffer recorded(unsigned slot, unsigned factor) {
-        VkCommandBuffer& entry = cache[bank][slot][bootstrap ? 0 : factor];
+    VkCommandBuffer recorded(unsigned slot, unsigned factor, Batch batch) {
+        VkCommandBuffer& entry = cache[bank][slot][bootstrap ? 0 : factor][static_cast<unsigned>(batch)];
         if (entry)
             return entry;
         VkCommandBuffer cb{};
@@ -232,8 +233,12 @@ class BankedModel final {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         fg4::check(vkBeginCommandBuffer(cb, &begin), "begin frame");
         auto handoff = [&](bool acquire) {
-            transferOwnership(cb, inputs[slot], acquire, true, family, bool(classic));
-            for (unsigned i = 1; i < factor; ++i)
+            // The first AHB can be read by the presenter while the tail is
+            // writing. Never acquire or release that image from the tail.
+            if (batch != Batch::Tail)
+                transferOwnership(cb, inputs[slot], acquire, true, family, bool(classic));
+            const unsigned end = batch == Batch::First ? 2 : factor;
+            for (unsigned i = batch == Batch::Tail ? 2 : 1; i < end; ++i)
                 transferOwnership(cb, outputs[firstOutput() + i - 1], acquire, false, family);
         };
         const auto pool = factor == 2 ? profile.pool : VK_NULL_HANDLE;
@@ -244,7 +249,7 @@ class BankedModel final {
         handoff(true);
         if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 1);
         if (classic) classic->run(cb, bank, bootstrap, factor, inputs[slot]);
-        else executor.run(cb, bank, bootstrap, factor, slot != 0, pool);
+        else executor.run(cb, bank, bootstrap, factor, slot != 0, pool, batch);
         if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 8);
         handoff(false);
         if (pool) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, 9);
@@ -290,6 +295,15 @@ class BankedModel final {
         fg4::check(vkCreateCommandPool(executor.dev, &ci, nullptr, &commands), "command pool");
         VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         fg4::check(vkCreateFence(executor.dev, &fi, nullptr, &fence), "frame fence");
+        if (!classic && executor.maxFactor >= 3 && option("debug.xs214.split", true)) {
+            VkFence early{};
+            if (vkCreateFence(executor.dev, &fi, nullptr, &early) == VK_SUCCESS) {
+                firstFence = early;
+                __android_log_print(ANDROID_LOG_INFO, tag, "split first output enabled for 3x/4x");
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, tag, "no early fence; using whole-bank submits");
+            }
+        }
         __android_log_print(
             ANDROID_LOG_INFO, tag,
             "LSFG %s ready extent=%dx%d scale=%.2f levels=%d passes=%zu memory=%.2fMiB direct=1 pyramid=%s probe_us=%.1f/%.1f",
@@ -298,8 +312,12 @@ class BankedModel final {
             executor.tiled ? "tiled" : "original", executor.originalUs, executor.tiledUs);
     }
     ~BankedModel() {
+        if (firstPending)
+            vkWaitForFences(executor.dev, 1, &firstFence, VK_TRUE, UINT64_MAX);
         if (pending)
             vkWaitForFences(executor.dev, 1, &fence, VK_TRUE, UINT64_MAX);
+        if (firstFence)
+            vkDestroyFence(executor.dev, firstFence, nullptr);
         if (fence)
             vkDestroyFence(executor.dev, fence, nullptr);
         if (commands)
@@ -311,18 +329,40 @@ class BankedModel final {
             (bootstrap && factor != 1))
             throw std::invalid_argument("Invalid LSFG input or missing history");
         wait();
-        const auto cb = recorded(current == inputs[1], factor);
+        // Record both buffers before enqueueing either. Input prefetch may
+        // borrow the queue after submit returns, so wait() only touches fences.
+        const bool split = firstFence && factor >= 3;
+        const unsigned slot = current == inputs[1];
+        const auto head = split ? recorded(slot, factor, Batch::First) : VK_NULL_HANDLE;
+        const auto cb = recorded(slot, factor, split ? Batch::Tail : Batch::All);
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1;
-        si.pCommandBuffers = &cb;
         fg4::check(vkResetFences(executor.dev, 1, &fence), "reset frame fence");
-        fg4::check(vkQueueSubmit(queue, 1, &si, fence), "submit frame");
+        if (split) {
+            fg4::check(vkResetFences(executor.dev, 1, &firstFence), "reset early fence");
+            si.pCommandBuffers = &head;
+            fg4::check(vkQueueSubmit(queue, 1, &si, firstFence), "submit first output");
+            firstPending = true;
+        }
+        si.pCommandBuffers = &cb;
+        const auto status = vkQueueSubmit(queue, 1, &si, fence);
+        if (status != VK_SUCCESS) {
+            // Only the head may have been submitted. Do not wait on the
+            // unsignalled tail fence or release a still-busy input to bypass.
+            wait();
+            fg4::check(status, "submit frame");
+        }
         pending = true;
         profile.active = profile.pool && factor == 2;
         bootstrap = false;
         bank = (bank + 1) % (classic ? 6 : 2);
     }
-    void wait() {
+    void wait(bool firstOnly = false) {
+        if (firstPending) {
+            fg4::check(vkWaitForFences(executor.dev, 1, &firstFence, VK_TRUE, UINT64_MAX), "wait for first output");
+            firstPending = false;
+            if (firstOnly) return;
+        }
         if (!pending)
             return;
         fg4::check(vkWaitForFences(executor.dev, 1, &fence, VK_TRUE, UINT64_MAX), "wait for frame");
@@ -411,7 +451,7 @@ bool Lsfg4Adapter::submit(VkImage current, unsigned factor) noexcept {
 bool Lsfg4Adapter::wait(unsigned pass) noexcept {
     try {
         if (state->model31) return state->model31->wait(pass);
-        state->banked->wait();
+        state->banked->wait(pass == 0);
         if (state->factor > 1 && pass + 2 == state->factor) state->record();
         return true;
     } catch (const std::exception& e) {

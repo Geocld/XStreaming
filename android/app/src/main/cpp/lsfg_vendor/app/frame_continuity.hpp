@@ -38,7 +38,7 @@ constexpr int timelyFactor(int factor, int64_t interval, int64_t age) {
     return factor > 2 && age >= interval / factor ? 2 : factor;
 }
 
-// Predict only sustained 2x overload. A fresh pair is always attempted.
+// Track the cost of full pairs only. A fresh pair is always attempted.
 // Reserve a quarter period after the midpoint for displaying the real frame.
 // Keep the normal expiration check in the presenter as a hard upper bound.
 struct PairCost {
@@ -47,6 +47,13 @@ struct PairCost {
         if (interval <= 0 || ns <= 0) return;
         if (ns > interval * 2) ns = interval * 2;
         work = work ? (3 * work + ns) / 4 : ns;
+    }
+    // When a full high-factor pass occupies nearly an entire 60 FPS tick,
+    // adding it behind a queued input can make both predictions obsolete.
+    // Try a midpoint while the queue drains. No fixed downgrade or hold.
+    constexpr bool preferMidpoint(int64_t queued, int64_t interval) const {
+        return interval >= 16'000'000 && interval <= 17'000'000 &&
+               work >= interval * 9 / 10 && queued > interval / 10;
     }
     constexpr bool tooLate(int64_t queued, int64_t interval) const {
         return interval > 0 && queued > interval / 4 && work >= interval &&
@@ -64,11 +71,14 @@ struct PresentationBudget {
     int64_t retryNs = 500'000'000;
     int64_t healthyNs = 0;
 
-    constexpr int select(int factor, int64_t interval, int64_t age, uint64_t expired) {
+    constexpr int select(int factor, int64_t interval, int64_t age, uint64_t expired,
+                         bool alternatingHigh = false) {
         const auto missed = expired >= lastExpired ? expired - lastExpired : 0;
         lastExpired = expired;
         const int timely = timelyFactor(factor, interval, age);
-        if (factor <= 2 || interval <= 0) return timely;
+        // A planned midpoint between two triples must still report misses
+        // from the preceding triple and age any temporary hold.
+        if ((factor <= 2 && !alternatingHigh) || interval <= 0) return timely;
         if (holdNs <= 0) {
             if (missed) {
                 pressure += missed == 1 ? 1 : 2;
@@ -80,8 +90,15 @@ struct PresentationBudget {
             }
             if (pressure >= 4) {
                 pressure = 0;
-                holdNs = retryNs;
-                if (retryNs < 2'000'000'000) retryNs *= 2;
+                // At 60 fps a transient stall used to suppress up to 120
+                // successive triples. Shed just a few pairs, then retry.
+                // FrameLoad handles sustained overload on a longer timescale.
+                if (interval <= 17'000'000) {
+                    holdNs = 4 * interval;
+                } else {
+                    holdNs = retryNs;
+                    if (retryNs < 2'000'000'000) retryNs *= 2;
+                }
             }
         }
         if (holdNs <= 0) return timely;
@@ -90,13 +107,72 @@ struct PresentationBudget {
     }
 };
 
-// Keep one slot for the real frame. Use nominal input cadence to avoid
-// changing the number of slots because of packet jitter or fractional Hz.
-constexpr int displaySlots(int factor, int64_t nominalNs, int64_t vsyncNs) {
-    if (nominalNs <= 0 || vsyncNs <= 0) return factor;
-    const auto fit = (nominalNs + vsyncNs / 100) / vsyncNs;
-    return fit < 1 ? 1 : fit < factor ? static_cast<int>(fit) : factor;
-}
+// Pick the number of slots BEFORE dispatch. Keep every original and carry
+// fractional slots between pairs. At 60 -> 165 Hz, four pairs get 11 posts.
+// Integer Hz here absorbs rates such as 59.94 without periodic extra work.
+struct DisplayCadence {
+    int input = 0;
+    int target = 0;
+    int phase = 0;
+
+    static constexpr int rate(int64_t period) {
+        return period > 0 ? static_cast<int>((1'000'000'000 + period / 2) / period) : 0;
+    }
+    static constexpr bool originalsOnly(int64_t nominalNs, int64_t vsyncNs) {
+        return rate(vsyncNs) > 0 && rate(vsyncNs) <= rate(nominalNs);
+    }
+    constexpr int select(int factor, int64_t nominalNs, int64_t vsyncNs) {
+        if (factor <= 1 || nominalNs <= 0 || vsyncNs <= 0) {
+            *this = {};
+            return factor;
+        }
+        const auto fps = rate(nominalNs);
+        const auto hz = rate(vsyncNs);
+        if (fps < 1 || hz < 1) return factor;
+        const int limit = hz < fps ? fps : hz > factor * fps ? factor * fps : hz;
+        if (input != fps || target != limit) {
+            input = fps;
+            target = limit;
+            phase = fps / 2;
+        }
+        phase += target;
+        const int slots = phase / input;
+        phase %= input;
+        return slots;
+    }
+    constexpr bool fractional() const { return input > 0 && target % input != 0; }
+    // The 60 -> 90 schedule alternates a midpoint + original and an
+    // original alone. Both must advance the same clock. A missed prediction
+    // or cadence change ends the sequence; don't defer a recovery frame.
+    constexpr bool useSharedClock(bool lsfg4, int planned, int rendered) const {
+        return lsfg4 && input == 60 && target == 90 && planned == rendered;
+    }
+};
+
+// Owned by the presenter. Use monotonic nanoseconds and retain the phase
+// across pairs. A late wakeup may shorten the next gap by at most half a
+// refresh; a stall must not accumulate a queue of overdue presents.
+struct PresentationClock {
+    int64_t tick = 0;
+    int64_t next = 0;
+
+    constexpr int64_t deadline(int64_t now, int64_t period, int64_t interval) {
+        if (period <= 0 || interval <= 0) {
+            *this = {};
+            return now;
+        }
+        if (tick != period) {
+            tick = period;
+            next = now + tick / 2;
+        }
+        if (now > next + tick || next > now + interval) next = now;
+        return next > now ? next : now;
+    }
+    constexpr void posted(int64_t now) {
+        next += tick;
+        if (next < now + tick / 2) next = now + tick / 2;
+    }
+};
 
 // Account for GPU latency separately from transport / queue lateness.
 // With two output banks the compositor can pace one pair while the GPU
@@ -107,12 +183,6 @@ constexpr int64_t presentationOffset(int64_t work, int64_t interval, int slots) 
     const int64_t step = interval / slots;
     if (work <= step) return 0;
     return (work < interval ? work : interval) - step;
-}
-
-// One-based slots. Pick the closest prediction to each presentation time.
-// E.g. a 4x model keeps 1/2 at 60 Hz or 1/4 and 3/4 at 90 Hz for 30 fps.
-constexpr int predictionFor(int slot, int slots, int factor) {
-    return (slot * factor + slots / 2) / slots;
 }
 
 // A generated slot is obsolete after the next slot begins. The real frame

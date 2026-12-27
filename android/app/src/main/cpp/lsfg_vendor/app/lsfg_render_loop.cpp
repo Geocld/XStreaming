@@ -58,6 +58,7 @@ struct InputCopy;
 
 struct State {
     bool bankedOutputs = false;
+    bool lsfg4 = false;
     bool overlapInputs = false;
     InputCopy *copyAhead = nullptr;  // under mu, exclusively during a model-fence wait
     using Clock = std::chrono::steady_clock;
@@ -197,7 +198,8 @@ struct State {
         size_t firstOutput = 0;
         size_t outputCount = 0;
         int newSlot = 0;
-        int64_t nominalNs = 0;
+        bool sharedClock = false;
+        int64_t fractionalStepNs = 0;
         Clock::duration captureInterval{};
         Clock::time_point queuedAt{};
     };
@@ -1160,7 +1162,7 @@ struct InputCopy {
         if (command || g.pending.empty()) return;
         const auto &next = g.pending.front();
         if (next.timing.intervalNs < 16'000'000 || next.timing.intervalNs > 17'000'000 ||
-            g.outputMultiplier.load(std::memory_order_relaxed) != 2 ||
+            g.outputMultiplier.load(std::memory_order_relaxed) < 2 ||
             g.bypass.load(std::memory_order_relaxed)) return;
         {
             std::lock_guard<std::mutex> lock(g.blitMu);
@@ -1704,6 +1706,8 @@ struct AdpfHintSession {
 };
 
 void blitThreadFunc() {
+    State::Clock::time_point lastRealStart{};
+    PresentationClock clock{};
     while (true) {
         State::BlitJob job{};
         {
@@ -1734,16 +1738,26 @@ void blitThreadFunc() {
             }
         };
 
+        using ns = std::chrono::nanoseconds;
+        const auto interval = std::chrono::duration_cast<ns>(job.captureInterval).count();
+        if (!job.sharedClock) clock = {};
+        auto pace = [&] {
+            const auto now = State::Clock::now();
+            const auto at = clock.deadline(std::chrono::duration_cast<ns>(now.time_since_epoch()).count(),
+                                           job.fractionalStepNs, interval);
+            const auto deadline = State::Clock::time_point(ns(at));
+            if (deadline > now) std::this_thread::sleep_until(deadline);
+            clock.posted(std::chrono::duration_cast<ns>(State::Clock::now().time_since_epoch()).count());
+        };
         if (job.outputCount > 0) {
             // Include queue time. Never burst overdue predictions in front of
             // the real frame. Start with the newest still-useful slot.
-            using ns = std::chrono::nanoseconds;
-            const auto interval = std::chrono::duration_cast<ns>(job.captureInterval).count();
             const auto realDeadline = job.queuedAt + job.captureInterval;
-            const int factor = static_cast<int>(job.outputCount) + 1;
-            const int slots = displaySlots(factor, job.nominalNs, g.vsyncPeriodNs.load(std::memory_order_relaxed));
-            const auto step = job.captureInterval / slots;
-            int nextSlot = 1;
+            // Slot count and tick were chosen together at dispatch.
+            // A refresh change can't invalidate an already submitted pair.
+            const int slots = static_cast<int>(job.outputCount) + 1;
+            const auto step = job.fractionalStepNs > 0 ? ns(job.fractionalStepNs)
+                                                       : job.captureInterval / slots;
             for (size_t i = 0; i < job.outputCount; ++i) {
                 // The worker publishes the job after fence 0. Later passes
                 // may still be writing. Even on shutdown drain the last
@@ -1753,19 +1767,21 @@ void blitThreadFunc() {
                     g.blitCv.wait(lock, [i] { return g.readyOutputs > i || g.outputFailed; });
                     if (g.outputFailed) break;
                 }
-                // Wait for every fence even when skipping that prediction.
-                if (nextSlot >= slots || predictionFor(nextSlot, slots, factor) != static_cast<int>(i + 1)) continue;
                 const auto now = State::Clock::now();
                 const auto elapsed = std::chrono::duration_cast<ns>(now - job.queuedAt).count();
-                const int slot = nextSlot++;
-                if (expiredSlot(elapsed, interval, slot - 1, slots - 1)
+                const bool stale = job.sharedClock ? elapsed >= 2 * interval
+                        : expiredSlot(elapsed, interval, static_cast<int64_t>(i), slots - 1);
+                if (stale
                         || g.stopRequested.load(std::memory_order_acquire)) {
+                    clock = {};
                     g.expiredFrames.fetch_add(1, std::memory_order_relaxed);
                     continue;
                 }
+                if (job.sharedClock) pace();
                 runBlit(g.outputs[job.firstOutput + i]);
                 g.generatedFrames.fetch_add(1, std::memory_order_relaxed);
                 if (i + 1 == job.outputCount) releaseOutputs();
+                if (job.sharedClock) continue;
                 const auto deadline = std::min(realDeadline, now + step);
                 if (deadline > State::Clock::now()) {
                     sleepUntilVsyncAligned(now, deadline, realDeadline);
@@ -1775,6 +1791,16 @@ void blitThreadFunc() {
         // The next dispatch may overwrite the intermediate outputs while we
         // post the real frame. Its input slot stays busy until the post finishes.
         releaseOutputs();
+        if (!job.sharedClock && !job.outputCount && job.fractionalStepNs > 0) {
+            // At 60 -> 90 a history-only pass can finish almost immediately
+            // after the preceding midpoint pair. Don't post both originals
+            // to the same refresh or defer an original past the next input.
+            const auto next = lastRealStart + std::chrono::nanoseconds(job.fractionalStepNs);
+            std::this_thread::sleep_until(std::min(next, job.queuedAt + job.captureInterval));
+        }
+        if (job.sharedClock && (!job.outputCount || clock.tick) &&
+            !g.stopRequested.load(std::memory_order_acquire)) pace();
+        lastRealStart = State::Clock::now();
         runBlit(g.inSlot[job.newSlot]);
 
         g.lastBlitWorkNs.store(blitWorkNs, std::memory_order_relaxed);
@@ -1830,12 +1856,15 @@ void workerThread() {
         uint32_t lateMidpoints = 0;
         uint32_t lateHistory = 0;
         uint32_t earlyCopies = 0;
+        uint32_t paced = 0;
+        uint32_t clockPairs = 0;
         uint32_t samples  = 0;
     } prof{};
     constexpr uint32_t kProfileWindow = 60;
     int profileFactor = 0;
     int64_t profileInterval = 0;
     PresentationBudget budget{0};
+    DisplayCadence cadence{};
     PairCost cost{};
     InputCopy input;
 
@@ -1930,7 +1959,9 @@ void workerThread() {
         // again when returning from a 60 FPS menu to a 30 FPS game.
         // Snapshot once: submission, pacing and counters must agree for this pair.
         const int factor = g.outputMultiplier.load(std::memory_order_relaxed);
+        const auto vsync = g.vsyncPeriodNs.load(std::memory_order_relaxed);
         const bool runFramegen = g.adapter != nullptr && factor != 1
+                                 && !DisplayCadence::originalsOnly(pendingFrame.timing.intervalNs, vsync)
                                  && !g.bypass.load(std::memory_order_relaxed)
                                  && !g.framegenAutoDisabled.load(std::memory_order_relaxed);
         // A missed game tick can double apparent motion. Advance LSFG's
@@ -1941,6 +1972,7 @@ void workerThread() {
         if (profileFactor != factor || profileInterval != interval || !runFramegen) {
             prof = ProfileAccum{};
             cost = PairCost{};
+            cadence = {};
             budget = PresentationBudget{g.expiredFrames.load(std::memory_order_relaxed)};
             g.profileSnapshotSamples.store(0, std::memory_order_relaxed);
             profileFactor = factor;
@@ -1995,22 +2027,26 @@ void workerThread() {
             }
             // Account for waits on the previous output as well as queueing
             // and import. Never revive a pair rejected by continuity checks.
-            int renderFactor = factor;
-            {
-                if (realOnly) {
+            const int previousTarget = cadence.target;
+            if (realOnly) cadence = {};
+            const int planned = realOnly ? 1 : cadence.select(factor, interval, vsync);
+            if (cadence.target != previousTarget)
+                budget = PresentationBudget{g.expiredFrames.load(std::memory_order_relaxed)};
+            int renderFactor = planned;
+            if (!realOnly) {
+                if (factor > planned) prof.paced += factor - planned;
+                const auto age = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        State::Clock::now() - pendingFrame.queuedAt).count();
+                renderFactor = budget.select(planned, interval, age,
+                        g.expiredFrames.load(std::memory_order_relaxed), cadence.target > cadence.input * 2);
+                if (g.bankedOutputs && renderFactor > 2 && cost.preferMidpoint(age, interval))
+                    renderFactor = 2;
+                if (g.bankedOutputs && renderFactor == 2 && factor == 2 &&
+                    cost.tooLate(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        frameWorkStartedAt - pendingFrame.queuedAt).count(), interval))
                     renderFactor = 1;
-                } else {
-                    const auto age = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            State::Clock::now() - pendingFrame.queuedAt).count();
-                    renderFactor = budget.select(factor, interval, age,
-                            g.expiredFrames.load(std::memory_order_relaxed));
-                    if (g.bankedOutputs && renderFactor == 2 && factor == 2 &&
-                        cost.tooLate(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            frameWorkStartedAt - pendingFrame.queuedAt).count(), interval))
-                        renderFactor = 1;
-                    if (renderFactor == 1) ++prof.lateHistory;
-                    else if (renderFactor < factor) ++prof.lateMidpoints;
-                }
+                if (planned > 1 && renderFactor == 1) ++prof.lateHistory;
+                else if (renderFactor < planned) ++prof.lateMidpoints;
             }
             // A history-only submit still has one completion fence.
             const bool historyOnly = renderFactor == 1;
@@ -2022,14 +2058,14 @@ void workerThread() {
                 continue;
             }
             const auto tPresentDone = State::Clock::now();
-            // Dedicated 3.1 fences each output. Classic and 4.0 fence a whole bank.
+            // Each adapter may publish its first image before the rest of a bank.
             auto waitOutput = [](size_t index) {
                 if (g.adapter->wait(index)) return true;
                 g.framegenAutoDisabled.store(true, std::memory_order_relaxed);
                 return false;
             };
             const bool publishPasses = !realOnly && !historyOnly;
-            const bool overlap = g.overlapInputs && factor == 2 &&
+            const bool overlap = g.overlapInputs && factor >= 2 &&
                                  interval >= 16'000'000 && interval <= 17'000'000;
             if (overlap) {
                 std::lock_guard<std::mutex> lock(g.mu);
@@ -2142,13 +2178,18 @@ void workerThread() {
             // Only publish outputs actually rendered for this pair. The caller
             // can change the multiplier while the blit thread is still pacing it.
             const size_t outputCount = realOnly || historyOnly ? 0 : count;
+            const bool sharedClock = cadence.useSharedClock(g.lsfg4, planned, renderFactor);
+            if (sharedClock) {
+                ++prof.clockPairs;
+                // History-only pairs must use the same nominal period too.
+                captureInterval = std::chrono::nanoseconds(interval);
+            }
             g.presentsDone++;  // keep our slot indexing in sync with framegen's frameIdx
             auto scheduleOrigin = pendingFrame.queuedAt;
             if (publishPasses && interval > 0) {
                 using Nanoseconds = std::chrono::nanoseconds;
                 const auto work = std::chrono::duration_cast<Nanoseconds>(firstReady - frameWorkStartedAt).count();
-                const auto slots = displaySlots(renderFactor, interval, g.vsyncPeriodNs.load(std::memory_order_relaxed));
-                scheduleOrigin += Nanoseconds(presentationOffset(work, interval, slots));
+                scheduleOrigin += Nanoseconds(presentationOffset(work, interval, renderFactor));
                 // Don't amplify WebRTC arrival jitter into 3x/4x slot lengths.
                 captureInterval = Nanoseconds(interval);
             }
@@ -2161,7 +2202,8 @@ void workerThread() {
                     .firstOutput = first,
                     .outputCount = outputCount,
                     .newSlot = newSlot,
-                    .nominalNs = interval,
+                    .sharedClock = sharedClock,
+                    .fractionalStepNs = cadence.fractional() && renderFactor == planned ? vsync : 0,
                     .captureInterval = captureInterval,
                     .queuedAt = scheduleOrigin,
                 };
@@ -2201,6 +2243,8 @@ void workerThread() {
             prof.totalNs    += std::chrono::duration_cast<ns>(tFrameEnd - frameWorkStartedAt).count();
             const int64_t actualWorkNs =
                 std::chrono::duration_cast<ns>(tPresentDone - frameWorkStartedAt + fenceTime).count();
+            if (g.bankedOutputs && renderFactor > 2)
+                cost.observe(actualWorkNs, interval);
             adpf.report(actualWorkNs);
             prof.queueNs += std::chrono::duration_cast<ns>(
                 frameWorkStartedAt - pendingFrame.queuedAt).count();
@@ -2213,7 +2257,7 @@ void workerThread() {
                 const double avgLatencyMs  = prof.blitCount > 0
                     ? (prof.captureToDisplayNs / static_cast<double>(prof.blitCount)) / 1'000'000.0
                     : 0.0;
-                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld lateMid=%u lateHistory=%u earlyCopies=%u)",
+                LOGW("frame profile (avg over %u): copy=%.2fms present=%.2fms waitIdle=%.2fms firstReady=%.2fms blitWork=%.2fms wallEnd=%.2fms queue=%.2fms latency=%.2fms (factor=%d outputs=%zu expired=%llu gaps=%llu posted=%llu vsyncNs=%lld lateMid=%u lateHistory=%u earlyCopies=%u paced=%u clockPairs=%u)",
                      prof.samples,
                      (prof.copyNs / n)     / 1'000'000.0,
                      (prof.presentNs / n)  / 1'000'000.0,
@@ -2228,7 +2272,7 @@ void workerThread() {
                      static_cast<unsigned long long>(gapCount),
                      static_cast<unsigned long long>(g.postedFrames.load(std::memory_order_relaxed)),
                      static_cast<long long>(g.vsyncPeriodNs.load(std::memory_order_relaxed)),
-                     prof.lateMidpoints, prof.lateHistory, prof.earlyCopies);
+                     prof.lateMidpoints, prof.lateHistory, prof.earlyCopies, prof.paced, prof.clockPairs);
                 // Publish the closed window so the benchmark JNI getter can
                 // surface segment averages without scraping logcat.
                 std::lock_guard<std::mutex> profileLock(g.profileMu);
@@ -2370,6 +2414,7 @@ int initRenderLoop(const RenderLoopConfig &cfg) {
     g.framegenAutoDisabled.store(false, std::memory_order_relaxed);
 
     g.bankedOutputs = !cfg.legacy || cfg.classic;
+    g.lsfg4 = !cfg.legacy && !cfg.classic;
     selectedMixed = cfg.mixed && !cfg.classic;
     int rc = create_session(g.vk, selectedMixed, !g.bankedOutputs);
     if (rc != kOk) {

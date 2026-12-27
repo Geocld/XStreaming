@@ -503,9 +503,14 @@ class Executor {
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
                              &bar, 0, nullptr, 0, nullptr);
     }
+    // A split pair must use the same bank and factor for both submissions,
+    // in order on the same queue. The tail only reads the internal history
+    // and motion fields; it never accesses the input or the first output AHB.
+    enum class OutputBatch { All, First, Tail };
     void run(VkCommandBuffer cb, int bank, bool first, unsigned factor, bool alternate = false,
-             VkQueryPool timestamps = VK_NULL_HANDLE) const {
-        if (factor < 1 || factor > maxFactor || bank < 0 || bank > 1)
+             VkQueryPool timestamps = VK_NULL_HANDLE, OutputBatch batch = OutputBatch::All) const {
+        if (factor < 1 || factor > maxFactor || bank < 0 || bank > 1 ||
+            (batch != OutputBatch::All && (first || factor < 3 || timestamps)))
             throw std::invalid_argument("Invalid frame index or multiplier");
         auto draw = [&](const Draw& d) {
             const auto& k = shaders[d.id - 401];
@@ -515,7 +520,9 @@ class Executor {
         };
         if (first)
             reset(cb);
-        for (size_t i = 0; i < ((first || factor == 1) ? graph.prepareEnd : graph.synthBegin); i++) {
+        const size_t workEnd = batch == OutputBatch::Tail ? 0 :
+                (first || factor == 1) ? graph.prepareEnd : graph.synthBegin;
+        for (size_t i = 0; i < workEnd; i++) {
             if (timestamps) {
                 if (i == graph.prepareEnd)
                     vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 2);
@@ -529,14 +536,17 @@ class Executor {
         if (!first && factor > 1) {
             if (timestamps)
                 vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 7);
+            // This barrier also covers the prefix in a preceding command buffer.
             sync(cb);
-            int start = (factor == 2 ? 0 : factor == 3 ? 1 : 3);
-            for (unsigned i = 0; i < factor - 1; i++)
+            const unsigned start = factor == 2 ? 0 : factor == 3 ? 1 : 3;
+            const unsigned begin = batch == OutputBatch::Tail ? 1 : 0;
+            const unsigned end = batch == OutputBatch::First ? 1 : factor - 1;
+            for (unsigned i = begin; i < end; ++i)
                 draw(generate[bank][start + i]);
             if (gpu.edgeGuard) {
                 sync(cb);
-                for (unsigned i=0;i<factor-1;++i)
-                    draw(protect[bank][start+i]);
+                for (unsigned i = begin; i < end; ++i)
+                    draw(protect[bank][start + i]);
             }
         }
     }

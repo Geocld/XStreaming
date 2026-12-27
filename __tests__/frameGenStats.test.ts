@@ -41,6 +41,7 @@ test.each(['wfg_fast', 'wfg_balance'])(
       generatedFps: 30,
       totalFps: 60,
     });
+    expect(stable.framegen).not.toHaveProperty('postedMultiplier');
     const manual = sampleFrameGeneration(
       {
         ...game,
@@ -53,6 +54,79 @@ test.each(['wfg_fast', 'wfg_balance'])(
       3000,
     );
     expect(manual.framegen).not.toHaveProperty('rawFps');
+  },
+);
+
+test('3× can submit just one prediction per input without changing the selected factor', () => {
+  const target = {...stats, multiplier: 3, displayHz: 165};
+  const start = sampleFrameGeneration(target, null, 1000);
+  const next = sampleFrameGeneration(
+    {
+      ...target,
+      postedFrameCount: 180,
+      uniqueCaptureCount: 90,
+      generatedFrameCount: 90,
+    },
+    start.sample,
+    2000,
+  );
+  expect(next.framegen).toMatchObject({
+    multiplier: 3,
+    postedMultiplier: 2,
+    displayHz: 165,
+    rawFps: 60,
+    generatedFps: 60,
+    totalFps: 120,
+  });
+  const mixed = sampleFrameGeneration(
+    {
+      ...target,
+      postedFrameCount: 318,
+      uniqueCaptureCount: 150,
+      generatedFrameCount: 168,
+    },
+    next.sample,
+    3000,
+  );
+  expect(mixed.framegen).toMatchObject({postedMultiplier: 2.3});
+});
+
+test.each([
+  {multiplier: 3},
+  {kernel: 'LSFG 4.0'},
+  {auto: true, detectedFps: 60},
+])('one clean interval after switching %o', mode => {
+  const changed = {
+    ...stats,
+    ...mode,
+    uniqueCaptureCount: 60,
+    generatedFrameCount: 60,
+    postedFrameCount: 120,
+  };
+  const transition = sampleFrameGeneration(changed, first.sample, 2000);
+  expect(transition.framegen).toEqual(changed);
+  const next = sampleFrameGeneration(
+    {
+      ...changed,
+      postedFrameCount: 180,
+      uniqueCaptureCount: 90,
+      generatedFrameCount: 90,
+    },
+    transition.sample,
+    3000,
+  );
+  expect(next.framegen).toMatchObject({postedMultiplier: 2, totalFps: 60});
+});
+
+test.each([0, 1, 9])(
+  'no factor for a partial sample of %i inputs',
+  captures => {
+    const next = sampleFrameGeneration(
+      {...stats, postedFrameCount: 65, uniqueCaptureCount: 30 + captures},
+      first.sample,
+      2000,
+    );
+    expect(next.framegen).not.toHaveProperty('postedMultiplier');
   },
 );
 

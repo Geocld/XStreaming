@@ -8,13 +8,16 @@ type FrameCounters = {
 
 export type FrameSample = FrameCounters & {
   timestampMs: number;
-  wfgInputFps?: number;
+  inputFps?: number;
+  multiplier?: number;
+  kernel?: string;
 };
 
 type NativeStats = Partial<FrameCounters> & {
   state?: string;
   failureReason?: string;
   multiplier?: number;
+  displayHz?: number;
   limitReason?: 'processing' | 'queue' | 'refresh' | 'skipping' | null;
   kernel?: string;
   backend?: string;
@@ -43,8 +46,11 @@ export function sampleFrameGeneration(
   if (!Object.values(sample).every(n => Number.isFinite(n) && n >= 0)) {
     return {sample: null, framegen: null};
   }
-  if (isWfgBackend(stats.backend)) {
-    sample.wfgInputFps = stats.auto ? stats.detectedFps : stats.inputFps;
+  const wfg = isWfgBackend(stats.backend);
+  sample.inputFps = stats.auto ? stats.detectedFps : stats.inputFps;
+  if (!wfg) {
+    sample.multiplier = stats.multiplier;
+    sample.kernel = stats.kernel;
   }
   if (
     !previous ||
@@ -55,25 +61,33 @@ export function sampleFrameGeneration(
   ) {
     return {sample, framegen: null};
   }
-  // A 60 FPS menu can transition to 30 FPS gameplay mid-interval. Show
-  // the new WFG mode immediately, but wait for a full interval for rates.
+  // A factor change can reuse the same GPU context without resetting its
+  // counters. Show the new mode, but never mix rates from two different modes.
   if (
-    sample.wfgInputFps !== undefined &&
-    sample.wfgInputFps !== previous.wfgInputFps
+    sample.multiplier !== previous.multiplier ||
+    sample.kernel !== previous.kernel ||
+    sample.inputFps !== previous.inputFps
   ) {
     return {sample, framegen: stats};
   }
+  const captures = sample.uniqueCaptureCount - previous.uniqueCaptureCount;
+  const posts = sample.postedFrameCount - previous.postedFrameCount;
+  // Posts include real and generated frames submitted to the surface. A
+  // display may scan out fewer. Avoid ratios from short or stalled samples.
+  const postedMultiplier =
+    !wfg && captures >= 10 ? Math.round((posts * 10) / captures) / 10 : null;
   const fps = (delta: number) =>
     Math.round((delta * 10000) / (timestampMs - previous.timestampMs)) / 10;
   return {
     sample,
     framegen: {
       ...stats,
-      rawFps: fps(sample.uniqueCaptureCount - previous.uniqueCaptureCount),
+      ...(postedMultiplier !== null ? {postedMultiplier} : {}),
+      rawFps: fps(captures),
       generatedFps: fps(
         sample.generatedFrameCount - previous.generatedFrameCount,
       ),
-      totalFps: fps(sample.postedFrameCount - previous.postedFrameCount),
+      totalFps: fps(posts),
     },
   };
 }
