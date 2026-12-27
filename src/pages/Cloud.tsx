@@ -2685,10 +2685,14 @@ function CloudScreen({navigation, route}: any) {
       if (!curSec) return;
 
       if (curSec.hasMore && focusedIndex === curSec.data.length) {
+        if (focusedSection === 'grid') {
+          loadMoreData();
+          return;
+        }
         handleShowAll(curSec.categoryKey);
         return;
       }
-
+      
       if (!curSec.data[focusedIndex]) return;
       handleViewDetail(curSec.data[focusedIndex]);
     },
@@ -3200,6 +3204,21 @@ function CloudScreen({navigation, route}: any) {
       ];
     }
 
+    const curSec = availableSections.find(s => s.id === focusedSection);
+    if (curSec?.hasMore && focusedIndex === curSec.data.length) {
+      if (focusedSection === 'grid') {
+        return [
+          {button: 'A', label: t('Load more')},
+          {button: 'Y', label: t('Sort')},
+          {button: 'B', label: t('Back')},
+        ];
+      }
+      return [
+        {button: 'A', label: t('Show all')},
+        {button: 'B', label: t('Back')},
+      ];
+    }
+
     if (availableSections.length === 1 && availableSections[0].id === 'grid') {
       return [
         {button: 'A', label: t('Details')},
@@ -3209,16 +3228,7 @@ function CloudScreen({navigation, route}: any) {
       ];
     }
 
-    const curSec = availableSections.find(s => s.id === focusedSection);
     if (curSec) {
-      const isShowAllCardFocused =
-        curSec.hasMore && focusedIndex === curSec.data.length;
-      if (isShowAllCardFocused) {
-        return [
-          {button: 'A', label: t('Show all')},
-          {button: 'B', label: t('Back')},
-        ];
-      }
       if (curSec.hasMore && curSec.categoryKey) {
         return [
           {button: 'A', label: t('Details')},
