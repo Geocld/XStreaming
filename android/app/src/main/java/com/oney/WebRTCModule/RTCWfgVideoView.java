@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.hardware.HardwareBuffer;
@@ -26,6 +25,7 @@ import androidx.core.view.ViewCompat;
 import androidx.media3.common.util.UnstableApi;
 
 import com.facebook.react.bridge.ReactContext;
+import com.facebook.react.modules.core.DeviceEventManagerModule;
 import com.xstreaming.framegen.DecodedTime;
 import com.xstreaming.framegen.FrameCadence;
 import com.xstreaming.framegen.FrameClock;
@@ -64,7 +64,6 @@ public final class RTCWfgVideoView extends ViewGroup {
     public enum FlowProfile { BALANCE, FAST }
 
     private static final String TAG = "RTCWfgVideoView";
-    private static final int[] WFG_EGL_CONFIG = EglBase.CONFIG_RECORDABLE;
     private static final int EXPORT_QUEUE_DEPTH = 3;
     private static final int EXPORT_BACKLOG_KEEP_FRAMES = 2;
     private static final long DISPLAY_MONITOR_INTERVAL_MS = 500L;
@@ -88,6 +87,7 @@ public final class RTCWfgVideoView extends ViewGroup {
     private VideoTrack videoTrack;
     private String streamURL;
     private boolean rendererAttached;
+    private boolean usingPlainRenderer;
     private volatile boolean bypass;
     private volatile int requestedFps;
     private final TimedTexture.Stamp stamp = new TimedTexture.Stamp();
@@ -293,6 +293,9 @@ public final class RTCWfgVideoView extends ViewGroup {
             restoreWindowRefreshRate();
             WfgStatsModule.reportState("bypass", "");
             teardownWfg("bypass");
+        } else if (usingPlainRenderer) {
+            // Bypass changes do not install a new drawer on a plain renderer.
+            reportRendererFailure("WFG EGL drawer");
         } else {
             wfgUnavailable = false;
             updateWindowRefreshRate();
@@ -329,15 +332,18 @@ public final class RTCWfgVideoView extends ViewGroup {
 
     private void attachRenderer() {
         if (rendererAttached || videoTrack == null || !ViewCompat.isAttachedToWindow(this)) return;
+        wfgUnavailable = false;
+        usingPlainRenderer = false;
         EglBase.Context eglContext = EglUtils.getRootEglBaseContext();
         if (eglContext == null) {
             Log.e(TAG, "Root EGL context unavailable");
+            reportRendererFailure("WFG EGL context");
             return;
         }
         RendererCommon.RendererEvents events = new RendererCommon.RendererEvents() {
             @Override
             public void onFirstFrameRendered() {
-                renderer.setBackgroundColor(Color.TRANSPARENT);
+                post(() -> renderer.setBackgroundColor(Color.TRANSPARENT));
             }
 
             @Override
@@ -362,19 +368,36 @@ public final class RTCWfgVideoView extends ViewGroup {
             }
         };
         try {
-            if (!initRendererWithWfgDrawer(eglContext, events)) {
-                renderer.init(eglContext, events);
-                wfgUnavailable = true;
-                FrameGenLog.w(TAG, "WFG drawer unavailable; using WebRTC renderer");
-            }
-        } catch (Throwable error) {
+            usingPlainRenderer = !FrameGenRenderer.initialize(renderer, eglContext, events,
+                    () -> initRendererWithWfgDrawer(eglContext, events), this::releaseDrawerResources);
+        } catch (RuntimeException | LinkageError error) {
             Log.e(TAG, "WFG renderer initialization failed", error);
+            reportRendererFailure("WFG WebRTC EGL · " + error.getClass().getSimpleName());
             return;
         }
         DecodedTime.attach();
         VideoTrack track = videoTrack;
         ThreadUtils.runOnExecutor(() -> track.addSink(timedSink));
         rendererAttached = true;
+        if (usingPlainRenderer) {
+            reportRendererFailure("WFG EGL drawer");
+            FrameGenLog.w(TAG, "WFG drawer unavailable; using WebRTC renderer");
+        }
+    }
+
+    private void reportRendererFailure(String reason) {
+        wfgUnavailable = true;
+        restoreWindowRefreshRate();
+        setWfgDisplayActive(false);
+        WfgStatsModule.reportProfile(flowProfile == FlowProfile.FAST ? WfgProfile.FAST : WfgProfile.BALANCE);
+        WfgStatsModule.reportState("failed", reason);
+        if (usingPlainRenderer && !bypass && getContext() instanceof ReactContext) {
+            ReactContext context = (ReactContext) getContext();
+            if (context.hasActiveCatalystInstance()) {
+                context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class)
+                        .emit("XStreamingLsfgUnavailable", reason);
+            }
+        }
     }
 
     private void detachRenderer() {
@@ -389,6 +412,7 @@ public final class RTCWfgVideoView extends ViewGroup {
         DecodedTime.detach();
         releaseDrawerResources();
         rendererAttached = false;
+        usingPlainRenderer = false;
     }
 
     private boolean initRendererWithWfgDrawer(EglBase.Context sharedContext,
@@ -403,7 +427,7 @@ public final class RTCWfgVideoView extends ViewGroup {
             if (params.length == 4 && params[0] == EglBase.Context.class
                     && params[1] == RendererCommon.RendererEvents.class
                     && params[2] == int[].class && params[3].isAssignableFrom(glDrawerClass)) {
-                method.invoke(renderer, sharedContext, events, WFG_EGL_CONFIG, drawer);
+                method.invoke(renderer, sharedContext, events, FrameGenRenderer.exportConfig(), drawer);
                 return true;
             }
             if (params.length == 3 && params[0] == EglBase.Context.class
@@ -528,7 +552,7 @@ public final class RTCWfgVideoView extends ViewGroup {
             mainHandler.post(() -> maybeStartWfg(width, height));
             return;
         }
-        if (bypass || wfgActive || wfgUnavailable || bootstrapInProgress || !outputSurfaceReady
+        if (!rendererAttached || bypass || wfgActive || wfgUnavailable || bootstrapInProgress || !outputSurfaceReady
                 || width <= 0 || height <= 0 || !ViewCompat.isAttachedToWindow(this)) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             wfgUnavailable = true;
@@ -597,19 +621,18 @@ public final class RTCWfgVideoView extends ViewGroup {
         });
     }
 
-    @SuppressLint("WrongConstant")
     private boolean prepareInputReader(int width, int height) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
         releaseInputReader();
+        try {
+            inputReader = FrameGenImageReader.create(width, height, EXPORT_QUEUE_DEPTH);
+        } catch (RuntimeException | LinkageError error) {
+            FrameGenLog.w(TAG, "WFG input reader creation failed", error);
+            return false;
+        }
         inputThread = new HandlerThread("xstreaming-wfg-input");
         inputThread.start();
         inputHandler = new Handler(inputThread.getLooper());
-        long usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT;
-        ImageReader.Builder builder = new ImageReader.Builder(width, height);
-        builder.setImageFormat(PixelFormat.RGBA_8888);
-        builder.setDefaultHardwareBufferFormat(HardwareBuffer.RGBA_8888);
-        builder.setMaxImages(EXPORT_QUEUE_DEPTH);
-        builder.setUsage(usage);
-        inputReader = builder.build();
         FrameTimeline timeline = new FrameTimeline(EXPORT_QUEUE_DEPTH * 2);
         inputReader.setOnImageAvailableListener(reader -> {
             ArrayDeque<Image> pendingImages = new ArrayDeque<>(EXPORT_BACKLOG_KEEP_FRAMES);
