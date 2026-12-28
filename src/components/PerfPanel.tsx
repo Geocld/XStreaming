@@ -44,7 +44,17 @@ const PerfPanel: React.FC<Props> = ({
   const totalFramegenFps = Number(framegen?.totalFps);
   const isWfgFramegen = isWfgBackend(framegen?.backend);
   const requestedFactor = settings.framegen_multiplier;
-  const effectiveFactor = framegen?.multiplier;
+  const selectedFactor = framegen?.multiplier;
+  const targetFactor = requestedFactor || selectedFactor;
+  const postedFactor = framegen?.postedMultiplier;
+  const displayHz = Math.round(framegen?.displayHz);
+  const refreshText =
+    displayHz > 0 && Number.isFinite(displayHz) ? ` · ${displayHz} Hz` : '';
+  const inputFps = settings.stream_fps || framegen?.detectedFps;
+  const canReduceFlow =
+    settings.framegen_model === 0 &&
+    settings.framegen_quality > 0 &&
+    (settings.stream_fps === 60 || framegen?.detectedFps === 60);
   const limitHint =
     !isWfgFramegen &&
     !framegen?.failureReason &&
@@ -52,13 +62,20 @@ const PerfPanel: React.FC<Props> = ({
       ? t('LsfgSlow')
       : framegen?.limitReason === 'queue'
       ? t('LsfgQueue')
-      : framegen?.limitReason === 'refresh'
+      : framegen?.limitReason === 'skipping'
+      ? t('LsfgSkipping')
+      : framegen?.limitReason === 'refresh' &&
+        requestedFactor === 0 &&
+        selectedFactor === 1 &&
+        !(displayHz >= inputFps * 2 && inputFps > 0)
       ? t('LsfgRefresh')
       : '');
   const lsfgFactor =
-    requestedFactor && requestedFactor !== effectiveFactor
-      ? `${requestedFactor}× → ${effectiveFactor}×`
-      : `${effectiveFactor}×`;
+    Number.isFinite(postedFactor) && postedFactor < targetFactor
+      ? `${targetFactor}× → ${t('LsfgPosted')} ${postedFactor.toFixed(1)}×`
+      : requestedFactor && requestedFactor !== selectedFactor
+      ? `${requestedFactor}× → ${selectedFactor}×`
+      : `${selectedFactor}×`;
   const framegenModeText = isWfgFramegen
     ? ` · ${t(
         framegen.backend === 'wfg_fast'
@@ -66,7 +83,7 @@ const PerfPanel: React.FC<Props> = ({
           : 'FrameGenBackendWfgBalance',
       )} · 2×`
     : framegen?.multiplier > 0
-    ? ` · ${framegen?.kernel || 'LSFG'} ${lsfgFactor}`
+    ? ` · ${framegen?.kernel || 'LSFG'} ${lsfgFactor}${refreshText}`
     : '';
   const formatFps = (fps: number) =>
     Number.isFinite(fps) && fps >= 0 ? fps.toFixed(1) : '-1';
@@ -215,7 +232,7 @@ const PerfPanel: React.FC<Props> = ({
         <Text style={styles.failure}>
           {limitHint}
           {framegen.limitReason !== 'refresh' &&
-            (settings.stream_fps === 60 ? t('LsfgTry30') : t('LsfgTryLower'))}
+            (canReduceFlow ? t('LsfgTryPerformance') : t('LsfgTryLower'))}
         </Text>
       )}
       {!!framegen?.failureReason && (

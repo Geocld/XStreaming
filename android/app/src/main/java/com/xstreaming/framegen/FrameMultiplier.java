@@ -35,42 +35,35 @@ public final class FrameMultiplier {
             if (Math.round(rate) % target == 0 && (aligned == 0 || rate < aligned)) aligned = rate;
         }
         if (aligned > 0) return aligned;
-        if (sufficient > 0) return sufficient;
-        // Fall back to the largest whole number of input frames per cycle.
-        int input = fps == 30 ? 30 : 60;
-        float fallback = 0;
-        for (float rate : rates) {
-            if (Float.isFinite(rate) && Math.round(rate) % input == 0) fallback = Math.max(fallback, rate);
-        }
-        return fallback >= input * 2 - 0.5f ? fallback : fastest;
+        // A 165 Hz panel can use more of a 60 → 180 stream than a 120 Hz mode.
+        // Native pacing distributes the fractional part over successive pairs.
+        return sufficient > 0 ? sufficient : fastest;
     }
 
-    // A 4x context already has a shader pass at t=0.5. Keep it around
-    // across VRR changes and 30/60 FPS transitions instead of blanking the view.
+    // Auto may switch between 30 FPS gameplay and a 60 FPS menu. Allocate
+    // enough slots for both at the chosen refresh rate to avoid a blank restart.
     public static int capacity(int requested, int selected, float refreshHz) {
-        if ((requested == 0 || requested == 4) && selected != 3
-                && select(0, 30, refreshHz) == 4) return 4;
-        return Math.max(2, selected);
+        int ceiling = requested == 0 ? select(0, 30, refreshHz) : requested;
+        return Math.max(Math.max(2, selected), Math.min(4, ceiling));
     }
 
+    // Both 3.1 paths and 4.0 select the exact interpolation times at submission.
     public static boolean canReuse(int capacity, int selected) {
-        return selected == 1 || selected == capacity || (capacity == 4 && selected == 2);
+        return selected >= 1 && selected <= capacity;
     }
 
-    // Zero lets the native presenter use the media clock alone. For a manual
-    // factor the display compositor, not LSFG, decides which posts can scan out.
-    public static long pacingPeriodNs(int requested, float hz) {
-        if (requested >= 2 && requested <= 4) return 0;
+    // The factor is a ceiling. The presenter needs the panel period in both modes.
+    public static long pacingPeriodNs(float hz) {
         return Float.isFinite(hz) && hz > 1 ? (long) (1_000_000_000d / hz) : 0;
     }
 
     public static int select(int requested, int inputFps, float refreshHz) {
-        // A manual factor defines interpolation positions. The compositor can
-        // omit positions when the display slows down without rebuilding LSFG.
+        // Keep a manual request unchanged across display mode switches.
         if (requested >= 2 && requested <= 4) return requested;
         // Android reports fractional timings such as 59.94 and 119.88 Hz.
         int hz = refreshHz > 1 && Float.isFinite(refreshHz) ? Math.round(refreshHz) : 60;
         int fps = inputFps == 30 ? 30 : 60;
-        return Math.max(1, Math.min(4, hz / fps));
+        // A fractional ratio needs both adjacent factors (e.g. 2x and 3x at 165/60).
+        return Math.max(1, Math.min(4, (int) Math.ceil((double) hz / fps)));
     }
 }

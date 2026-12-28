@@ -11,8 +11,11 @@ import com.xstreaming.fsr.FsrVideoProcessor;
 
 public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     // Like the native counters, this describes the single active LSFG session.
-    private static volatile int autoFps = -1;
+    // Negative values carry the manual input rate. Non-negative values
+    // carry the detector result (zero while it is warming up).
+    private static volatile int inputMode = -1;
     private static volatile int multiplier;
+    private static volatile float displayHz;
     private static volatile String limitReason;
     // A hint for the picker only. Never change a user's settings after a timing sample.
     private static volatile Boolean lastV4Overload;
@@ -46,12 +49,19 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
     }
 
     public static void reportMultiplier(int value) {
-        if (value == 0) limitReason = null;
+        if (value == 0) {
+            limitReason = null;
+            displayHz = 0;
+        }
         multiplier = value;
     }
 
-    public static void reportAutoFps(int fps) {
-        autoFps = fps;
+    public static void reportDisplayHz(float hz) {
+        displayHz = hz;
+    }
+
+    public static void reportInputMode(int fps) {
+        inputMode = fps;
     }
 
     public FrameGenStatsModule(ReactApplicationContext reactContext) {
@@ -81,8 +91,10 @@ public class FrameGenStatsModule extends ReactContextBaseJavaModule {
         stats.putString("state", "active");
         stats.putString("kernel", LsfgRuntime.activeKernel);
         stats.putInt("multiplier", multiplier);
+        stats.putDouble("displayHz", displayHz);
         stats.putString("limitReason", limitReason);
-        int fps = autoFps;
+        int fps = inputMode;
+        stats.putInt("inputFps", fps < -1 ? -fps : 0);
         stats.putBoolean("auto", fps >= 0);
         stats.putInt("detectedFps", Math.max(0, fps));
         try {

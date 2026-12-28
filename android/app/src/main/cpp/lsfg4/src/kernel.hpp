@@ -112,7 +112,7 @@ struct Module {
             throw std::runtime_error("Lossless.dll does not contain the LSFG 4.0 model");
         }
     }
-    Shader get(int resource, bool compat11, bool mixed = false) const {
+    Shader get(int resource, bool compat11, bool mixed = false, bool mixedFeatures = false) const {
         auto entry = find(find(find(base, 10, true), resource, true), 1033, false);
         auto ptr = u32(entry), len = u32(entry + 4);
         require(ptr >= rva && len >= 32 && len <= 1024 * 1024);
@@ -121,7 +121,8 @@ struct Module {
                 u32(offset) == 0x43425844 && u32(offset + 24) == len);
         Shader shader;
         shader.compile(file.data() + offset, len, compat11,
-            mixed && ((resource >= 406 && resource <= 409) ||
+            mixed && ((mixedFeatures && resource >= 416 && resource <= 421) ||
+                      (resource >= 406 && resource <= 409) ||
                       (resource >= 412 && resource <= 414) ||
                       (resource >= 423 && resource <= 425)));
         return shader;
