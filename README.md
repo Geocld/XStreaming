@@ -170,6 +170,13 @@ XStreaming's development can not be without these Hackers. They contributed a lo
   </tr>
   <tr>
     <td align="center">
+        <a href="https://github.com/AreChen">
+            <img src="https://avatars.githubusercontent.com/u/20765464?v=4" width="90;" alt="AreChen"/>
+            <br />
+            <sub><b>AreChen</b></sub>
+        </a>
+    </td>
+    <td align="center">
         <a href="https://github.com/gustvtech">
             <img src="https://avatars.githubusercontent.com/u/111547125?v=4" width="90;" alt="Gustavo Rocha"/>
             <br />
