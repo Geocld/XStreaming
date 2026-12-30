@@ -76,7 +76,8 @@ export default {
     'Toggle Performance': 'Show/hide performance',
     'Toggle Virtual Gamepad': 'Show/hide virtual gamepad',
     'Take Screenshot': 'Take Screenshot',
-    'Screenshot saved to Pictures/XStreaming': 'Screenshot saved to Pictures/XStreaming',
+    'Screenshot saved to Pictures/XStreaming':
+      'Screenshot saved to Pictures/XStreaming',
     'Press Nexus': 'Press Nexus',
     'Long press Nexus': 'Long press Nexus',
     Disconnect: 'Disconnect',
@@ -259,6 +260,56 @@ export default {
     Standby: 'Standby',
     Friends: 'Friends',
     Achivements: 'Achievements',
+    'Your Xbox progress, games and unlocks':
+      'Your Xbox progress, games and unlocks',
+    'Total Gamerscore': 'Total Gamerscore',
+    'Achievements unlocked': 'Achievements unlocked',
+    'Full Gamerscore': 'Full Gamerscore',
+    'Games with all points earned': 'Games with all points earned',
+    'Achievement game count': 'Across {{count}} game',
+    'Achievement game count_plural': 'Across {{count}} games',
+    'Achievement unlock count': '{{count}} unlocked',
+    'Continue your achievement hunt': 'Continue your achievement hunt',
+    'Explore your achievement history': 'Explore your achievement history',
+    'View achievements': 'View achievements',
+    'Filter achievement games': 'Filter achievement games',
+    'All progress': 'All progress',
+    'No unlocks': 'No unlocks',
+    'In progress': 'In progress',
+    'Xbox order': 'Xbox order',
+    'Title A–Z': 'Title A–Z',
+    'Last unlock': 'Last unlock',
+    'Gamerscore earned': 'Gamerscore earned',
+    'Gamerscore progress': 'Gamerscore progress',
+    'Clear filters': 'Clear filters',
+    'Achievement games shown': '{{visible}} of {{total}} games',
+    'Loading remaining game history': 'Loading remaining game history…',
+    'Achievement game history incomplete': 'Some games could not be loaded.',
+    'Could not load achievement games':
+      'Could not load Xbox achievement history.',
+    'Could not refresh achievements':
+      'Could not refresh achievements. Showing the loaded results.',
+    Retry: 'Retry',
+    'No matching achievement games':
+      'No matching games in your achievement history.',
+    'No achievement game history': 'No games with achievement history yet.',
+    'Achievement detail count':
+      '{{unlocked}} of {{total}} achievements unlocked',
+    'Achievement detail partial count':
+      '{{unlocked}} unlocked in {{total}} loaded achievements',
+    'Search achievements': 'Search achievements',
+    'Recently unlocked': 'Recently unlocked',
+    'Name A–Z': 'Name A–Z',
+    'Loading remaining achievements': 'Loading remaining achievements…',
+    'Achievement details incomplete': 'Some achievements could not be loaded.',
+    'Could not load achievement details':
+      'Could not load the achievements for this game.',
+    'No matching achievements': 'No matching achievements.',
+    'Secret achievement': 'Secret achievement',
+    'Unnamed achievement': 'Unnamed achievement',
+    'Unlock this achievement to reveal its details':
+      'Unlock this achievement to reveal its details.',
+    'Achievement unlocked on': 'Unlocked {{date}}',
     Auto: 'Auto',
     bitrate: 'bitrate',
     Language: 'Language',
@@ -409,9 +460,11 @@ export default {
     'Connecting...': 'Connecting...',
     'In queue: ~{{min}} min wait': 'In queue: ~{{min}} min wait',
     'In queue: less than a minute...': 'In queue: less than a minute...',
-    'In queue, waiting for available server...': 'In queue, waiting for available server...',
+    'In queue, waiting for available server...':
+      'In queue, waiting for available server...',
     'Allocating cloud server...': 'Allocating cloud server...',
-    'Ready to connect, authenticating...': 'Ready to connect, authenticating...',
+    'Ready to connect, authenticating...':
+      'Ready to connect, authenticating...',
     'Position in queue: {{pos}}': 'Position in queue: {{pos}}',
     'Estimated wait: ~{{min}} min': 'Estimated wait: ~{{min}} min',
     'Estimated wait: < 1 min': 'Estimated wait: < 1 min',
@@ -513,12 +566,14 @@ export default {
     PyramidOriginal: 'Original',
     PyramidTiled: 'Tiled',
     LsfgPreset: 'LSFG preset',
-    LsfgPresetHelp: 'Presets set the model, quality and edge protection with automatic input FPS and 2× output.',
+    LsfgPresetHelp:
+      'Presets set the model, quality and edge protection with automatic input FPS and 2× output.',
     LsfgCompat: 'Compatibility',
     LsfgRecommended: 'Recommended',
     LsfgCustom: 'Custom',
     LsfgAdvanced: 'Advanced LSFG settings',
-    LsfgAdvancedHelp: 'Model, edge protection, precision, preprocessing and quality',
+    LsfgAdvancedHelp:
+      'Model, edge protection, precision, preprocessing and quality',
     LsfgSlow: 'LSFG slowed down because processing took too long.',
     LsfgQueue: 'LSFG slowed down because frames waited too long in the queue.',
     LsfgSkipping: 'Some intermediate frames missed their deadline.',
@@ -535,20 +590,24 @@ export default {
     LsfgOn: 'On',
     LsfgLite: 'Lite',
     LsfgFull: 'Full',
-    LsfgEdgeHelp: 'Lite repairs displaced backgrounds. Full adds foreground correction and local reverse prediction.',
-    LsfgHalfHelp: 'FP16 requires half precision support. Check the overlay for the precision in use.',
+    LsfgEdgeHelp:
+      'Lite repairs displaced backgrounds. Full adds foreground correction and local reverse prediction.',
+    LsfgHalfHelp:
+      'FP16 requires half precision support. Check the overlay for the precision in use.',
     FrameGenQualityTitle: 'Frame generation quality',
     FrameGenPerformance: 'Performance',
     FrameGenBalanced: 'Balanced',
     FrameGenQuality: 'Quality',
-    FrameGenQualityDesc: 'Flow resolution is 75%, 85% or 100%. 3.1 uses the light model for the first two presets and standard for Quality.',
+    FrameGenQualityDesc:
+      'Flow resolution is 75%, 85% or 100%. 3.1 uses the light model for the first two presets and standard for Quality.',
     FrameGenMultiplier: 'Frame multiplier',
     FrameGenMultiplierDesc:
       'Auto selects the multiplier based on the game frame rate and display refresh rate, keeping original frames when interpolation is unnecessary.',
     StreamInputFpsTitle: 'Frame generation input frame rate',
     StreamInputFpsDesc:
       'With smart frame generation enabled, Auto detects duplicated 30 FPS content in a 60 FPS stream. Select 30 or 60 FPS to override.',
-    LosslessDllImportDesc: 'Import Lossless.dll from the default Steam version. Files containing both models unlock 4.0 and 3.1 Classic.',
+    LosslessDllImportDesc:
+      'Import Lossless.dll from the default Steam version. Files containing both models unlock 4.0 and 3.1 Classic.',
     ImportLosslessDll: 'LSFG model files',
     ImportLsfgFile: 'Import model file',
     LsfgReimport: 'Reimport',
@@ -559,37 +618,55 @@ export default {
     LosslessDllNotImported: 'LSFG DLL has not been imported.',
     LosslessDllImportSuccess: '{{file}} imported successfully.',
     LosslessDllImportFailed: 'Failed to import LSFG DLL',
-    LosslessDllWrongFile: '{{file}} is required. Check that the selected model and file match.',
-    LosslessDllIncompatible: 'Incomplete or incompatible file. Copy the DLL from Steam again.',
+    LosslessDllWrongFile:
+      '{{file}} is required. Check that the selected model and file match.',
+    LosslessDllIncompatible:
+      'Incomplete or incompatible file. Copy the DLL from Steam again.',
     LsfgFileImported: 'Imported',
     LsfgFileNotImported: 'Not imported',
     Lsfg31Backend: '3.1 backend',
-    LsfgQualityModel: 'Fewer artifacts in fast motion. Higher GPU load, best on powerful devices.',
-    LsfgCompatModel: 'Usually lighter on the GPU. Fast motion may show more ghosting.',
-    WfgModeHelp: 'Fixed 2× with automatic or manual input FPS. No model file required.',
-    LsfgStaticEdgeHelp: 'Protect edges that stay in place across frames. Adds GPU work.',
-    Lsfg4HalfHelp: 'Select FP16 for mixed precision on supported devices. Vulkan 1.1 uses FP32.',
-    PyramidHelp: 'Auto measures both preprocessing paths and picks the faster one.',
-    LsfgFlowHelp: 'Optical flow runs at 75%, 85% or 100%. Higher settings usually cost more GPU time.',
-    LsfgAutoHelp: 'Try Vulkan first. If it fails to start, try Classic when available.',
-    LsfgImportTargetHelp: 'Files are identified by content. Both can coexist. Reimporting replaces only the matching file.',
+    LsfgQualityModel:
+      'Fewer artifacts in fast motion. Higher GPU load, best on powerful devices.',
+    LsfgCompatModel:
+      'Usually lighter on the GPU. Fast motion may show more ghosting.',
+    WfgModeHelp:
+      'Fixed 2× with automatic or manual input FPS. No model file required.',
+    LsfgStaticEdgeHelp:
+      'Protect edges that stay in place across frames. Adds GPU work.',
+    Lsfg4HalfHelp:
+      'Select FP16 for mixed precision on supported devices. Vulkan 1.1 uses FP32.',
+    PyramidHelp:
+      'Auto measures both preprocessing paths and picks the faster one.',
+    LsfgFlowHelp:
+      'Optical flow runs at 75%, 85% or 100%. Higher settings usually cost more GPU time.',
+    LsfgAutoHelp:
+      'Try Vulkan first. If it fails to start, try Classic when available.',
+    LsfgImportTargetHelp:
+      'Files are identified by content. Both can coexist. Reimporting replaces only the matching file.',
     LsfgDllGuideTitle: 'How to get the LSFG DLL',
     LsfgDllGuideEntry: 'How do I get the DLL files?',
     LsfgDllGuideIntroTitle: 'Before you begin',
-    LsfgDllGuideIntroBody: 'You need to own Lossless Scaling on Steam and use a Windows PC to obtain the required file. DLL files are only needed for LSFG; WFG requires no file.',
+    LsfgDllGuideIntroBody:
+      'You need to own Lossless Scaling on Steam and use a Windows PC to obtain the required file. DLL files are only needed for LSFG; WFG requires no file.',
     LsfgDllGuideVersionTitle: 'Select the version in Steam',
-    LsfgDllGuideVersionBody: 'Start with the default Steam release. For the dedicated 3.1 Vulkan backend, choose lsfg-vk under Properties → Game Versions & Betas.',
+    LsfgDllGuideVersionBody:
+      'Start with the default Steam release. For the dedicated 3.1 Vulkan backend, choose lsfg-vk under Properties → Game Versions & Betas.',
     LsfgDllGuideFolderTitle: 'Open the local folder',
-    LsfgDllGuideFolderBody: 'Wait for Steam to finish updating, then right-click Lossless Scaling and select Manage → Browse local files. A typical path is C:\\Program Files (x86)\\Steam\\steamapps\\common\\Lossless Scaling. Steam opens the correct folder even if the game is installed on another drive.',
+    LsfgDllGuideFolderBody:
+      'Wait for Steam to finish updating, then right-click Lossless Scaling and select Manage → Browse local files. A typical path is C:\\Program Files (x86)\\Steam\\steamapps\\common\\Lossless Scaling. Steam opens the correct folder even if the game is installed on another drive.',
     LsfgDllGuideCopyTitle: 'Copy the correct DLL',
-    LsfgDllGuideCopyBody: 'Copy Lossless.dll to your Android device. The separate lsfg-vk.dll is optional for 3.1.',
+    LsfgDllGuideCopyBody:
+      'Copy Lossless.dll to your Android device. The separate lsfg-vk.dll is optional for 3.1.',
     LsfgDllGuideImportTitle: 'Import it in the app',
-    LsfgDllGuideImportBody: 'Open Settings → Smart frame generation → LSFG model files. Tap Import model file and choose the DLL in Downloads. Then choose a version under LSFG model.',
+    LsfgDllGuideImportBody:
+      'Open Settings → Smart frame generation → LSFG model files. Tap Import model file and choose the DLL in Downloads. Then choose a version under LSFG model.',
     LsfgDllGuideCheckTitle: 'Cannot find the file or import fails?',
-    LsfgDllGuideCheckBody: 'LosslessScaling.dll is a different file and renaming it will not work. If Lossless.dll is incompatible with LSFG 4.0, switch back to the default Steam branch, wait for the update, and copy it again.',
+    LsfgDllGuideCheckBody:
+      'LosslessScaling.dll is a different file and renaming it will not work. If Lossless.dll is incompatible with LSFG 4.0, switch back to the default Steam branch, wait for the update, and copy it again.',
     LsfgDllGuideBack: 'Back to model file import',
     LsfgFileRequiredTitle: 'LSFG model file required',
-    LsfgFileRequired: 'This LSFG setting requires {{file}}. Import it before enabling or saving.',
+    LsfgFileRequired:
+      'This LSFG setting requires {{file}}. Import it before enabling or saving.',
     GoToImport: 'Import now',
     LosslessDllImportUnavailable: 'DLL import is unavailable on this device.',
     fsr_sharpness_title: 'FSR sharpness',

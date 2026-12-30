@@ -3,6 +3,13 @@ import XstsToken from '../tokens/xststoken';
 import Http from '../utils/http';
 import {getSettings} from '../store/settingStore';
 import {debugFactory} from '../utils/debug';
+import {
+  achievementPageSize,
+  readAchievementArtwork,
+  readAchievementDetail,
+  readAchievementGame,
+  readAchievementPage,
+} from './achievements';
 
 const log = debugFactory('web/index.ts');
 
@@ -168,9 +175,9 @@ export default class WebApi {
     });
   }
 
-  getUserProfile() {
+  getUserProfile(signal?: AbortSignal) {
     const http = new Http();
-    return new Promise((resolve, reject) => {
+    return new Promise<Record<string, string>>((resolve, reject) => {
       http
         .get(
           'profile.xboxlive.com',
@@ -187,6 +194,7 @@ export default class WebApi {
             'x-xbl-client-type': 'UWA',
             'x-xbl-client-version': '39.39.22001.0',
           },
+          signal,
         )
         .then((res: any) => {
           log.info(
@@ -290,75 +298,64 @@ export default class WebApi {
     });
   }
 
-  getHistoryAchivements() {
-    const http = new Http();
-    return new Promise((resolve, reject) => {
-      const uhs = this.webToken.data.DisplayClaims.xui[0].uhs;
-      const xid = this.webToken.data.DisplayClaims.xui[0].xid;
-
-      http
-        .get(
-          'achievements.xboxlive.com',
-          `/users/xuid(${xid})/history/titles?orderBy=unlockTime`,
-          {
-            Authorization: 'XBL3.0 x=' + uhs + ';' + this.webToken.data.Token,
-            'Accept-Language': this.settings.preferred_game_language
-              ? this.settings.preferred_game_language
-              : 'en-US',
-            'x-xbl-contract-version': 2,
-            'x-xbl-client-name': 'XboxApp',
-            'x-xbl-client-type': 'UWA',
-            'x-xbl-client-version': '39.39.22001.0',
-          },
-        )
-        .then((res: any) => {
-          // log.info('[getHistoryAchivements] getHistoryAchivements:', JSON.stringify(res));
-          if (res.titles) {
-            resolve(res.titles);
-          } else {
-            resolve([]);
-          }
-        })
-        .catch(e => {
-          console.log('[getHistoryAchivements] error:', e);
-          reject(e);
-        });
-    });
+  private async getAchievementData(
+    host: string,
+    path: string,
+    signal?: AbortSignal,
+  ) {
+    const {uhs, xid} = this.webToken?.data?.DisplayClaims?.xui?.[0] ?? {};
+    const token = this.webToken?.data?.Token;
+    if (!uhs || !token || typeof xid !== 'string' || !/^\d{1,20}$/.test(xid)) {
+      throw new Error('Xbox sign-in is required');
+    }
+    return new Http().get(
+      host,
+      `/users/xuid(${xid})${path}`,
+      {
+        Authorization: `XBL3.0 x=${uhs};${token}`,
+        Accept: 'application/json',
+        'Accept-Language': this.settings.preferred_game_language || 'en-US',
+        'x-xbl-contract-version': '2',
+      },
+      signal,
+    );
   }
 
-  getAchivementDetail(titleId: string) {
-    const http = new Http();
-    return new Promise((resolve, reject) => {
-      const uhs = this.webToken.data.DisplayClaims.xui[0].uhs;
-      const xid = this.webToken.data.DisplayClaims.xui[0].xid;
+  async getAchievementGames(cursor?: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({maxItems: String(achievementPageSize)});
+    if (cursor) {
+      params.set('continuationToken', cursor);
+    }
+    const response = await this.getAchievementData(
+      'achievements.xboxlive.com',
+      `/history/titles?${params}`,
+      signal,
+    );
+    return readAchievementPage(response, 'titles', readAchievementGame);
+  }
 
-      http
-        .get(
-          'achievements.xboxlive.com',
-          `/users/xuid(${xid})/achievements?titleId=${titleId}&maxItems=1000`,
-          {
-            Authorization: 'XBL3.0 x=' + uhs + ';' + this.webToken.data.Token,
-            'Accept-Language': this.settings.preferred_game_language
-              ? this.settings.preferred_game_language
-              : 'en-US',
-            'x-xbl-contract-version': 2,
-            'x-xbl-client-name': 'XboxApp',
-            'x-xbl-client-type': 'UWA',
-            'x-xbl-client-version': '39.39.22001.0',
-          },
-        )
-        .then((res: any) => {
-          // log.info('[getAchivementDetail] getAchivementDetail:', JSON.stringify(res));
-          if (res.achievements) {
-            resolve(res.achievements);
-          } else {
-            resolve([]);
-          }
-        })
-        .catch(e => {
-          // console.log('[getAchivementDetail] error:', e);
-          reject(e);
-        });
-    });
+  async getAchievementDetails(titleId: string, cursor?: string, signal?: AbortSignal) {
+    if (!/^\d{1,10}$/.test(titleId)) {
+      throw new Error('Invalid Xbox title ID');
+    }
+    const params = new URLSearchParams({maxItems: String(achievementPageSize), titleid: titleId});
+    if (cursor) {
+      params.set('continuationToken', cursor);
+    }
+    const response = await this.getAchievementData(
+      'achievements.xboxlive.com',
+      `/achievements?${params}`,
+      signal,
+    );
+    return readAchievementPage(response, 'achievements', readAchievementDetail);
+  }
+
+  async getAchievementArtwork(signal?: AbortSignal) {
+    const response = await this.getAchievementData(
+      'titlehub.xboxlive.com',
+      '/titles/titlehistory/decoration/image,achievement',
+      signal,
+    );
+    return readAchievementArtwork(response);
   }
 }

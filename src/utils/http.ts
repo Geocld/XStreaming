@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 export default class Http {
-  get(host: string, path: string, headers: any) {
+  get(host: string, path: string, headers: any, signal?: AbortSignal) {
     return new Promise((resolve, reject) => {
       const hostHeaders = {
         // 'Content-Type': 'application/json',
@@ -11,6 +11,7 @@ export default class Http {
       axios
         .get(`https://${host}${path}`, {
           headers: hostHeaders,
+          signal,
         })
         .then((res: any) => {
           if (res.status === 200 || res.status === 204) {

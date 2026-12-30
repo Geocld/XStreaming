@@ -1,152 +1,97 @@
 import React from 'react';
-import {
-  StyleSheet,
-  View,
-  Image,
-  Pressable,
-  ActivityIndicator,
-} from 'react-native';
-import {Text, Icon, ProgressBar, useTheme} from 'react-native-paper';
-import Ionicons from 'react-native-vector-icons/Ionicons';
+import {StyleSheet, View} from 'react-native';
+import {ProgressBar, Text, useTheme} from 'react-native-paper';
+import {useTranslation} from 'react-i18next';
+import type {AchievementDetail} from '../web/achievements';
+import AchievementImage from './AchievementImage';
 
-type Props = {
-  item: any;
-};
-
-const ArchivementItem: React.FC<Props> = ({item}) => {
-  const theme = useTheme();
-  const [loading, setLoading] = React.useState(true);
-
-  let progress = 0;
-  if (item.progressState === 'Achieved') {
-    progress = 1;
-  } else if (
-    item.progressState === 'InProgress' &&
-    item.progression &&
-    item.progression.requirements
-  ) {
-    progress =
-      item.progression.requirements[0].current /
-      item.progression.requirements[0].target;
-  }
-
-  const sorce = (item.rewards && item.rewards[0] && item.rewards[0].value) || 0;
+function ArchivementItem({item}: {item: AchievementDetail}) {
+  const {t} = useTranslation();
+  const {colors} = useTheme();
+  const {progress, unlocked, unlockedAt, gamerscore} = item;
+  const name = item.hidden
+    ? t('Secret achievement')
+    : item.name ?? t('Unnamed achievement');
+  const description = item.hidden
+    ? t('Unlock this achievement to reveal its details')
+    : item.description;
+  const state = unlocked
+    ? unlockedAt
+      ? t('Achievement unlocked on', {
+          date: new Date(unlockedAt).toLocaleDateString(),
+        })
+      : t('Unlocked')
+    : t('Lock');
 
   return (
-    <Pressable>
-      <View style={styles.card}>
-        {loading && (
-          <ActivityIndicator
-            style={styles.loadingIndicator}
-            size="large"
-            color={theme.colors.primary}
-          />
-        )}
-        {item.progressState !== 'Achieved' && (
-          <View style={styles.maskLock}>
-            <Ionicons name="lock-closed-outline" size={40} color={'#ffffff'} />
-          </View>
-        )}
-
-        <Image
-          source={{
-            uri: item.mediaAssets[0].url,
-          }}
-          resizeMode={'cover'}
-          onLoad={() => setLoading(false)}
-          style={styles.image}
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: unlocked
+            ? colors.secondaryContainer
+            : colors.elevation.level1,
+          borderColor: unlocked ? colors.primary : colors.outlineVariant,
+        },
+      ]}>
+      <View style={styles.image}>
+        <AchievementImage
+          uris={item.image ? [item.image] : []}
+          icon={unlocked ? 'trophy-outline' : 'lock-outline'}
         />
-        <View style={styles.descriptionContainer}>
-          <Text style={styles.title} numberOfLines={2} ellipsizeMode="tail">
-            {item.name}
+      </View>
+      <View style={styles.copy}>
+        <Text variant="titleSmall">{name}</Text>
+        {description && (
+          <Text variant="bodyMedium" style={{color: colors.onSurfaceVariant}}>
+            {description}
           </Text>
-          <Text
-            style={styles.description}
-            numberOfLines={2}
-            ellipsizeMode="tail">
-            {item.description}
-          </Text>
-        </View>
-        <View style={styles.footer}>
-          {sorce > 0 && (
-            <View style={styles.score}>
-              <Icon source="alpha-g-circle-outline" color={'#fff'} size={15} />
-              <Text variant="labelSmall" style={{marginLeft: 5}}>
-                {sorce}
-              </Text>
-            </View>
-          )}
-          <View style={styles.percent}>
-            <Text variant="labelSmall">{Math.floor(progress * 100) + '%'}</Text>
+        )}
+        {progress && (
+          <View style={styles.objective}>
+            <ProgressBar
+              progress={progress.current / progress.target}
+              style={styles.progress}
+              accessibilityLabel={name}
+            />
+            <Text variant="bodySmall">
+              {progress.current.toLocaleString()} /{' '}
+              {progress.target.toLocaleString()}
+            </Text>
           </View>
-        </View>
-        <View style={styles.progressBar}>
-          <ProgressBar progress={progress} />
+        )}
+        <View style={styles.meta}>
+          <Text
+            variant="labelMedium"
+            style={{
+              color: unlocked ? colors.primary : colors.onSurfaceVariant,
+            }}>
+            {state}
+          </Text>
+          {gamerscore !== undefined && (
+            <Text variant="labelMedium">{gamerscore.toLocaleString()} G</Text>
+          )}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
   card: {
-    borderWidth: 1,
-    borderColor: '#666666',
-    borderRadius: 10,
-    margin: 10,
-    position: 'relative',
-  },
-  maskLock: {
-    borderRadius: 10,
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    zIndex: 9,
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingIndicator: {
-    position: 'absolute',
-    zIndex: 1,
-  },
-  image: {
-    width: '100%',
-    height: 150,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
-  },
-  descriptionContainer: {
-    padding: 10,
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
-  description: {
-    fontSize: 12,
-    marginTop: 8,
-  },
-  footer: {
-    display: 'flex',
-    justifyContent: 'space-between',
     flexDirection: 'row',
-    paddingLeft: 10,
-    paddingRight: 10,
+    gap: 12,
+    padding: 13,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderRadius: 12,
   },
-  score: {
-    flexDirection: 'row',
-  },
-  percent: {},
-  progressBar: {
-    paddingTop: 5,
-    paddingBottom: 10,
-    paddingLeft: 10,
-    paddingRight: 10,
-  },
+  image: {height: 49, width: 49, borderRadius: 9, overflow: 'hidden'},
+  copy: {flex: 1, gap: 5},
+  meta: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  objective: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  progress: {height: 5, width: 100, borderRadius: 3},
 });
 
 export default ArchivementItem;
