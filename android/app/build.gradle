@@ -93,7 +93,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
 //        applicationId "com.gamepass"
 //        versionCode 1999999999
-        versionName "2.14.0"
+        versionName "2.14.1"
         ndk {
             abiFilters(*xstreamingTargetAbis)
         }
