@@ -191,7 +191,7 @@ XStreaming's development can not be without these Hackers. They contributed a lo
         </a>
     </td>
     <td align="center">
-        <a href="rodrigogs">
+        <a href="https://github.com/rodrigogs">
             <img src="https://avatars.githubusercontent.com/u/2362425?v=4" width="90;" alt="rodrigogs"/>
             <br />
             <sub><b>rodrigogs</b></sub>
