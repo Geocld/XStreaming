@@ -204,6 +204,13 @@ XStreaming's development can not be without these Hackers. They contributed a lo
             <sub><b>shj4588</b></sub>
         </a>
     </td>
+    <td align="center">
+        <a href="https://github.com/Felpsnm">
+            <img src="https://avatars.githubusercontent.com/u/62040245?v=4" width="90;" alt="Felipe Nelli Martins"/>
+            <br />
+            <sub><b>Felipe Nelli Martins</b></sub>
+        </a>
+    </td>
   </tr>
 </table>
 <!-- readme: contributors -end -->

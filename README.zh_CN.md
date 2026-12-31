@@ -200,6 +200,13 @@ XStreaming 的发展离不开这些 Hacker 们，他们贡献了大量能力，�
             <sub><b>shj4588</b></sub>
         </a>
     </td>
+    <td align="center">
+        <a href="https://github.com/Felpsnm">
+            <img src="https://avatars.githubusercontent.com/u/62040245?v=4" width="90;" alt="Felipe Nelli Martins"/>
+            <br />
+            <sub><b>Felipe Nelli Martins</b></sub>
+        </a>
+    </td>
   </tr>
 </table>
 <!-- readme: contributors -end -->
